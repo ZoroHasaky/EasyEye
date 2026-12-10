@@ -53,7 +53,10 @@ export interface components {
         };
         ErrorBody: {
             /**
-             * @description 机器可读的错误码，例如 camera_unauthorized
+             * @description 机器可读的错误码。通用错误码：bad_request（400）、unauthorized（401）、forbidden（403）、
+             *     not_found（404）、method_not_allowed（405）、conflict（409）、payload_too_large（413）、
+             *     rate_limited（429）、internal（500）、setup_required（503）。业务错误码随各接口定义，
+             *     例如 camera_unauthorized。完整说明见 docs/03 §9.1。
              * @example setup_required
              */
             code: string;

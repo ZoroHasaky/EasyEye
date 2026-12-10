@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"easyeye/internal/config"
+	"easyeye/internal/db"
 	"easyeye/internal/httpapi"
 	"easyeye/internal/logging"
 	"easyeye/internal/version"
@@ -53,13 +54,23 @@ func serve() error {
 	log := logging.New(os.Stdout, cfg.LogLevel)
 	slog.SetDefault(log)
 
-	srv := &http.Server{
-		Addr:              cfg.HTTPAddr(),
-		Handler:           httpapi.NewRouter(httpapi.NewServer()),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	database, err := db.Open(ctx, cfg.DBPath(), log)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr(),
+		Handler:           httpapi.NewRouter(httpapi.NewServer(database, log), cfg.TrustedProxies),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		// 不设 WriteTimeout：LL-HLS 和回放分片是长时间的流式响应
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
 
 	errc := make(chan error, 1)
 	go func() {
@@ -81,14 +92,14 @@ func serve() error {
 	return nil
 }
 
-// healthcheck 供 Docker HEALTHCHECK 调用。M1 起还会检查数据库和 MediaMTX。
+// healthcheck 供 Docker HEALTHCHECK 调用，由服务进程的 /healthz 检查数据库是否可写（M1-S4 起还检查 MediaMTX）。
 func healthcheck() error {
 	cfg, err := config.FromEnv()
 	if err != nil {
 		return err
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/v1/system/info", cfg.HTTPPort))
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.HTTPPort))
 	if err != nil {
 		return err
 	}
