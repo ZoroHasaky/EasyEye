@@ -2,6 +2,8 @@ module easyeye
 
 go 1.27
 
+toolchain go1.27.5
+
 tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 
 require (
