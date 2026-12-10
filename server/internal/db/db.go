@@ -200,9 +200,14 @@ func (d *DB) GetSetting(ctx context.Context, key string, v any) error {
 
 // PutSetting 保存设置项，值编码为 JSON。
 func (d *DB) PutSetting(ctx context.Context, key string, v any) error {
+	return PutSettingWith(ctx, d.q, d.now(), key, v)
+}
+
+// PutSettingWith 用给定的查询（通常在事务中）保存设置项。
+func PutSettingWith(ctx context.Context, q *store.Queries, now time.Time, key string, v any) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return d.q.PutSetting(ctx, store.PutSettingParams{Key: key, Value: string(raw), UpdatedAt: d.now().UnixMilli()})
+	return q.PutSetting(ctx, store.PutSettingParams{Key: key, Value: string(raw), UpdatedAt: now.UnixMilli()})
 }

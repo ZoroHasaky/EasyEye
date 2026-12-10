@@ -4,8 +4,41 @@
 
 package store
 
+import (
+	"database/sql"
+)
+
+type Session struct {
+	ID              int64
+	UserID          int64
+	ClientType      string
+	DeviceName      string
+	AccessHash      []byte
+	AccessExpiresAt int64
+	RefreshHash     []byte
+	PrevRefreshHash []byte
+	RotatedAt       sql.NullInt64
+	Remember        int64
+	Ip              string
+	LastSeenAt      int64
+	ExpiresAt       int64
+	CreatedAt       int64
+}
+
 type Setting struct {
 	Key       string
 	Value     string
 	UpdatedAt int64
+}
+
+type User struct {
+	ID                int64
+	Username          string
+	DisplayName       string
+	PasswordHash      string
+	Role              string
+	Disabled          int64
+	PasswordChangedAt int64
+	CreatedAt         int64
+	UpdatedAt         int64
 }

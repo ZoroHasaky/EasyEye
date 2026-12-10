@@ -13,10 +13,128 @@ export interface paths {
         };
         /**
          * 服务器基本信息
-         * @description 无需登录。App 据此判断能否连接这台服务器，以及服务器是否已初始化。
-         *     M1-S2 起增加服务器 ID、公钥和对 nonce 的签名（docs/03 §9.4）。
+         * @description 无需登录。App 据此判断能否连接这台服务器、服务器是否已初始化，并用 nonce 签名确认服务器身份（docs/03 §9.4）。
          */
         get: operations["getSystemInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/setup/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 初始化向导需要的信息
+         * @description 无需登录。已初始化后仍可调用，但只返回 setupRequired=false，不再暴露录像目录和磁盘空间。
+         */
+        get: operations["getSetupStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 初始化：创建管理员
+         * @description 需要容器日志中的一次性初始化码，连续输错 10 次后作废（docs/04 §3）。成功后用同一账号调用登录接口。
+         *     业务错误码：setup_code_invalid（400，details.remainingAttempts）、setup_code_locked（403）、
+         *     already_setup（409）、invalid_username（400）、weak_password（400，details.reason 为
+         *     too_short、too_long、common、same_as_username）。
+         */
+        post: operations["setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 登录
+         * @description client 为 web 时，令牌写入 Cookie，响应体中没有 tokens；为 android 时，响应体中返回访问令牌和刷新令牌。
+         *     业务错误码：invalid_credentials（401）；失败次数过多时返回 rate_limited（429，details.retryAfterSeconds）。
+         */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 用刷新令牌换取新令牌（Android）
+         * @description 刷新令牌每次使用后轮换，旧令牌作废。已轮换的旧令牌在 60 秒内再次出现时按网络重试处理；
+         *     超过 60 秒后再出现，视为被盗用，整个会话被注销，返回 401。
+         */
+        post: operations["refreshToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 注销当前会话 */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前用户 */
+        get: operations["getMe"];
         put?: never;
         post?: never;
         delete?: never;
@@ -47,6 +165,123 @@ export interface components {
             apiVersion: number;
             /** @description 为 true 时尚未初始化，除初始化接口外其他接口都返回 503 */
             setupRequired: boolean;
+            /**
+             * Format: uuid
+             * @description 首次启动时生成的服务器 ID
+             */
+            serverId: string;
+            /** @description 服务器身份公钥，ECDSA P-256，SPKI DER 的 Base64 编码 */
+            publicKey: string;
+            /**
+             * @description 公钥指纹，SPKI DER 的 SHA-256，64 位小写十六进制。界面显示前 16 位，每 4 位一组
+             * @example 3f9a0c1d5e7b2a4486f1c0d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a49382716051
+             */
+            fingerprint: string;
+            /**
+             * @description 请求带 nonce 时才有。对 UTF-8 字符串 `easyeye-info-v1|<nonce>|<serverId>` 的 ECDSA P-256 SHA-256 签名，
+             *     ASN.1 DER 编码后再 Base64 编码。nonce 取请求中的原值
+             */
+            signature?: string;
+            connection: components["schemas"]["ConnectionInfo"];
+        };
+        /** @description 服务端对本次请求的判断。external 且不 secure 时，Web 显示明文传输警告（docs/04 §6.2） */
+        ConnectionInfo: {
+            /** @description 请求来自外网 */
+            external: boolean;
+            /** @description 请求经 HTTPS 到达（直接，或经受信反向代理） */
+            secure: boolean;
+        };
+        /** @description 已初始化后只返回 setupRequired=false，其余字段省略 */
+        SetupStatus: {
+            setupRequired: boolean;
+            /** @description 初始化码已因输错太多次作废，需要重启容器 */
+            codeLocked?: boolean;
+            /**
+             * @description 容器内的录像目录
+             * @example /recordings
+             */
+            recordingsDir?: string;
+            storage?: components["schemas"]["StorageSpace"];
+            /**
+             * @description 建议的家庭时区，取容器的 TZ
+             * @example Asia/Shanghai
+             */
+            defaultTimezone?: string;
+        };
+        /** @description 录像目录所在卷的空间。读取失败时不返回 */
+        StorageSpace: {
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            freeBytes: number;
+        };
+        SetupRequest: {
+            /**
+             * @description 容器日志中的 8 位初始化码，不区分大小写，可以带 - 或空格
+             * @example ABCD-2345
+             */
+            setupCode: string;
+            /**
+             * @description 管理员用户名，3～32 位小写字母、数字和 . _ -，不区分大小写
+             * @example admin
+             */
+            username: string;
+            /** @description 显示名称，不填时与用户名相同 */
+            displayName?: string;
+            /**
+             * Format: password
+             * @description 至少 8 位，不能是常见弱密码，不能与用户名相同
+             */
+            password: string;
+            /** @description 服务器名称，不填时为“易家看” */
+            serverName?: string;
+            /**
+             * @description 家庭时区（IANA 名称），回放的日期按它划分
+             * @example Asia/Shanghai
+             */
+            timezone: string;
+        };
+        LoginRequest: {
+            username: string;
+            /** Format: password */
+            password: string;
+            /** @enum {string} */
+            client: "web" | "android";
+            /**
+             * @description 设备名称，显示在“我的设备”中
+             * @example Pixel 9
+             */
+            deviceName?: string;
+            /** @description 只对 web 有效。会话有效期从 7 天延长到 30 天（均为滑动续期） */
+            rememberMe?: boolean;
+        };
+        LoginResponse: {
+            user: components["schemas"]["User"];
+            tokens?: components["schemas"]["TokenPair"];
+        };
+        TokenPair: {
+            /** @description 1 小时有效 */
+            accessToken: string;
+            /** Format: date-time */
+            accessTokenExpiresAt: string;
+            /** @description 每次使用后轮换 */
+            refreshToken: string;
+            /**
+             * Format: date-time
+             * @description 会话过期时间，每次刷新后顺延 90 天
+             */
+            sessionExpiresAt: string;
+        };
+        RefreshRequest: {
+            refreshToken: string;
+        };
+        User: {
+            /** Format: int64 */
+            id: number;
+            username: string;
+            displayName: string;
+            /** @enum {string} */
+            role: "admin" | "member";
         };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
@@ -87,7 +322,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     getSystemInfo: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 16～64 字节的随机数，Base64URL 编码（不带填充）。提供时响应中附带 signature */
+                nonce?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -101,6 +339,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSetupStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 初始化状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupRequest"];
+            };
+        };
+        responses: {
+            /** @description 初始化完成 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description 登录成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    refreshToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description 新令牌 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已注销。Web 的 Cookie 同时被清除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前用户 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
                 };
             };
             default: components["responses"]["Error"];

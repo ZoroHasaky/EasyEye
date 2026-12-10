@@ -53,6 +53,35 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
+func TestIsSecure(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("172.17.0.1/32")}
+	for _, tc := range []struct {
+		name, remote, proto string
+		want                bool
+	}{
+		{"plain http", "192.168.1.20:5000", "", false},
+		{"header from untrusted peer is ignored", "192.168.1.20:5000", "https", false},
+		{"trusted proxy https", "172.17.0.1:5000", "https", true},
+		{"trusted proxy http", "172.17.0.1:5000", "http", false},
+		{"last value wins", "172.17.0.1:5000", "https, http", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.RemoteAddr = tc.remote
+			if tc.proto != "" {
+				r.Header.Set("X-Forwarded-Proto", tc.proto)
+			}
+			var got bool
+			RealIP(trusted)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = IsSecure(r.Context())
+			})).ServeHTTP(httptest.NewRecorder(), r)
+			if got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func decode(t *testing.T, rec *httptest.ResponseRecorder) errorBody {
 	t.Helper()
 	var b body

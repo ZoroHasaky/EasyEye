@@ -31,7 +31,8 @@ type errorBody struct {
 // WriteError 把错误写成统一的错误体（docs/03 §9.1）。内部错误的原因写入日志，不返回给客户端。
 func WriteError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	e := apierr.From(err)
-	if e.Status >= 500 {
+	// 只记录意料之外的错误。setup_required（503）等是正常的业务状态，访问日志里已有记录
+	if e.Code == apierr.CodeInternal {
 		log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -62,33 +63,52 @@ func Recover(log *slog.Logger) func(http.Handler) http.Handler {
 
 type ctxKey int
 
-const clientIPKey ctxKey = iota
+const clientKey ctxKey = iota
+
+type clientInfo struct {
+	ip     netip.Addr
+	secure bool
+}
 
 // ClientIP 返回 RealIP 中间件确定的来源 IP。
 func ClientIP(ctx context.Context) netip.Addr {
-	a, _ := ctx.Value(clientIPKey).(netip.Addr)
-	return a
+	c, _ := ctx.Value(clientKey).(clientInfo)
+	return c.ip
+}
+
+// IsSecure 表示请求经 HTTPS 到达：直接是 TLS 连接，或者受信代理在 X-Forwarded-Proto 中声明了 https。
+func IsSecure(ctx context.Context) bool {
+	c, _ := ctx.Value(clientKey).(clientInfo)
+	return c.secure
 }
 
 // RealIP 确定请求的来源 IP：直连地址在受信代理列表中时，才从右往左解析 X-Forwarded-For，
 // 取第一个不在列表中的地址（docs/04 §4.2）。默认列表为空，此时 X-Forwarded-For 一律忽略。
+// 同时按同样的规则判断请求是否经 HTTPS 到达。
 func RealIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ip := clientIP(r, trusted)
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientIPKey, ip)))
+			ip, viaProxy := clientIP(r, trusted)
+			secure := r.TLS != nil
+			if viaProxy {
+				protos := strings.Split(strings.Join(r.Header.Values("X-Forwarded-Proto"), ","), ",")
+				secure = strings.EqualFold(strings.TrimSpace(protos[len(protos)-1]), "https")
+			}
+			ctx := context.WithValue(r.Context(), clientKey, clientInfo{ip: ip, secure: secure})
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
-func clientIP(r *http.Request, trusted []netip.Prefix) netip.Addr {
+// clientIP 返回来源 IP，以及直连方是否为受信代理。
+func clientIP(r *http.Request, trusted []netip.Prefix) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
-		return netip.Addr{}
+		return netip.Addr{}, false
 	}
 	ip = ip.Unmap()
 	isTrusted := func(a netip.Addr) bool {
@@ -100,8 +120,13 @@ func clientIP(r *http.Request, trusted []netip.Prefix) netip.Addr {
 		return false
 	}
 	if !isTrusted(ip) {
-		return ip
+		return ip, false
 	}
+	return forwardedFor(r, ip, isTrusted), true
+}
+
+// forwardedFor 从右往左解析 X-Forwarded-For，跳过受信代理，返回第一个不受信的地址。
+func forwardedFor(r *http.Request, ip netip.Addr, isTrusted func(netip.Addr) bool) netip.Addr {
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(hops) - 1; i >= 0; i-- {
 		h := strings.TrimSpace(hops[i])
