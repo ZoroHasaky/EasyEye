@@ -1,0 +1,40 @@
+# M0-6 压力测试：虚拟摄像头 + 实验台，都用 host 网络（docs/02 §4.4）。
+# lab.env 里放真实摄像头的账号密码和测试页访问码，不要提交到仓库。
+name: easyeye-m0
+
+x-common: &common
+  image: easyeye-lab:m0
+  network_mode: host
+  user: "${PUID:-1000}:${PGID:-1000}"
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  vcams:
+    <<: *common
+    container_name: easyeye-vcams
+    working_dir: /tmp
+    tmpfs: [/tmp]
+    command: ["mediamtx", "/etc/easyeye/vcams.yml"]
+    volumes:
+      - ./vcams.yml:/etc/easyeye/vcams.yml:ro
+      - ./clips:/clips:ro
+
+  lab:
+    <<: *common
+    container_name: easyeye-lab
+    depends_on: [vcams]
+    stop_grace_period: 20s
+    env_file: [./lab.env]
+    environment:
+      LAB_MOTION_THREADS: "1"
+    tmpfs: [/tmp]
+    volumes:
+      - ./lab.json:/etc/easyeye/lab.json:ro
+      - ./data:/data

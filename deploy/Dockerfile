@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+# 易家看服务端镜像（docs/07 §7）。在仓库根目录构建：
+#   docker build -f deploy/Dockerfile -t easyeye:dev .
+
+FROM node:24-slim AS web
+WORKDIR /src/web
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web ./
+# vite 的输出目录是 ../server/internal/webui/dist
+RUN mkdir -p /src/server/internal/webui/dist && pnpm build
+
+FROM golang:1.27 AS server
+WORKDIR /src/server
+COPY server/go.mod server/go.sum ./
+RUN go mod download
+COPY server ./
+COPY --from=web /src/server/internal/webui/dist ./internal/webui/dist
+ARG VERSION=0.0.0-dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X easyeye/internal/version.Version=${VERSION}" -o /out/easyeye ./cmd/easyeye
+
+FROM debian:trixie-slim AS mediamtx
+ARG MEDIAMTX_VERSION=v1.22.1
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /tmp/mtx
+RUN set -eux; \
+    file="mediamtx_${MEDIAMTX_VERSION}_linux_amd64.tar.gz"; \
+    base="https://github.com/bluenviron/mediamtx/releases/download/${MEDIAMTX_VERSION}"; \
+    curl -fsSLO "$base/$file"; curl -fsSLO "$base/checksums.sha256"; \
+    grep -E " \*?${file}\$" checksums.sha256 | sha256sum -c -; \
+    tar -xzf "$file" mediamtx; install -m 0755 mediamtx /usr/local/bin/mediamtx
+
+FROM debian:trixie-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg tini ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=mediamtx /usr/local/bin/mediamtx /usr/local/bin/mediamtx
+COPY --from=server /out/easyeye /usr/local/bin/easyeye
+# APK 打包进镜像供 /download/android 下载，在 M3-A6 接入发布流水线后加入
+ENV EASYEYE_DATA_DIR=/data EASYEYE_RECORDINGS_DIR=/recordings
+VOLUME ["/data", "/recordings"]
+# 默认以非 root 运行；compose 中用 PUID/PGID 覆盖（docs/04 §9）
+USER 1000:1000
+EXPOSE 8800/tcp 8189/udp 8189/tcp
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["easyeye", "healthcheck"]
+ENTRYPOINT ["tini", "--", "easyeye"]
+CMD ["serve"]

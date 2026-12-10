@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 App · 添加服务器</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+<style>
+  .hero { text-align: center; padding: 18px 28px 22px; }
+  .hero img { width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 20px; box-shadow: 0 8px 20px rgba(47,111,237,.3); }
+  .hero h2 { font-size: 22px; font-weight: 600; }
+  .hero p { font-size: 14px; color: var(--text-2); margin-top: 6px; }
+  .scan { margin: 0 16px; padding: 18px; border-radius: 20px; background: var(--primary); color: #fff; display: flex; align-items: center; gap: 16px; box-shadow: 0 8px 20px rgba(47,111,237,.28); }
+  .scan .ic { width: 52px; height: 52px; border-radius: 16px; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; }
+  .scan b { font-size: 17px; display: block; }
+  .scan span { font-size: 12.5px; opacity: .85; }
+  .srv .ic { width: 44px; height: 44px; border-radius: 12px; background: var(--primary-bg); color: var(--primary); display: flex; align-items: center; justify-content: center; }
+  .manual { margin: 0 16px; padding: 16px; }
+  .manual .input { height: 48px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-2); font-size: 15px; }
+  .foot { position: absolute; left: 24px; right: 24px; bottom: 44px; display: flex; gap: 10px; font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
+</style>
+</head>
+<body class="app">
+<div class="screen">
+  <div data-slot="status"></div>
+  <div class="appbar"><span class="iconbtn"><i data-i="back"></i></span><h1 style="font-size:18px">添加服务器</h1></div>
+  <div class="hero">
+    <img src="../assets/logo.svg" alt="">
+    <h2>连接家里的易家看</h2>
+    <p>服务器装在你家的 NAS 或小主机上</p>
+  </div>
+
+  <div class="scan">
+    <div class="ic"><i data-i="scan" class="xl"></i></div>
+    <div><b>扫描二维码</b><span>家人发来的邀请二维码，或网页“系统 → 关于”中的登录二维码</span></div>
+  </div>
+
+  <div class="section-t">局域网中发现<span class="spacer"></span><span class="row faint" style="gap:5px;font-weight:400"><i data-i="refresh" class="s"></i>正在搜索</span></div>
+  <div class="list">
+    <div class="it srv"><div class="ic"><i data-i="home"></i></div><div><div class="t">我的家</div><div class="d mono" style="font-family:var(--font)">192.168.10.20:8800 · 易家看 1.0.0</div></div><span class="spacer"></span><i data-i="right" class="s faint"></i></div>
+  </div>
+
+  <div class="section-t">手动输入地址</div>
+  <div class="card manual col" style="gap:12px">
+    <div class="input ph">例如 192.168.10.20:8800</div>
+    <button class="btn primary lg block">连接</button>
+  </div>
+
+  <div class="foot"><i data-i="lock" class="s"></i><span>易家看不经过任何云服务，App 直接连接你家的服务器，画面和录像只保存在家里。</span></div>
+  <div data-slot="gesture"></div>
+</div>
+<script src="../assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 App · 录像回放</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+<style>
+  .video .tile { border-radius: 0; }
+  .video .osd { font-size: 10px; }
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); padding: 4px 12px 12px; text-align: center; }
+  .week .w { font-size: 12px; color: var(--text-3); }
+  .week .d { margin: 5px auto 0; width: 38px; height: 38px; border-radius: 19px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 15px; font-weight: 500; }
+  .week .d::after { content: ""; width: 4px; height: 4px; border-radius: 2px; background: var(--primary); margin-top: 2px; }
+  .week .d.x { color: var(--text-3); } .week .d.x::after { background: transparent; }
+  .week .d.sel { background: var(--primary); color: #fff; } .week .d.sel::after { background: #fff; }
+  .clock { text-align: center; padding: 18px 0 2px; }
+  .clock b { font: 600 30px/1 var(--mono); letter-spacing: 1px; }
+  .clock div { font-size: 12.5px; color: var(--text-2); margin-top: 6px; }
+  .tlwrap { padding: 10px 0 0; position: relative; }
+  .zoom { display: flex; justify-content: center; padding: 6px 0 14px; }
+  .ctl { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 8px 0 0; }
+  .ctl .bigplay { width: 68px; height: 68px; border-radius: 34px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(47,111,237,.35); }
+  .ctl .bigplay .ico { width: 28px; height: 28px; }
+  .ctl .sm { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+  .tools { display: flex; justify-content: space-around; padding: 22px 30px 0; }
+  .tools .t { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+  .tools .t .chip { height: 30px; font-weight: 600; color: var(--text); background: var(--panel); }
+</style>
+</head>
+<body class="app">
+<div class="screen">
+  <div data-slot="status"></div>
+  <div class="appbar">
+    <span class="iconbtn"><i data-i="back"></i></span>
+    <div><h1 style="font-size:18px" class="row">入户门<i data-i="down" class="s"></i></h1><div class="sub">录像回放</div></div>
+    <span class="spacer"></span><span class="iconbtn"><i data-i="calendar"></i></span>
+  </div>
+  <div class="week" id="week"></div>
+  <div class="video" id="video"></div>
+
+  <div class="clock"><b>14:32:05</b><div>12月10日 星期四 · 移动片段 14:29–14:38</div></div>
+  <div class="tlwrap"><div class="timeline" id="tl" style="padding:0 0"></div></div>
+  <div class="zoom"><div class="seg"><button>24 小时</button><button class="on">1 小时</button><button>10 分钟</button></div></div>
+
+  <div class="ctl">
+    <div class="sm"><div class="round"><i data-i="prev"></i></div>上一段</div>
+    <div class="bigplay"><i data-i="pause"></i></div>
+    <div class="sm"><div class="round"><i data-i="next"></i></div>下一段</div>
+  </div>
+  <div class="tools">
+    <div class="t"><span class="chip">1×</span>倍速</div>
+    <div class="t"><span class="iconbtn" style="width:30px;height:30px"><i data-i="snapshot"></i></span>截图</div>
+    <div class="t"><span class="iconbtn" style="width:30px;height:30px"><i data-i="mute"></i></span>声音</div>
+    <div class="t"><span class="iconbtn" style="width:30px;height:30px"><i data-i="fullscreen"></i></span>全屏</div>
+  </div>
+  <div data-slot="gesture"></div>
+</div>
+<script src="../assets/app.js"></script>
+<script>
+  const days = [['一', 7], ['二', 8], ['三', 9], ['四', 10], ['五', 11], ['六', 12], ['日', 13]];
+  document.getElementById('week').innerHTML = days.map(([w, d]) => `<div><div class="w">${w}</div><div class="d${d === 10 ? ' sel' : ''}${d > 10 ? ' x' : ''}">${d}</div></div>`).join('');
+  document.getElementById('video').innerHTML = tileHTML(cam('入户门'), { label: false, time: PLAY });
+  // 1 小时档：屏幕宽度约显示 3 小时，中线是当前播放时刻。
+  const span = 3.2, from = DAY.play - span / 2;
+  drawTimeline(document.getElementById('tl'), {
+    from, to: from + span, now: DAY.now, play: DAY.play, bubble: false, gaps: DAY.gaps, motions: DAY.motions,
+    tick: 1 / 6, label: 0.5, h: 72, barY: 6, barH: 40, playColor: '#E5484D',
+  });
+</script>
+</body>
+</html>

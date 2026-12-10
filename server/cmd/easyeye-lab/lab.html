@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>易家看 M0 实验台</title>
+<style>
+  body { margin: 0; font: 13px/1.5 "Microsoft YaHei UI", system-ui, sans-serif; background: #0d0f13; color: #e8eaef; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; background: #14171d; position: sticky; top: 0; z-index: 2; }
+  header b { font-size: 15px; }
+  #clock { font: 600 22px/1 Consolas, monospace; color: #7ca8ff; margin-left: auto; }
+  button { background: #232935; color: #e8eaef; border: 1px solid #313848; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button.on { background: #4f8cff; border-color: #4f8cff; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 10px; padding: 10px; }
+  .tile { background: #14171d; border: 1px solid #242a35; border-radius: 8px; overflow: hidden; }
+  .vbox { position: relative; }
+  .tile video { display: block; width: 100%; aspect-ratio: 16/9; background: #000; }
+  .msg { position: absolute; left: 8px; right: 8px; top: 8px; font: 12px/1.5 Consolas, monospace; color: #ffd27a; text-shadow: 0 1px 2px #000; white-space: pre-wrap; pointer-events: none; }
+  .bar { display: flex; gap: 6px; align-items: center; padding: 6px 8px; }
+  .bar .name { font-weight: 600; margin-right: auto; }
+  .stats { padding: 0 8px 8px; font: 12px/1.45 Consolas, monospace; color: #a3aab8; white-space: pre-wrap; min-height: 54px; }
+  #caps { padding: 0 14px; font: 12px Consolas, monospace; color: #a3aab8; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <b>易家看 M0 实验台</b>
+  <button id="allRtc">全部 WebRTC</button>
+  <button id="allHls">全部 LL-HLS</button>
+  <button id="stopAll">全部停止</button>
+  <button id="report">上报结果</button>
+  <span id="clock"></span>
+</header>
+<div id="caps"></div>
+<section id="vod" style="display:none;padding:10px 14px">
+  <div class="tile" style="max-width:960px">
+    <video id="vodVideo" muted playsinline controls style="display:block;width:100%;aspect-ratio:16/9;background:#000"></video>
+    <div class="stats" id="vodStats">回放未开始</div>
+  </div>
+</section>
+<div id="grid"></div>
+<script src="/lab/hls.js"></script>
+<script>
+'use strict';
+const q = new URLSearchParams(location.search);
+const results = (window.labResults = { ua: navigator.userAgent, started: new Date().toISOString(), caps: {}, tiles: {} });
+
+// 把浏览器端的错误发到实验台日志里，排查别人电脑或手机上的问题时不用对方截图
+function report(kind, data = {}) {
+  const body = JSON.stringify({ kind, ua: navigator.userAgent, page: location.pathname + location.search, ...data });
+  try { navigator.sendBeacon('/lab/client-log', new Blob([body], { type: 'application/json' })); } catch { /* 忽略 */ }
+}
+window.addEventListener('error', e => report('js-error', { msg: String(e.message), at: `${e.filename}:${e.lineno}` }));
+window.addEventListener('unhandledrejection', e => report('js-rejection', { msg: String(e.reason) }));
+
+function pad(n, w = 2) { return String(n).padStart(w, '0'); }
+function tick() {
+  const d = new Date();
+  document.getElementById('clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+  requestAnimationFrame(tick);
+}
+tick();
+
+function capabilities() {
+  const c = results.caps;
+  try { c.webrtcVideo = [...new Set((RTCRtpReceiver.getCapabilities('video')?.codecs || []).map(x => x.mimeType))]; } catch (e) { c.webrtcVideo = String(e); }
+  try { c.webrtcAudio = [...new Set((RTCRtpReceiver.getCapabilities('audio')?.codecs || []).map(x => x.mimeType))]; } catch (e) { c.webrtcAudio = String(e); }
+  const MS = window.ManagedMediaSource || window.MediaSource;
+  const types = { h264: 'video/mp4; codecs="avc1.640028"', hvc1: 'video/mp4; codecs="hvc1.1.6.L120.90"', hev1: 'video/mp4; codecs="hev1.1.6.L120.90"', opus: 'audio/mp4; codecs="opus"', aac: 'audio/mp4; codecs="mp4a.40.2"' };
+  c.mse = {};
+  for (const [k, t] of Object.entries(types)) c.mse[k] = MS ? MS.isTypeSupported(t) : false;
+  c.nativeHls = document.createElement('video').canPlayType('application/vnd.apple.mpegurl');
+  c.hlsJs = !!(window.Hls && Hls.isSupported());
+  document.getElementById('caps').textContent = 'WebRTC video: ' + c.webrtcVideo + '\nWebRTC audio: ' + c.webrtcAudio + '\nMSE: ' + JSON.stringify(c.mse) + '  native HLS: ' + (c.nativeHls || 'no') + '  hls.js: ' + c.hlsJs;
+  report('caps', { rtc: typeof window.RTCPeerConnection, caps: c });
+}
+
+class Tile {
+  constructor(cam, stream, info) {
+    this.key = `${cam.id}/${stream}`;
+    this.base = `/api/v1/media/cameras/${cam.id}/${stream}`;
+    this.el = document.createElement('div');
+    this.el.className = 'tile';
+    const tracks = info && info.tracks ? info.tracks.join('+') : '-';
+    this.el.innerHTML = `<div class="vbox"><video muted playsinline autoplay></video><div class="msg"></div></div>
+      <div class="bar"><span class="name">#${cam.id} ${cam.name} · ${stream} · ${tracks}</span>
+      <button data-m="webrtc">WebRTC</button><button data-m="hls">LL-HLS</button><button data-m="stop">停止</button></div>
+      <div class="stats">未播放</div>`;
+    this.video = this.el.querySelector('video');
+    this.msgEl = this.el.querySelector('.msg');
+    this.statsEl = this.el.querySelector('.stats');
+    this.el.querySelectorAll('button').forEach(b => b.onclick = () => { this.note = ''; b.dataset.m === 'stop' ? this.stop() : this.play(b.dataset.m); });
+    this.r = results.tiles[this.key] = { tracks };
+    this.note = '';
+  }
+  mark(mode) { this.el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === mode)); }
+  // 画面上的提示：note 是上一次失败的原因，status 是当前状态
+  show(status) { this.msgEl.textContent = [this.note, status].filter(Boolean).join('\n'); }
+  async play(mode) {
+    this.stop();
+    this.mode = mode; this.mark(mode);
+    Object.assign(this.r, { mode, error: null, firstFrameMs: null, startedAt: performance.now() });
+    this.show(mode === 'webrtc' ? '正在用 WebRTC 连接…' : '正在用 LL-HLS 连接…');
+    this.watchFirstFrame();
+    try {
+      if (mode === 'webrtc') await this.playWebRTC(); else this.playHLS();
+    } catch (e) { return this.fail(mode, String(e)); }
+    this.timer = setInterval(() => this.updateStats(), 1000);
+    // 和正式版一样：WebRTC 6 秒内没有画面就改用 LL-HLS（docs/05 §1.2）
+    if (mode === 'webrtc') this.fallbackTimer = setTimeout(() => {
+      if (this.r.firstFrameMs == null) this.fail('webrtc', `6 秒内没有画面（ICE ${this.pc?.iceConnectionState}，连接 ${this.pc?.connectionState}）`);
+    }, 6000);
+    this.reportTimer = setTimeout(() => this.reportStats(), 8000);
+  }
+  async reportStats() {
+    await this.updateStats();
+    report('tile-stats', { tile: this.key, ...this.r });
+  }
+  // 画面平均亮度和离散度：全黑的画面 sd 接近 0。用来区分“没收到帧”和“收到了帧但显示是黑的”
+  luma() {
+    const v = this.video;
+    if (!v.videoWidth) return null;
+    const c = this.canvas ||= Object.assign(document.createElement('canvas'), { width: 32, height: 18 });
+    const g = c.getContext('2d', { willReadFrequently: true });
+    try { g.drawImage(v, 0, 0, c.width, c.height); } catch (e) { return String(e); }
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let sum = 0, sq = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      sum += y; sq += y * y;
+    }
+    const n = d.length / 4, mean = sum / n;
+    return { mean: Math.round(mean), sd: Math.round(Math.sqrt(Math.max(0, sq / n - mean * mean))) };
+  }
+  fail(mode, reason) {
+    this.r.error = reason;
+    report('tile-error', { tile: this.key, mode, reason, ice: this.pc?.iceConnectionState, conn: this.pc?.connectionState });
+    if (mode === 'webrtc') {
+      this.note = `WebRTC 失败：${reason}\n已改用 LL-HLS`;
+      this.play('hls');
+    } else {
+      this.note = `${mode} 失败：${reason}`;
+      this.show('');
+    }
+  }
+  watchFirstFrame() {
+    const t0 = this.r.startedAt;
+    const done = () => {
+      if (this.r.firstFrameMs != null) return;
+      this.r.firstFrameMs = Math.round(performance.now() - t0);
+      this.show('');
+      if (this.note) report('fallback-ok', { tile: this.key, mode: this.mode, firstFrameMs: this.r.firstFrameMs });
+    };
+    if (this.video.requestVideoFrameCallback) this.video.requestVideoFrameCallback(done);
+    else this.video.addEventListener('playing', done, { once: true });
+  }
+  async playWebRTC() {
+    if (!window.RTCPeerConnection) throw new Error('浏览器没有 RTCPeerConnection（WebRTC 被禁用？）');
+    const pc = this.pc = new RTCPeerConnection();
+    pc.addEventListener('iceconnectionstatechange', () => {
+      if (pc.iceConnectionState === 'failed' && this.pc === pc) this.fail('webrtc', 'ICE 连接失败');
+    });
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    const ms = new MediaStream();
+    pc.ontrack = e => { ms.addTrack(e.track); this.video.srcObject = ms; };
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise(res => { // 最多等 1 秒收集 ICE 候选（docs/05 §2.3）
+      if (pc.iceGatheringState === 'complete') return res();
+      const t = setTimeout(res, 1000);
+      pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
+    });
+    const resp = await fetch(this.base + '/whep', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+    if (resp.status !== 201) throw new Error('WHEP HTTP ' + resp.status);
+    this.session = resp.headers.get('Location');
+    await pc.setRemoteDescription({ type: 'answer', sdp: await resp.text() });
+  }
+  playHLS() {
+    const url = this.base + '/hls/index.m3u8';
+    if (window.Hls && Hls.isSupported()) {
+      const hls = this.hls = new Hls({ lowLatencyMode: true, backBufferLength: 10 });
+      hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) this.fail('hls', d.details); });
+      hls.loadSource(url); hls.attachMedia(this.video);
+    } else {
+      this.video.src = url;
+    }
+    this.video.play().catch(() => {});
+  }
+  async updateStats() {
+    const v = this.video, r = this.r;
+    r.width = v.videoWidth; r.height = v.videoHeight;
+    r.luma = this.luma();
+    let s = `${this.mode} 首帧 ${r.firstFrameMs ?? '…'} ms  ${v.videoWidth}x${v.videoHeight}`;
+    if (this.pc) {
+      const st = await this.pc.getStats();
+      let codec = '', fps = 0, jb = 0, freeze = 0, lost = 0, pair = '', dec = {};
+      const codecs = {};
+      st.forEach(x => { if (x.type === 'codec') codecs[x.id] = x.mimeType; });
+      st.forEach(x => {
+        if (x.type === 'inbound-rtp' && x.kind === 'video') {
+          codec = codecs[x.codecId] || ''; fps = x.framesPerSecond || 0; lost = x.packetsLost || 0; freeze = x.freezeCount || 0;
+          jb = x.jitterBufferEmittedCount ? Math.round(1000 * x.jitterBufferDelay / x.jitterBufferEmittedCount) : 0;
+          dec = { decoder: x.decoderImplementation, hwDecoder: x.powerEfficientDecoder, bytesReceived: x.bytesReceived,
+            framesReceived: x.framesReceived, framesDecoded: x.framesDecoded, framesDropped: x.framesDropped,
+            keyFramesDecoded: x.keyFramesDecoded, nackCount: x.nackCount, pliCount: x.pliCount };
+        }
+        if (x.type === 'candidate-pair' && x.nominated && x.state === 'succeeded') {
+          const l = st.get(x.localCandidateId), rr = st.get(x.remoteCandidateId);
+          pair = `${l?.candidateType}/${l?.protocol} ${l?.address ?? ''} -> ${rr?.address}:${rr?.port}`;
+        }
+      });
+      Object.assign(r, dec, { codec, fps, jitterBufferMs: jb, freezeCount: freeze, packetsLost: lost, ice: pair, connection: this.pc.connectionState });
+      s += `  ${codec}  ${fps}fps\n抖动缓冲 ${jb} ms  卡顿 ${freeze}  丢包 ${lost}  ${this.pc.connectionState}\nICE ${pair}`;
+      s += `\n解码器 ${dec.decoder ?? '-'}${dec.hwDecoder ? '（硬件）' : ''}  已解码 ${dec.framesDecoded ?? 0} 帧`;
+    } else if (this.hls) {
+      r.latency = this.hls.latency != null ? +this.hls.latency.toFixed(2) : null;
+      r.buffered = v.buffered.length ? +(v.buffered.end(v.buffered.length - 1) - v.currentTime).toFixed(2) : 0;
+      r.levelCodec = this.hls.levels?.[0]?.videoCodec;
+      s += `  ${r.levelCodec || ''}\n直播延迟 ${r.latency ?? '…'} s  缓冲 ${r.buffered} s`;
+    }
+    if (r.luma && typeof r.luma === 'object') s += `  亮度 ${r.luma.mean}±${r.luma.sd}`;
+    if (r.error) s += `\n错误 ${r.error}`;
+    this.statsEl.textContent = s;
+  }
+  stop() {
+    clearInterval(this.timer);
+    clearTimeout(this.fallbackTimer);
+    clearTimeout(this.reportTimer);
+    if (this.session) { fetch(this.session, { method: 'DELETE' }).catch(() => {}); this.session = null; }
+    if (this.pc) { this.pc.close(); this.pc = null; }
+    if (this.hls) { this.hls.destroy(); this.hls = null; }
+    this.video.removeAttribute('src'); this.video.srcObject = null; this.video.load();
+    this.mark(null);
+  }
+}
+
+// 回放测试（M0-7）：?vod=摄像头编号&ago=多少秒以前，自动测量首帧、拖动、倍速、跨文件连续播放
+async function vodTest(cam, agoSec) {
+  document.getElementById('vod').style.display = '';
+  document.getElementById('grid').style.display = 'none';
+  const v = document.getElementById('vodVideo'), out = document.getElementById('vodStats');
+  const R = results.vod = { cam, steps: [] };
+  const log = (k, val) => { R.steps.push({ k, val }); out.textContent = R.steps.map(s => `${s.k}: ${JSON.stringify(s.val)}`).join('\n'); };
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const once = (ev, ms = 15000) => new Promise(res => { const t = setTimeout(() => res(false), ms); v.addEventListener(ev, () => { clearTimeout(t); res(true); }, { once: true }); });
+  let stalls = 0;
+  v.addEventListener('waiting', () => stalls++);
+
+  const at = new Date(Date.now() - agoSec * 1000).toISOString();
+  let t0 = performance.now();
+  const win = await (await fetch(`/api/v1/cameras/${cam}/playback?at=${encodeURIComponent(at)}`)).json();
+  log('window', { files: win.files, start: win.windowStart, end: win.windowEnd, offset: +win.offset.toFixed(2) });
+  const native = !(window.Hls && Hls.isSupported());
+  let hls;
+  if (native) v.src = win.playlist;
+  else { hls = new Hls({ maxBufferLength: 20 }); hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) log('hlsError', d.details); }); hls.loadSource(win.playlist); hls.attachMedia(v); }
+  await once('loadedmetadata');
+  v.currentTime = win.offset;
+  v.play().catch(e => log('playError', String(e)));
+  await once('playing');
+  log('firstFrameMs', Math.round(performance.now() - t0));
+  const audio = () => v.webkitAudioDecodedByteCount ?? (v.audioTracks ? v.audioTracks.length : null);
+  await wait(2000);
+  log('audioDecoded', audio());
+
+  // 拖动：在窗口内跳 5 次，测从设置 currentTime 到 seeked / 重新出画面的时间
+  const dur = v.duration;
+  for (const frac of [0.1, 0.8, 0.35, 0.95, 0.5]) {
+    t0 = performance.now();
+    v.currentTime = dur * frac;
+    const ok = await once('seeked');
+    const seekMs = Math.round(performance.now() - t0);
+    await once('timeupdate', 5000);
+    log(`seek ${Math.round(frac * 100)}%`, { ok, ms: seekMs });
+  }
+
+  // 倍速与跨文件：跳到第一个文件结束前 6 秒，4 倍速播放 6 秒，确认越过文件边界没有卡住
+  const boundary = Math.min(dur - 1, (win.files > 1 ? (new Date(win.windowEnd) - new Date(win.windowStart)) / 1000 : dur));
+  const firstFileEnd = win.files > 1 ? await firstFileDuration(win) : null;
+  if (firstFileEnd) {
+    v.currentTime = Math.max(0, firstFileEnd - 6);
+    await once('seeked');
+    stalls = 0;
+    v.playbackRate = 4;
+    const before = v.currentTime;
+    await wait(6000);
+    log('rate4x cross-file', { from: +before.toFixed(2), to: +v.currentTime.toFixed(2), boundary: +firstFileEnd.toFixed(2), crossed: v.currentTime > firstFileEnd, stalls, playbackRate: v.playbackRate });
+    v.playbackRate = 1;
+  } else {
+    log('rate4x cross-file', 'window has one file');
+  }
+  log('done', { stalls, boundary });
+  fetch('/lab/results', { method: 'POST', body: JSON.stringify(results, null, 2) });
+}
+
+async function firstFileDuration(win) {
+  const pl = await (await fetch(win.playlist)).text();
+  let t = 0, seenSecondPDT = false, pdt = 0;
+  for (const line of pl.split('\n')) {
+    if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME')) { if (++pdt === 2) { seenSecondPDT = true; break; } }
+    else if (line.startsWith('#EXTINF:')) t += parseFloat(line.slice(8));
+  }
+  return seenSecondPDT ? t : null;
+}
+
+async function main() {
+  capabilities();
+  if (q.get('vod')) return vodTest(Number(q.get('vod')), Number(q.get('ago') || 300));
+  const cams = await (await fetch('/lab/cameras')).json();
+  const want = (q.get('streams') || 'main,sub').split(',');
+  const onlyCams = q.get('cams') ? q.get('cams').split(',').map(Number) : null;
+  const tiles = [];
+  for (const cam of cams) {
+    if (onlyCams && !onlyCams.includes(cam.id)) continue;
+    for (const s of ['main', 'sub']) {
+      if (!want.includes(s) || (s === 'sub' && !cam.sub)) continue;
+      const t = new Tile(cam, s, s === 'main' ? cam.main : cam.sub);
+      document.getElementById('grid').appendChild(t.el);
+      tiles.push(t);
+    }
+  }
+  document.getElementById('allRtc').onclick = () => tiles.forEach(t => t.play('webrtc'));
+  document.getElementById('allHls').onclick = () => tiles.forEach(t => t.play('hls'));
+  document.getElementById('stopAll').onclick = () => tiles.forEach(t => t.stop());
+  document.getElementById('report').onclick = async () => {
+    await Promise.all(tiles.filter(t => t.mode).map(t => t.reportStats()));
+    fetch('/lab/results', { method: 'POST', body: JSON.stringify(results, null, 2) });
+  };
+  if (q.get('auto')) tiles.forEach(t => t.play(q.get('auto')));
+}
+main();
+</script>
+</body>
+</html>

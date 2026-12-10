@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 添加摄像头 · 检测与设置</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+<style>
+  .modal { width: 960px; }
+  .cols { display: grid; grid-template-columns: 400px 1fr; gap: 22px; }
+  .sinfo { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px 12px; align-items: center; font-size: 13px; }
+  .sinfo .k { color: var(--text-2); }
+  .ok { color: var(--online); } .warn { color: var(--motion); } .inf { color: var(--primary-2); }
+  .form { display: flex; flex-direction: column; gap: 12px; }
+  .hint { font-size: 12px; color: var(--text-3); margin-top: -6px; padding-left: 104px; }
+  h4 { font-size: 13px; font-weight: 600; margin-bottom: 10px; color: var(--text); }
+</style>
+</head>
+<body class="web">
+<div id="page"></div>
+<script src="../assets/web-cameras-bg.js"></script>
+
+<div class="scrim">
+  <div class="modal">
+    <div class="modal-h">
+      <h2>添加摄像头</h2>
+      <div class="steps">
+        <div class="s done"><span class="n">✓</span>选择设备</div><span class="bar"></span>
+        <div class="s done"><span class="n">✓</span>登录摄像头</div><span class="bar"></span>
+        <div class="s cur"><span class="n">3</span>检测与设置</div>
+      </div>
+      <span class="spacer"></span><button class="btn icon text"><i data-i="x"></i></button>
+    </div>
+    <div class="modal-b">
+      <div class="cols">
+        <div class="col" style="gap:14px">
+          <div id="snap"></div>
+          <div class="row" style="font-size:13px"><span class="tag green"><i data-i="check" class="s"></i>连接成功</span><span class="muted">TP-LINK 网络摄像机 · 192.168.10.93</span></div>
+          <div class="card card-b" style="padding:14px 16px">
+            <h4>检测结果</h4>
+            <div class="sinfo">
+              <span class="k">主码流</span><span>H.264 · 2560×1440 · 15 fps · 关键帧 4 秒</span><i data-i="alert" class="s warn"></i>
+              <span class="k">子码流</span><span>H.264 · 640×360 · 15 fps</span><i data-i="checkc" class="s ok"></i>
+              <span class="k">音频</span><span>G.711，自动转为 Opus 后播放</span><i data-i="info" class="s inf"></i>
+              <span class="k">B 帧</span><span>未使用</span><i data-i="checkc" class="s ok"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="col" style="gap:16px">
+          <div class="note warn"><i data-i="alert"></i><div><b>建议调整摄像头设置</b><br>主码流的关键帧间隔是 4 秒，打开画面和拖动回放都会慢一些。建议在摄像头的视频设置中，把“I 帧间隔”改为 30（帧率的 2 倍）。<br><a class="btn text sm" style="height:auto;padding:0">重新检测</a></div></div>
+          <div class="form">
+            <div class="field"><label>名称</label><div class="input">后门</div></div>
+            <div class="field"><label>房间</label><div class="select">门口</div></div>
+            <div class="field"><label>7×24 录像</label><div class="row" style="gap:18px"><span class="switch on"></span><span class="muted" style="font-size:13px">保留</span><div class="select" style="width:120px">30 天</div></div></div>
+            <div class="field"><label>录制声音</label><div class="row"><span class="switch on"></span></div></div>
+            <div class="hint">录音可能涉及家人隐私，可以随时在摄像头设置中关闭</div>
+            <div class="field"><label>移动侦测</label><div class="row" style="gap:18px"><span class="switch on"></span><span class="muted" style="font-size:13px">灵敏度</span><div class="seg"><button>低</button><button class="on">中</button><button>高</button></div></div></div>
+            <div class="hint">添加完成后可以在画面上框选不需要侦测的区域，比如马路和树</div>
+          </div>
+          <div class="note info"><i data-i="hdd"></i><div>按当前码率，这台摄像头每天约占用 <b>22 GB</b>，保留 30 天约需 <b>650 GB</b>。录像盘剩余 3.9 TB，空间充足。</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-f"><span class="spacer"></span><button class="btn ghost">上一步</button><button class="btn primary">完成添加</button></div>
+  </div>
+</div>
+<script>
+  document.getElementById('snap').innerHTML = tileHTML({ ...cam('入户门'), name: '后门', flip: true }, { label: false, time: NOW });
+</script>
+</body>
+</html>

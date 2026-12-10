@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 局域网默认走 HTTP（docs/04 §6.2），所以允许明文；访问公网 HTTP 地址时由界面单独提示风险 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <!-- 示意画面：儿童房（午睡拉上窗帘，摄像头开启红外，页面中以灰度显示） -->
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9D3DF"/><stop offset="1" stop-color="#B4BFCC"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B49C83"/><stop offset="1" stop-color="#8F7963"/></linearGradient>
+    <radialGradient id="ir" cx="800" cy="470" r="760" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></radialGradient>
+  </defs>
+  <rect width="1600" height="600" fill="url(#wall)"/>
+  <rect y="590" width="1600" height="310" fill="url(#floor)"/>
+  <rect y="584" width="1600" height="12" fill="#D9DEE5"/>
+  <!-- 拉上的窗帘 -->
+  <rect x="96" y="70" width="320" height="400" fill="#5E6A80"/>
+  <g fill="#6E7A90">
+    <rect x="96" y="70" width="40" height="420"/><rect x="176" y="70" width="40" height="420"/>
+    <rect x="256" y="70" width="40" height="420"/><rect x="336" y="70" width="40" height="420"/>
+  </g>
+  <rect x="80" y="58" width="352" height="14" rx="7" fill="#3E4656"/>
+  <!-- 墙上的星星挂饰 -->
+  <g fill="#F2E7C4">
+    <polygon points="980,120 992,150 1024,152 998,170 1008,200 980,182 952,200 962,170 936,152 968,150"/>
+    <polygon points="1120,180 1128,198 1148,200 1132,212 1138,232 1120,220 1102,232 1108,212 1092,200 1112,198"/>
+    <circle cx="1220" cy="120" r="12"/>
+  </g>
+  <!-- 床 -->
+  <rect x="380" y="330" width="40" height="320" rx="10" fill="#EAE5DD"/>
+  <rect x="1060" y="300" width="40" height="350" rx="10" fill="#EAE5DD"/>
+  <rect x="380" y="470" width="720" height="130" rx="18" fill="#F2EFEA"/>
+  <rect x="420" y="430" width="640" height="70" rx="20" fill="#9DB4D0"/>
+  <path d="M420 470 q320 -90 640 -10 v80 h-640z" fill="#8EA6C4"/>
+  <ellipse cx="520" cy="430" rx="90" ry="40" fill="#F6F4F0"/>
+  <circle cx="530" cy="418" r="40" fill="#E9C8AA"/>
+  <path d="M496 400 q34 -40 70 -4" fill="#5A4636"/>
+  <g stroke="#E4DED4" stroke-width="12" stroke-linecap="round">
+    <line x1="440" y1="610" x2="440" y2="660"/><line x1="1040" y1="610" x2="1040" y2="660"/>
+  </g>
+  <!-- 床头灯与柜子 -->
+  <rect x="1150" y="470" width="180" height="150" rx="10" fill="#D8C2A6"/>
+  <rect x="1166" y="530" width="148" height="6" fill="#BFA786"/>
+  <rect x="1226" y="420" width="12" height="50" fill="#7C6A58"/>
+  <polygon points="1196,370 1268,370 1284,424 1180,424" fill="#F3E9D2"/>
+  <!-- 玩具架 -->
+  <rect x="1380" y="200" width="200" height="16" fill="#C2A98A"/>
+  <rect x="1380" y="330" width="200" height="16" fill="#C2A98A"/>
+  <rect x="1396" y="150" width="54" height="50" rx="6" fill="#E89F8E"/><rect x="1462" y="164" width="44" height="36" rx="6" fill="#9FC7A6"/>
+  <circle cx="1440" cy="290" r="34" fill="#B98E64"/><circle cx="1416" cy="258" r="13" fill="#B98E64"/><circle cx="1464" cy="258" r="13" fill="#B98E64"/>
+  <circle cx="1440" cy="296" r="13" fill="#D8B48C"/>
+  <!-- 地毯 -->
+  <ellipse cx="760" cy="780" rx="420" ry="76" fill="#CDB9D4"/>
+  <ellipse cx="760" cy="780" rx="360" ry="58" fill="none" stroke="#B9A3C2" stroke-width="8"/>
+  <rect x="980" y="728" width="70" height="56" rx="8" fill="#E7C46E"/>
+  <rect width="1600" height="900" fill="url(#ir)"/>
+</svg>

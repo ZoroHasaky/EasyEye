@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 App · 实时预览</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+<style>
+  .video { position: relative; }
+  .video .tile { border-radius: 0; }
+  .video .osd { font-size: 10px; }
+  .video .ov { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+  .video .ov .b { width: 34px; height: 34px; border-radius: 17px; background: rgba(0,0,0,.45); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+  .video .q { position: absolute; top: 8px; right: 8px; }
+  .actions { display: grid; grid-template-columns: repeat(4, 1fr); padding: 18px 12px 6px; text-align: center; font-size: 12.5px; color: var(--text-2); }
+  .actions .round { margin: 0 auto 7px; }
+  .strip { display: flex; gap: 10px; padding: 0 16px; overflow: hidden; }
+  .strip .s { width: 104px; flex: none; }
+  .strip .tile { border-radius: 10px; }
+  .strip .tile .osd { display: none; }
+  .strip .s span { display: block; font-size: 12.5px; margin-top: 5px; color: var(--text-2); }
+  .strip .s.on .tile { box-shadow: 0 0 0 2px var(--primary); }
+  .strip .s.on span { color: var(--primary); font-weight: 600; }
+</style>
+</head>
+<body class="app">
+<div class="screen">
+  <div data-slot="status"></div>
+  <div class="appbar">
+    <span class="iconbtn"><i data-i="back"></i></span>
+    <div><h1 style="font-size:18px">客厅</h1><div class="sub"><span class="dot rec" style="width:6px;height:6px"></span>录像中 · 局域网直连</div></div>
+    <span class="spacer"></span><span class="iconbtn"><i data-i="more"></i></span>
+  </div>
+  <div class="video" id="video"></div>
+
+  <div class="actions">
+    <div><div class="round"><i data-i="snapshot"></i></div>截图</div>
+    <div><div class="round"><i data-i="mute"></i></div>已静音</div>
+    <div><div class="round on"><i data-i="sliders"></i></div>高清</div>
+    <div><div class="round"><i data-i="history"></i></div>回放</div>
+  </div>
+
+  <div class="section-t">今天的移动<span class="spacer"></span><span style="color:var(--primary)">15 段 · 查看回放</span><i data-i="right" class="s" style="color:var(--primary)"></i></div>
+  <div class="card" style="margin:0 16px;padding:12px 14px 4px">
+    <div class="timeline" id="mini"></div>
+  </div>
+
+  <div class="section-t">摄像头设置<span class="tag" style="margin-left:8px">管理员</span></div>
+  <div class="list">
+    <div class="it"><i data-i="video" class="l"></i><div><div class="t">7×24 录像</div><div class="d">保留 30 天</div></div><span class="spacer"></span><span class="switch on"></span></div>
+    <div class="it"><i data-i="motion" class="l"></i><div><div class="t">移动侦测</div><div class="d">灵敏度：中 · 屏蔽区域 1 个</div></div><span class="spacer"></span><span class="switch on"></span></div>
+  </div>
+
+  <div class="section-t">切换摄像头</div>
+  <div class="strip" id="strip"></div>
+  <div data-slot="gesture"></div>
+</div>
+<script src="../assets/app.js"></script>
+<script>
+  document.getElementById('video').innerHTML = tileHTML(cam('客厅'), { label: false })
+    + '<span class="pill-dark q">高清</span><div class="ov"><span class="b"><i data-i="fullscreen" class="s"></i></span></div>';
+  const order = ['入户门', '客厅', '餐厅', '儿童房', '前院'];
+  document.getElementById('strip').innerHTML = order.map((n) => `<div class="s${n === '客厅' ? ' on' : ''}">${tileHTML(cam(n), { label: false })}<span>${n}</span></div>`).join('');
+  drawTimeline(document.getElementById('mini'), {
+    from: 0, to: 24, now: DAY.now, gaps: DAY.gaps,
+    motions: DAY.motions.concat([[5.6, 5.66, .3], [10.5, 10.6, .5], [15.75, 15.85, .6]]),
+    tick: 3, label: 6, h: 44, barY: 2, barH: 16, fmt: (t) => t === 24 ? '24:00' : fmtH(t),
+  });
+</script>
+</body>
+</html>

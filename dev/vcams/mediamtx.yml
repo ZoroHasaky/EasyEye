@@ -1,0 +1,24 @@
+# 虚拟摄像头用的 RTSP 服务器（docs/07 §3.3）。只在本机监听，和被测的 MediaMTX 实例分开。
+logLevel: warn
+logDestinations: [stdout]
+rtspAddress: 127.0.0.1:28554
+rtspTransports: [tcp]
+rtspsAddress: 127.0.0.1:28322
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+# v1.22 起默认开启 MoQ 服务器并监听 0.0.0.0:8892，必须显式关闭
+moq: false
+api: false
+metrics: false
+playback: false
+pprof: false
+authInternalUsers:
+  - user: any
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: publish
+      - action: read
+paths:
+  all_others:

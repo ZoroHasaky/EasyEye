@@ -1,0 +1,7 @@
+# 由 api/openapi.yaml 生成 chi 路由接口和类型。修改接口定义后执行 go generate ./...
+package: httpapi
+output: api.gen.go
+generate:
+  chi-server: true
+  strict-server: true
+  models: true

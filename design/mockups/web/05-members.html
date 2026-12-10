@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 家庭成员</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+<style>
+  .wrap { display: grid; grid-template-columns: 1fr 360px; gap: 16px; min-height: 0; }
+  .members td:first-child { width: 220px; }
+  .perm { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .perm th { font-weight: 500; color: var(--text-2); padding: 10px 6px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
+  .perm th:first-child, .perm td:first-child { text-align: left; padding-left: 18px; width: 150px; }
+  .perm td { padding: 10px 6px; border-bottom: 1px solid var(--line); text-align: center; }
+  .perm tr:last-child td { border-bottom: 0; }
+  .pc { display: inline-flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--text-2); }
+  .pc span { display: inline-flex; align-items: center; gap: 5px; }
+  .qr-box { background: #fff; border-radius: 12px; padding: 12px; width: fit-content; margin: 4px auto 0; }
+  .linkbox { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); font: 12.5px var(--mono); color: var(--text-2); }
+</style>
+</head>
+<body class="web">
+<div id="hdr"></div>
+<main class="main" style="height:calc(100% - 56px)">
+  <div class="page-title"><h1>家庭成员</h1><span class="faint">5 人 · 管理员可以管理摄像头和成员，成员只能看到被授权的摄像头</span></div>
+  <div class="wrap">
+    <div class="col" style="gap:16px;min-width:0">
+      <div class="card">
+        <table class="table members">
+          <thead><tr><th>成员</th><th>角色</th><th>可查看</th><th>已登录设备</th><th>最近使用</th><th></th></tr></thead>
+          <tbody id="members"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-h">摄像头权限<span class="faint" style="font-weight:400;font-size:12.5px">勾选后立即生效；取消“预览”会立即断开该成员正在看的画面</span></div>
+        <table class="perm" id="perm"></table>
+      </div>
+    </div>
+
+    <div class="card" style="align-self:start">
+      <div class="card-h"><i data-i="qr" class="s"></i>邀请家人</div>
+      <div class="card-b col" style="gap:14px">
+        <div class="seg" style="align-self:center"><button>局域网地址</button><button class="on">外网地址</button></div>
+        <div class="qr-box" id="qr"></div>
+        <div class="muted" style="text-align:center;font-size:13px">用易家看 App 扫码，或用手机相机扫码在浏览器中注册</div>
+        <div class="linkbox"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">http://home.example.com:8800/invite/Q7m2…</span><span class="spacer"></span><button class="btn sm ghost"><i data-i="copy" class="s"></i>复制</button></div>
+        <dl class="kv">
+          <dt>有效期</dt><dd>24 小时，只能使用一次</dd>
+          <dt>预设权限</dt><dd>入户门、儿童房（预览和回放）</dd>
+        </dl>
+        <div class="row"><button class="btn ghost" style="flex:1"><i data-i="edit" class="s"></i>修改预设权限</button><button class="btn ghost" style="flex:1"><i data-i="x" class="s"></i>撤销邀请</button></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  document.getElementById('hdr').outerHTML = topbarHTML('家庭成员');
+  const M = [
+    ['爸', '爸爸', '', '管理员', '全部摄像头', '3 台', '刚刚', true],
+    ['妈', '妈妈', 'c2', '管理员', '全部摄像头', '2 台', '今天 08:12'],
+    ['爷', '爷爷', 'c3', '成员', '3 台', '1 台', '今天 15:40'],
+    ['奶', '奶奶', 'c4', '成员', '3 台', '1 台', '昨天 20:16'],
+    ['姨', '小姨', 'c5', '成员', '1 台', '1 台', '12月8日'],
+  ];
+  document.getElementById('members').innerHTML = M.map(([a, n, c, role, see, dev, last, me]) => `<tr>
+    <td><div class="row"><div class="avatar ${c}">${a}</div><b>${n}</b>${me ? '<span class="tag">你</span>' : ''}</div></td>
+    <td>${role === '管理员' ? '<span class="tag blue">管理员</span>' : '<span class="tag">成员</span>'}</td>
+    <td class="muted">${see}</td><td class="muted">${dev}</td><td class="muted">${last}</td>
+    <td><span class="btn text sm">${me ? '修改密码' : '管理'}</span></td></tr>`).join('');
+
+  const P = { 爷爷: { 入户门: 'LP', 儿童房: 'LP', 前院: 'L' }, 奶奶: { 入户门: 'LP', 儿童房: 'LP', 前院: 'L' }, 小姨: { 儿童房: 'L' } };
+  const cams = CAMS.map((c) => c.name);
+  const cb = (on, t) => `<span><span class="checkbox${on ? ' on' : ''}"></span>${t}</span>`;
+  document.getElementById('perm').innerHTML = `<thead><tr><th>成员</th>${cams.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>
+    ${Object.entries(P).map(([m, p]) => `<tr><td><b>${m}</b></td>${cams.map((c) => `<td><div class="pc">${cb((p[c] || '').includes('L'), '预览')}${cb((p[c] || '').includes('P'), '回放')}</div></td>`).join('')}</tr>`).join('')}
+    <tr><td class="muted">爸爸、妈妈</td><td colspan="${cams.length}" class="muted" style="text-align:left;padding-left:12px">管理员默认拥有全部摄像头的预览和回放权限</td></tr></tbody>`;
+  document.getElementById('qr').innerHTML = qrSVG(188, 11);
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "dataDir": "data/lab",
+  "mediamtx": "bin/mediamtx/mediamtx.exe",
+  "ffmpeg": "bin/ffmpeg/ffmpeg.exe",
+  "portBase": 18000,
+  "webrtcPort": 8189,
+  "httpPort": 8800,
+  "segmentMinutes": 2,
+  "cameras": [
+    {
+      "id": 1,
+      "name": "TP-Link",
+      "main": "rtsp://${CAM1_HOST}:${CAM1_RTSP_PORT}/${CAM1_MAIN_PATH}",
+      "sub": "rtsp://${CAM1_HOST}:${CAM1_RTSP_PORT}/${CAM1_SUB_PATH}",
+      "user": "${CAM1_USER}",
+      "pass": "${CAM1_PASS}",
+      "relayAudio": true
+    },
+    {
+      "id": 2,
+      "name": "vcam1 H.264+AAC",
+      "main": "rtsp://127.0.0.1:28554/vcam1/main",
+      "sub": "rtsp://127.0.0.1:28554/vcam1/sub",
+      "relayAudio": true
+    },
+    {
+      "id": 3,
+      "name": "vcam2 H.265+G.711",
+      "main": "rtsp://127.0.0.1:28554/vcam2/main",
+      "sub": "rtsp://127.0.0.1:28554/vcam2/sub",
+      "relayAudio": true
+    },
+    { "id": 4, "name": "vcam3 B-frames", "main": "rtsp://127.0.0.1:28554/vcam3/main" },
+    { "id": 5, "name": "vcam4 flapping", "main": "rtsp://127.0.0.1:28554/vcam4/main" }
+  ]
+}

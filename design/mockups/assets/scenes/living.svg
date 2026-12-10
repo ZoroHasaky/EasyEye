@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <!-- 示意画面：客厅（地毯上有一只猫） -->
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E2DCD2"/><stop offset="1" stop-color="#CFC8BC"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A8825F"/><stop offset="1" stop-color="#84633F"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#DCEBF6"/><stop offset="1" stop-color="#B9D2E6"/></linearGradient>
+    <linearGradient id="sofa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#76889B"/><stop offset="1" stop-color="#5E7084"/></linearGradient>
+    <radialGradient id="sun" cx="320" cy="300" r="700" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFF8E7" stop-opacity=".45"/><stop offset="1" stop-color="#FFF8E7" stop-opacity="0"/></radialGradient>
+    <radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></radialGradient>
+  </defs>
+  <rect width="1600" height="580" fill="url(#wall)"/>
+  <rect y="560" width="1600" height="340" fill="url(#floor)"/>
+  <g stroke="#6E5236" stroke-opacity=".35" stroke-width="2">
+    <line x1="0" y1="610" x2="1600" y2="610"/><line x1="0" y1="672" x2="1600" y2="672"/><line x1="0" y1="748" x2="1600" y2="748"/><line x1="0" y1="840" x2="1600" y2="840"/>
+  </g>
+  <rect y="552" width="1600" height="12" fill="#EDE8E0"/>
+  <!-- 窗户与窗帘 -->
+  <rect x="130" y="80" width="400" height="380" fill="#F4F1EC"/>
+  <rect x="146" y="96" width="368" height="348" fill="url(#glass)"/>
+  <line x1="330" y1="96" x2="330" y2="444" stroke="#F4F1EC" stroke-width="10"/>
+  <line x1="146" y1="270" x2="514" y2="270" stroke="#F4F1EC" stroke-width="10"/>
+  <path d="M90 60 h90 v470 q-45 20 -90 0z" fill="#CDBEA7"/>
+  <path d="M480 60 h90 v470 q-45 20 -90 0z" fill="#C6B79F"/>
+  <!-- 墙上的画 -->
+  <rect x="980" y="130" width="300" height="190" rx="4" fill="#3E3A36"/>
+  <rect x="994" y="144" width="272" height="162" fill="#EDE6DA"/>
+  <circle cx="1080" cy="220" r="44" fill="#E3B65E"/>
+  <path d="M994 306 L1110 230 L1180 280 L1220 250 L1266 306z" fill="#8FA7A0"/>
+  <!-- 落地灯 -->
+  <rect x="1424" y="230" width="8" height="340" fill="#4A4642"/>
+  <polygon points="1380,170 1476,170 1500,250 1356,250" fill="#F3EAD7"/>
+  <ellipse cx="1428" cy="572" rx="44" ry="10" fill="#3A3632"/>
+  <!-- 沙发 -->
+  <rect x="580" y="350" width="740" height="150" rx="40" fill="url(#sofa)"/>
+  <rect x="540" y="430" width="90" height="160" rx="30" fill="#5B6D80"/>
+  <rect x="1270" y="430" width="90" height="160" rx="30" fill="#5B6D80"/>
+  <rect x="610" y="470" width="680" height="110" rx="24" fill="#6C7E92"/>
+  <line x1="950" y1="474" x2="950" y2="576" stroke="#5A6B7E" stroke-width="5"/>
+  <rect x="660" y="400" width="140" height="100" rx="22" fill="#E3B65E" transform="rotate(-8 730 450)"/>
+  <rect x="1090" y="402" width="140" height="100" rx="22" fill="#CFDAE3" transform="rotate(7 1160 452)"/>
+  <!-- 地毯、茶几 -->
+  <polygon points="420,618 1380,618 1540,880 260,880" fill="#C9B9A5"/>
+  <polygon points="452,634 1348,634 1490,862 310,862" fill="none" stroke="#B19F89" stroke-width="8"/>
+  <rect x="680" y="640" width="440" height="34" rx="12" fill="#B58A60"/>
+  <rect x="712" y="672" width="16" height="70" fill="#8A6542"/><rect x="1072" y="672" width="16" height="70" fill="#8A6542"/>
+  <rect x="760" y="616" width="70" height="26" rx="6" fill="#F0EEEA"/>
+  <circle cx="1010" cy="628" r="14" fill="#E7D9C0"/>
+  <!-- 绿植 -->
+  <path d="M70 470 h110 l-14 96 h-82z" fill="#E7E2D9"/>
+  <ellipse cx="96" cy="400" rx="40" ry="86" fill="#5E8A50" transform="rotate(-22 96 400)"/>
+  <ellipse cx="154" cy="392" rx="38" ry="92" fill="#6E9C5E" transform="rotate(18 154 392)"/>
+  <ellipse cx="126" cy="360" rx="30" ry="96" fill="#7AAA69"/>
+  <!-- 猫 -->
+  <g transform="translate(430 742)">
+    <ellipse cx="0" cy="30" rx="84" ry="40" fill="#D9893D"/>
+    <circle cx="-74" cy="-6" r="34" fill="#E0954A"/>
+    <polygon points="-100,-26 -96,-62 -76,-36" fill="#E0954A"/><polygon points="-62,-36 -50,-64 -42,-28" fill="#E0954A"/>
+    <path d="M78 40 q60 10 54 -40" fill="none" stroke="#D9893D" stroke-width="16" stroke-linecap="round"/>
+    <path d="M-20 22 q20 -8 40 0 M10 34 q22 -8 44 0" stroke="#B86E2C" stroke-width="5" fill="none" stroke-linecap="round"/>
+  </g>
+  <ellipse cx="440" cy="806" rx="120" ry="16" fill="#000" opacity=".12"/>
+  <rect width="1600" height="900" fill="url(#sun)"/>
+  <rect width="1600" height="900" fill="url(#vig)"/>
+</svg>

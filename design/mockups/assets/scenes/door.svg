@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <!-- 示意画面：入户门（楼道） -->
+  <defs>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#99948C"/><stop offset="1" stop-color="#6E6A64"/></linearGradient>
+    <linearGradient id="wl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ABA69C"/><stop offset="1" stop-color="#CCC7BD"/></linearGradient>
+    <linearGradient id="wr" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#A39E95"/><stop offset="1" stop-color="#C4BFB5"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DCD7CD"/><stop offset="1" stop-color="#C9C4BA"/></linearGradient>
+    <linearGradient id="door" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7D5D45"/><stop offset="1" stop-color="#5C4332"/></linearGradient>
+    <radialGradient id="light" cx="800" cy="150" r="560" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFF3D6" stop-opacity=".5"/><stop offset="1" stop-color="#FFF3D6" stop-opacity="0"/></radialGradient>
+    <radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+  </defs>
+  <polygon points="0,0 1600,0 1170,150 430,150" fill="#E2DDD3"/>
+  <polygon points="0,0 430,150 430,640 0,900" fill="url(#wl)"/>
+  <polygon points="1600,0 1170,150 1170,640 1600,900" fill="url(#wr)"/>
+  <rect x="430" y="150" width="740" height="490" fill="url(#back)"/>
+  <polygon points="0,900 1600,900 1170,640 430,640" fill="url(#floor)"/>
+  <g stroke="#55514C" stroke-opacity=".35" stroke-width="2">
+    <line x1="578" y1="640" x2="316" y2="900"/><line x1="726" y1="640" x2="639" y2="900"/>
+    <line x1="874" y1="640" x2="961" y2="900"/><line x1="1022" y1="640" x2="1284" y2="900"/>
+    <line x1="360" y1="682" x2="1240" y2="682"/><line x1="250" y1="748" x2="1350" y2="748"/><line x1="80" y1="850" x2="1520" y2="850"/>
+  </g>
+  <rect x="430" y="626" width="740" height="14" fill="#B5AFA4"/>
+  <!-- 自家门 -->
+  <rect x="640" y="232" width="270" height="408" fill="#47342A"/>
+  <rect x="656" y="246" width="238" height="394" fill="url(#door)"/>
+  <rect x="690" y="292" width="170" height="130" rx="4" fill="none" stroke="#4A362A" stroke-width="6" opacity=".7"/>
+  <rect x="690" y="452" width="170" height="152" rx="4" fill="none" stroke="#4A362A" stroke-width="6" opacity=".7"/>
+  <rect x="745" y="260" width="60" height="22" rx="3" fill="#CDBB8F"/>
+  <text x="775" y="277" font-size="15" text-anchor="middle" fill="#4A3B22" font-family="Arial" font-weight="700">1602</text>
+  <circle cx="775" cy="318" r="5" fill="#2A211B"/>
+  <rect x="852" y="436" width="30" height="9" rx="4" fill="#DAD3C5"/>
+  <circle cx="862" cy="466" r="5" fill="#2A211B"/>
+  <!-- 地垫与快递 -->
+  <polygon points="640,652 910,652 962,724 588,724" fill="#594A3F"/>
+  <polygon points="660,664 890,664 930,712 620,712" fill="none" stroke="#7A6656" stroke-width="5"/>
+  <polygon points="950,600 1052,600 1052,684 950,684" fill="#B98A57"/>
+  <polygon points="950,600 1052,600 1086,578 984,578" fill="#D2A46F"/>
+  <polygon points="1052,600 1086,578 1086,662 1052,684" fill="#9C7244"/>
+  <rect x="994" y="600" width="12" height="84" fill="#E0D0AE"/>
+  <polygon points="994,600 1006,600 1040,578 1028,578" fill="#E8DAB8"/>
+  <!-- 邻居家门（右墙） -->
+  <polygon points="1270,232 1420,209 1420,791 1270,700" fill="#6A4F3F"/>
+  <polygon points="1284,248 1406,229 1406,770 1284,688" fill="#7A5C49"/>
+  <rect x="1294" y="452" width="8" height="26" rx="3" fill="#D8D0C2"/>
+  <!-- 灯 -->
+  <ellipse cx="800" cy="152" rx="80" ry="11" fill="#FFF8E8"/>
+  <rect width="1600" height="900" fill="url(#light)"/>
+  <rect x="250" y="300" width="24" height="44" rx="6" fill="#EDE6D6" transform="skewY(18)"/>
+  <rect width="1600" height="900" fill="url(#vig)"/>
+</svg>

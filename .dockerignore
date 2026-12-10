@@ -1,0 +1,12 @@
+**/node_modules
+**/.gradle
+**/build
+android
+design
+docs
+dev
+.github
+server/bin
+server/internal/webui/dist/*
+!server/internal/webui/dist/.keep
+*.local.env

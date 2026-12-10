@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 录像回放</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+<style>
+  .stage { position: relative; height: 528px; background: #000; border-radius: 10px; overflow: hidden; display: flex; justify-content: center; }
+  .stage .tile { height: 100%; border-radius: 0; }
+  .stage .top { position: absolute; top: 12px; left: 14px; right: 14px; display: flex; gap: 8px; }
+  .ctlbar { display: flex; align-items: center; gap: 10px; }
+  .ctlbar .now { font: 600 20px/1 var(--mono); letter-spacing: .5px; }
+  .playbtn { width: 40px; height: 40px; border-radius: 50%; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+  .tl-card { padding: 14px 18px 12px; }
+  .tl-head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+  .cam-item .st .n { color: var(--motion); }
+</style>
+</head>
+<body class="web">
+<header class="topbar">
+  <div class="brand"><img src="../assets/logo.svg" alt=""><b>易家看</b><span>EasyEye</span></div>
+  <nav class="nav">
+    <a><i data-i="video"></i>实时预览</a>
+    <a class="on"><i data-i="history"></i>录像回放</a>
+    <a><i data-i="cctv"></i>摄像头</a>
+    <a><i data-i="users"></i>家庭成员</a>
+    <a><i data-i="server"></i>系统</a>
+  </nav>
+  <div class="right">
+    <span class="chip"><i data-i="home" class="s"></i>我的家</span>
+    <div class="row"><div class="avatar">爸</div><span>爸爸</span><i data-i="down" class="s"></i></div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <div class="side-head"><button class="btn icon sm ghost"><i data-i="left" class="s"></i></button><b>2026 年 12 月</b><button class="btn icon sm ghost"><i data-i="right" class="s"></i></button></div>
+    <div class="cal" id="cal" style="padding:0 4px 8px"></div>
+    <div class="group" style="border-top:1px solid var(--line);padding-top:12px">摄像头</div>
+    <div id="camlist"></div>
+  </aside>
+
+  <main class="main">
+    <div class="stage">
+      <div class="tile" id="video"></div>
+      <div class="top"><span class="spacer"></span><span class="pill-dark">高清 · 2560×1440</span></div>
+    </div>
+
+    <div class="ctlbar">
+      <button class="btn ghost" title="上一段移动"><i data-i="prev" class="s"></i>上一段</button>
+      <button class="playbtn"><i data-i="pause"></i></button>
+      <button class="btn ghost" title="下一段移动">下一段<i data-i="next" class="s"></i></button>
+      <div style="margin-left:10px"><div class="now">14:32:05</div><div class="faint" style="font-size:12px;margin-top:3px">入户门 · 12月10日 星期四 · 移动片段 14:29–14:38</div></div>
+      <div class="spacer"></div>
+      <span class="faint" style="font-size:13px">倍速</span>
+      <div class="seg"><button>0.5×</button><button class="on">1×</button><button>2×</button><button>4×</button></div>
+      <button class="btn ghost icon"><i data-i="volume" class="s"></i></button>
+      <button class="btn ghost"><i data-i="snapshot" class="s"></i>截图</button>
+      <button class="btn ghost icon"><i data-i="fullscreen" class="s"></i></button>
+    </div>
+
+    <div class="card tl-card">
+      <div class="tl-head">
+        <b>12月10日 星期四</b>
+        <span class="faint" style="font-size:12.5px">今天移动 12 段 · 03:12–03:26 摄像头离线，没有录像</span>
+        <div class="spacer"></div>
+        <div class="legend"><span><i style="background:var(--rec-bar)"></i>有录像</span><span><i style="background:var(--motion)"></i>移动片段</span><span><i style="background:var(--panel-3)"></i>无录像</span></div>
+        <div class="seg"><button class="on">24 小时</button><button>1 小时</button><button>10 分钟</button></div>
+      </div>
+      <div class="timeline" id="tl"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+  document.getElementById('cal').innerHTML = calendarHTML();
+  const counts = { 入户门: 12, 客厅: 15, 餐厅: 18, 儿童房: 6, 前院: 9, 后院: 4, 车位: 3, 阳台: 2 };
+  document.getElementById('camlist').innerHTML = CAMS.map((c) => {
+    const thumb = c.scene ? `<div class="thumb${c.ir ? ' ir' : ''}${c.flip ? ' flip' : ''}">${sceneImg(c)}</div>`
+      : '<div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#4b5263"><i data-i="cctv" class="s"></i></div>';
+    return `<div class="cam-item${c.name === '入户门' ? ' on' : ''}">${thumb}<div><div class="nm">${c.name}</div><div class="st">移动 <span class="n">${counts[c.name]}</span> 段</div></div></div>`;
+  }).join('');
+  const v = document.getElementById('video');
+  v.innerHTML = `${sceneImg(cam('入户门'))}<div class="osd" style="font-size:14px;top:12px;left:14px">${PLAY}</div>`;
+
+  drawTimeline(document.getElementById('tl'), {
+    from: 0, to: 24, now: DAY.now, play: DAY.play, gaps: DAY.gaps, motions: DAY.motions,
+    tick: 1, label: 2, h: 76, barY: 24, barH: 26, fmt: (t) => t === 24 ? '24:00' : fmtH(t),
+  });
+</script>
+</body>
+</html>

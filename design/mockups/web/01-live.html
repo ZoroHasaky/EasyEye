@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 实时预览</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+</head>
+<body class="web">
+<header class="topbar">
+  <div class="brand"><img src="../assets/logo.svg" alt=""><b>易家看</b><span>EasyEye</span></div>
+  <nav class="nav">
+    <a class="on"><i data-i="video"></i>实时预览</a>
+    <a><i data-i="history"></i>录像回放</a>
+    <a><i data-i="cctv"></i>摄像头</a>
+    <a><i data-i="users"></i>家庭成员</a>
+    <a><i data-i="server"></i>系统</a>
+  </nav>
+  <div class="right">
+    <span class="chip"><i data-i="home" class="s"></i>我的家</span>
+    <div class="row"><div class="avatar">爸</div><span>爸爸</span><i data-i="down" class="s"></i></div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <div class="side-head"><b>摄像头</b><span class="faint" style="font-size:12px">7 / 8 在线</span></div>
+    <div class="input ph" style="margin:0 6px 4px;height:32px;font-size:13px"><i data-i="search" class="s"></i>搜索摄像头</div>
+    <div id="camlist"></div>
+    <div class="spacer"></div>
+    <button class="btn ghost" style="margin:0 6px"><i data-i="plus" class="s"></i>添加摄像头</button>
+  </aside>
+
+  <main class="main">
+    <div class="toolbar">
+      <div class="seg">
+        <button><i data-i="grid1" class="s"></i></button>
+        <button><i data-i="grid4" class="s"></i></button>
+        <button class="on"><i data-i="grid9" class="s"></i></button>
+        <button><i data-i="grid16" class="s"></i></button>
+      </div>
+      <div class="row" style="gap:6px">
+        <span class="chip on">全部</span><span class="chip">门口</span><span class="chip">客厅</span>
+        <span class="chip">儿童房</span><span class="chip">院子</span><span class="chip">阳台</span>
+      </div>
+      <div class="spacer"></div>
+      <span class="faint" style="font-size:12.5px">宫格默认流畅画质，双击画面切换为高清</span>
+      <button class="btn ghost"><i data-i="fullscreen" class="s"></i>全屏</button>
+    </div>
+    <div class="grid g3" id="grid"></div>
+  </main>
+</div>
+
+<script>
+  const list = document.getElementById('camlist');
+  list.innerHTML = ROOMS.map((room) => {
+    const items = CAMS.filter((c) => c.room === room).map((c) => {
+      const st = c.st === 'on' ? '<span class="dot rec"></span>录像中'
+        : c.st === 'connecting' ? '<span class="dot warn"></span>正在连接'
+        : `<span class="dot"></span>离线 · ${c.last} 起`;
+      const thumb = c.scene ? `<div class="thumb${c.ir ? ' ir' : ''}${c.flip ? ' flip' : ''}">${sceneImg(c)}</div>`
+        : '<div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#4b5263"><i data-i="cctv" class="s"></i></div>';
+      return `<div class="cam-item${c.name === '客厅' ? ' on' : ''}">${thumb}<div><div class="nm">${c.name}</div><div class="st">${st}</div></div></div>`;
+    }).join('');
+    return `<div class="group">${room}</div>${items}`;
+  }).join('');
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = CAMS.map((c) => tileHTML(c, { ctrl: c.name === '客厅', cls: c.name === '客厅' ? 'selected' : '' })).join('')
+    + '<div class="tile add"><i data-i="plus" class="l"></i>添加摄像头</div>';
+</script>
+</body>
+</html>

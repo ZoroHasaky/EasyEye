@@ -1,0 +1,28 @@
+# bridge 网络部署：不能自动发现摄像头和服务器，WebRTC 需要手动填写宿主机局域网 IP（docs/02 §4.4）。
+# 用法：docker compose -f compose.bridge.yaml up -d
+services:
+  easyeye:
+    image: ${EASYEYE_IMAGE:-ghcr.io/easyeye/easyeye:1}
+    container_name: easyeye
+    user: "${PUID:-1000}:${PGID:-1000}"
+    restart: unless-stopped
+    stop_grace_period: 20s
+    ports:
+      - "${EASYEYE_HTTP_PORT:-8800}:8800/tcp"
+      - "${EASYEYE_WEBRTC_PORT:-8189}:8189/udp"
+      - "${EASYEYE_WEBRTC_PORT:-8189}:8189/tcp"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - ${RECORDINGS_DIR:?请在 .env 中设置 RECORDINGS_DIR}:/recordings
+    tmpfs:
+      - /tmp
+      - /run/easyeye:mode=0700,uid=${PUID:-1000},gid=${PGID:-1000}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 系统状态</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/data.js"></script>
+<script src="../assets/icons.js" defer></script>
+<style>
+  .stats { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 14px; }
+  .stat { padding: 16px 18px; }
+  .stat .h { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
+  .stat .v { font-size: 26px; font-weight: 600; margin: 8px 0 6px; letter-spacing: .3px; }
+  .stat .v small { font-size: 14px; color: var(--text-2); font-weight: 500; margin-left: 4px; }
+  .stat .d { font-size: 12.5px; color: var(--text-3); }
+  .wrap { display: grid; grid-template-columns: 1fr 380px; gap: 14px; }
+  .addr { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); font-size: 13px; }
+  .tab-sub { display: flex; gap: 2px; }
+  .tab-sub a { padding: 5px 12px; border-radius: 7px; color: var(--text-2); font-size: 13px; }
+  .tab-sub a.on { background: var(--panel-3); color: var(--text); font-weight: 500; }
+</style>
+</head>
+<body class="web">
+<div id="hdr"></div>
+<main class="main" style="height:calc(100% - 56px)">
+  <div class="page-title"><h1>系统</h1>
+    <div class="tab-sub"><a class="on">状态</a><a>存储</a><a>外网访问</a><a>关于</a></div>
+  </div>
+
+  <div class="stats">
+    <div class="card stat">
+      <div class="h"><i data-i="hdd" class="s"></i>录像存储 · /recordings</div>
+      <div class="v">2.76 TB<small>录像已用 / 卷容量 7.3 TB</small></div>
+      <div class="progress" style="margin:4px 0 8px"><i style="width:37.8%;background:var(--primary)"></i><i style="width:8.8%;background:var(--text-3)"></i></div>
+      <div class="d">可用 3.9 TB · 其他文件 0.64 TB · 每天新增约 116 GB · 所有摄像头都能保留满 30 天</div>
+    </div>
+    <div class="card stat"><div class="h"><i data-i="cpu" class="s"></i>CPU</div><div class="v">14<small>%</small></div><div class="d">Intel N100 · 4 核 · 移动侦测 7 路</div></div>
+    <div class="card stat"><div class="h"><i data-i="memory" class="s"></i>内存</div><div class="v">412<small>MB</small></div><div class="d">易家看容器占用 · 整机 16 GB</div></div>
+    <div class="card stat"><div class="h"><i data-i="clock" class="s"></i>已运行</div><div class="v">18<small>天 6 小时</small></div><div class="d">版本 1.0.0 · 已是最新</div></div>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
+      <div class="card-h">摄像头状态<span class="spacer"></span><span class="faint" style="font-weight:400;font-size:12.5px">每 5 秒刷新</span></div>
+      <table class="table" id="cams"></table>
+    </div>
+    <div class="col" style="gap:14px">
+      <div class="card">
+        <div class="card-h"><i data-i="globe" class="s"></i>外网访问</div>
+        <div class="card-b col" style="gap:10px">
+          <div class="addr"><span class="tag green">局域网</span><span class="mono">192.168.10.20:8800</span></div>
+          <div class="addr"><span class="tag blue">外网</span><span class="mono">home.example.com:8800</span><span class="spacer"></span><span class="faint" style="font-size:12px">frp</span></div>
+          <div class="note warn"><i data-i="alert"></i><div>外网地址使用的是 HTTP，登录密码和令牌会在公网上明文传输。建议改用组网 VPN，或按文档配置 HTTPS。</div></div>
+          <dl class="kv"><dt>WebRTC 端口</dt><dd>8189 · UDP 和 TCP 已开启</dd><dt>最近外网连接</dt><dd>今天 15:40 · 爷爷的手机 · WebRTC</dd></dl>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><i data-i="shield" class="s"></i>服务器指纹</div>
+        <div class="card-b"><div class="mono" style="font-size:20px;font-weight:600;letter-spacing:1px">3F2A 9C1B 77E0 D41C</div>
+          <div class="faint" style="font-size:12.5px;margin-top:6px">在 App 中手动添加服务器时，核对这串字符和 App 显示的一致</div></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  document.getElementById('hdr').outerHTML = topbarHTML('系统');
+  const viewers = { 客厅: 2, 儿童房: 1, 入户门: 1 };
+  const hours = { 阳台: '12 小时 05 分', 后院: '16 小时 03 分' };
+  document.getElementById('cams').innerHTML = `<thead><tr><th>摄像头</th><th>状态</th><th>主码流</th><th>码率</th><th>正在观看</th><th>今天录像</th></tr></thead><tbody>
+    ${CAMS.map((c) => `<tr><td><b>${c.name}</b></td>
+      <td>${c.st === 'on' ? '<span class="row" style="gap:6px"><span class="dot rec"></span>录像中</span>' : c.st === 'off' ? '<span class="row" style="gap:6px"><span class="dot"></span>离线 · 12:05 起</span>' : '<span class="row" style="gap:6px"><span class="dot warn"></span>重新连接中</span>'}</td>
+      <td class="muted">${c.codec} · ${c.res}</td><td class="mono">${c.st === 'on' ? c.mbps.toFixed(1) + ' Mbps' : '—'}</td>
+      <td>${viewers[c.name] ? viewers[c.name] + ' 人' : '<span class="faint">—</span>'}</td>
+      <td class="muted">${hours[c.name] || '16 小时 05 分'}</td></tr>`).join('')}</tbody>`;
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 Android App 渲染图总览</title>
+<link rel="stylesheet" href="../assets/base.css">
+<style>
+  body { background: linear-gradient(160deg, #EEF2FA, #DDE5F3); overflow: hidden; }
+  .head { display: flex; align-items: center; gap: 14px; padding: 36px 60px 0; }
+  .head img { width: 44px; height: 44px; }
+  .head h1 { font-size: 26px; font-weight: 600; color: #181B21; }
+  .head span { font-size: 15px; color: #5B6170; }
+  .phones { display: flex; justify-content: center; gap: 40px; padding: 30px 60px 0; }
+  .ph { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .frame { width: 436px; height: 939px; padding: 12px; border-radius: 52px; background: #15171C; box-shadow: 0 24px 60px rgba(20,30,60,.28); }
+  .frame iframe { width: 412px; height: 915px; border: 0; border-radius: 40px; display: block; background: #fff; }
+  .cap { font-size: 17px; font-weight: 600; color: #181B21; }
+  .cap span { display: block; font-size: 13.5px; font-weight: 400; color: #5B6170; text-align: center; margin-top: 2px; }
+</style>
+</head>
+<body>
+  <div class="head"><img src="../assets/logo.svg" alt=""><h1>易家看 EasyEye · Android App</h1><span>渲染图 v0.1 · 画面为示意插图</span></div>
+  <div class="phones">
+    <div class="ph"><div class="frame"><iframe src="a1-cameras.html"></iframe></div><div class="cap">摄像头列表<span>按房间筛选，显示在线与录像状态</span></div></div>
+    <div class="ph"><div class="frame"><iframe src="a2-live.html"></iframe></div><div class="cap">实时预览<span>今天的移动概览，管理员可开关录像与侦测</span></div></div>
+    <div class="ph"><div class="frame"><iframe src="a3-playback.html"></iframe></div><div class="cap">录像回放<span>拖动时间轴，橙色为移动片段</span></div></div>
+    <div class="ph"><div class="frame"><iframe src="a4-add-server.html"></iframe></div><div class="cap">添加服务器<span>扫码、局域网发现或手动输入</span></div></div>
+    <div class="ph"><div class="frame"><iframe src="a5-verify-server.html"></iframe></div><div class="cap">核对服务器指纹<span>首次连接时确认，防止连错设备</span></div></div>
+  </div>
+</body>
+</html>

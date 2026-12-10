@@ -1,0 +1,29 @@
+{
+  "dataDir": "/data",
+  "mediamtx": "/usr/local/bin/mediamtx",
+  "ffmpeg": "/usr/bin/ffmpeg",
+  "portBase": 18000,
+  "webrtcPort": 8189,
+  "httpPort": 8800,
+  "segmentMinutes": 15,
+  "retentionMinutes": 60,
+  "webrtcInterfaces": ["enp6s18"],
+  "cameras": [
+    {
+      "id": 1,
+      "name": "TP-Link",
+      "main": "rtsp://${CAM1_HOST}:${CAM1_RTSP_PORT}/${CAM1_MAIN_PATH}",
+      "sub": "rtsp://${CAM1_HOST}:${CAM1_RTSP_PORT}/${CAM1_SUB_PATH}",
+      "user": "${CAM1_USER}",
+      "pass": "${CAM1_PASS}",
+      "relayAudio": true
+    },
+    { "id": 2, "name": "vcam1 AAC", "main": "rtsp://127.0.0.1:28554/vcam1_main", "sub": "rtsp://127.0.0.1:28554/vcam1_sub", "relayAudio": true },
+    { "id": 3, "name": "vcam2 AAC", "main": "rtsp://127.0.0.1:28554/vcam2_main", "sub": "rtsp://127.0.0.1:28554/vcam2_sub", "relayAudio": true },
+    { "id": 4, "name": "vcam3 AAC", "main": "rtsp://127.0.0.1:28554/vcam3_main", "sub": "rtsp://127.0.0.1:28554/vcam3_sub", "relayAudio": true },
+    { "id": 5, "name": "vcam4 G.711", "main": "rtsp://127.0.0.1:28554/vcam4_main", "sub": "rtsp://127.0.0.1:28554/vcam4_sub", "relayAudio": true },
+    { "id": 6, "name": "vcam5 G.711", "main": "rtsp://127.0.0.1:28554/vcam5_main", "sub": "rtsp://127.0.0.1:28554/vcam5_sub", "relayAudio": true },
+    { "id": 7, "name": "vcam6 无音频", "main": "rtsp://127.0.0.1:28554/vcam6_main", "sub": "rtsp://127.0.0.1:28554/vcam6_sub" },
+    { "id": 8, "name": "vcam7 无音频", "main": "rtsp://127.0.0.1:28554/vcam7_main", "sub": "rtsp://127.0.0.1:28554/vcam7_sub" }
+  ]
+}

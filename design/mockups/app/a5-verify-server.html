@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 App · 核对服务器指纹</title>
+<link rel="stylesheet" href="../assets/base.css">
+<script src="../assets/icons.js" defer></script>
+<style>
+  .screen iframe { position: absolute; inset: 0; width: 412px; height: 915px; border: 0; }
+  .scrim { position: absolute; }
+  .shield { width: 56px; height: 56px; border-radius: 28px; margin: 0 auto; background: var(--primary-bg); color: var(--primary); display: flex; align-items: center; justify-content: center; }
+  .shield .ico { width: 28px; height: 28px; }
+  .dialog p b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body class="app">
+<div class="screen">
+  <!-- 背景是“添加服务器”页面 -->
+  <iframe src="a4-add-server.html"></iframe>
+  <div class="scrim">
+    <div class="dialog">
+      <div class="shield"><i data-i="shield"></i></div>
+      <h3>确认这是你家的服务器</h3>
+      <p>第一次连接 <b>我的家</b>（192.168.10.20:8800）。请核对下面的服务器指纹，与网页“系统 → 关于”中显示的一致。</p>
+      <div class="fp">3F2A 9C1B 77E0 D41C</div>
+      <p style="font-size:12.5px">确认后 App 会记住这台服务器。以后如果指纹不一致，App 会停止连接并提醒你，防止连到别人的设备。</p>
+      <div class="actions"><button class="btn text lg">取消</button><button class="btn primary lg">一致，继续</button></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

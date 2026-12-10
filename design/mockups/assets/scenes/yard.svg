@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <!-- 示意画面：前院（白天） -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#AFCBE3"/><stop offset="1" stop-color="#E2ECF3"/></linearGradient>
+    <linearGradient id="lawn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8DAE6E"/><stop offset="1" stop-color="#668A4C"/></linearGradient>
+    <linearGradient id="path" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9C2B5"/><stop offset="1" stop-color="#B0A898"/></linearGradient>
+    <radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></radialGradient>
+  </defs>
+  <rect width="1600" height="420" fill="url(#sky)"/>
+  <ellipse cx="300" cy="90" rx="120" ry="26" fill="#fff" opacity=".7"/><ellipse cx="380" cy="80" rx="80" ry="22" fill="#fff" opacity=".7"/>
+  <ellipse cx="1240" cy="130" rx="140" ry="24" fill="#fff" opacity=".55"/>
+  <!-- 远处的房子与树 -->
+  <g fill="#97A9B4">
+    <rect x="860" y="200" width="240" height="140"/><polygon points="840,204 980,130 1120,204"/>
+    <rect x="1180" y="230" width="180" height="110"/><polygon points="1166,234 1270,176 1374,234"/>
+  </g>
+  <g fill="#C9D3DA"><rect x="900" y="240" width="40" height="40"/><rect x="1010" y="240" width="40" height="40"/><rect x="1220" y="262" width="34" height="34"/></g>
+  <g fill="#86A08A">
+    <circle cx="560" cy="300" r="70"/><circle cx="640" cy="320" r="56"/><circle cx="1460" cy="290" r="80"/><circle cx="1540" cy="320" r="60"/><circle cx="760" cy="330" r="40"/>
+  </g>
+  <rect y="330" width="1600" height="60" fill="#9AA39A"/>
+  <!-- 草坪与小路 -->
+  <rect y="380" width="1600" height="520" fill="url(#lawn)"/>
+  <polygon points="740,420 860,420 1060,900 560,900" fill="url(#path)"/>
+  <g fill="#D8D2C6" stroke="#A69E8F" stroke-width="3">
+    <ellipse cx="800" cy="452" rx="46" ry="12"/><ellipse cx="796" cy="510" rx="62" ry="16"/><ellipse cx="804" cy="590" rx="84" ry="20"/>
+    <ellipse cx="798" cy="694" rx="110" ry="26"/><ellipse cx="806" cy="830" rx="150" ry="34"/>
+  </g>
+  <!-- 围栏与院门 -->
+  <g fill="#EFEBE3">
+    <rect y="318" width="720" height="14"/><rect y="372" width="720" height="14"/>
+    <rect x="880" y="318" width="720" height="14"/><rect x="880" y="372" width="720" height="14"/>
+  </g>
+  <g fill="#F7F4EE" stroke="#CFC8BB" stroke-width="2">
+    <path d="M20 300 l14 -18 l14 18 v110 h-28z M90 300 l14 -18 l14 18 v110 h-28z M160 300 l14 -18 l14 18 v110 h-28z M230 300 l14 -18 l14 18 v110 h-28z M300 300 l14 -18 l14 18 v110 h-28z M370 300 l14 -18 l14 18 v110 h-28z M440 300 l14 -18 l14 18 v110 h-28z M510 300 l14 -18 l14 18 v110 h-28z M580 300 l14 -18 l14 18 v110 h-28z M650 300 l14 -18 l14 18 v110 h-28z"/>
+    <path d="M900 300 l14 -18 l14 18 v110 h-28z M970 300 l14 -18 l14 18 v110 h-28z M1040 300 l14 -18 l14 18 v110 h-28z M1110 300 l14 -18 l14 18 v110 h-28z M1180 300 l14 -18 l14 18 v110 h-28z M1250 300 l14 -18 l14 18 v110 h-28z M1320 300 l14 -18 l14 18 v110 h-28z M1390 300 l14 -18 l14 18 v110 h-28z M1460 300 l14 -18 l14 18 v110 h-28z M1530 300 l14 -18 l14 18 v110 h-28z"/>
+  </g>
+  <rect x="716" y="280" width="20" height="140" fill="#6F655A"/><rect x="864" y="280" width="20" height="140" fill="#6F655A"/>
+  <path d="M736 300 h128 v100 h-128z" fill="none" stroke="#5E554B" stroke-width="8"/>
+  <path d="M736 350 h128 M768 300 v100 M800 300 v100 M832 300 v100" stroke="#5E554B" stroke-width="5"/>
+  <!-- 信箱 -->
+  <rect x="932" y="330" width="10" height="90" fill="#4F5B66"/><rect x="908" y="300" width="58" height="40" rx="10" fill="#3F6E96"/>
+  <!-- 大树与灌木 -->
+  <rect x="186" y="380" width="40" height="260" fill="#6B5440"/>
+  <circle cx="206" cy="330" r="130" fill="#5C8A4C"/><circle cx="120" cy="400" r="90" fill="#6A9858"/><circle cx="300" cy="390" r="96" fill="#669554"/>
+  <ellipse cx="206" cy="650" rx="150" ry="22" fill="#000" opacity=".14"/>
+  <ellipse cx="1340" cy="560" rx="150" ry="70" fill="#5A874B"/><ellipse cx="1480" cy="600" rx="140" ry="80" fill="#4F7C42"/>
+  <ellipse cx="1220" cy="620" rx="90" ry="48" fill="#628F52"/>
+  <g fill="#E9A3B5"><circle cx="1300" cy="540" r="10"/><circle cx="1360" cy="566" r="9"/><circle cx="1450" cy="580" r="10"/><circle cx="1240" cy="606" r="8"/></g>
+  <rect width="1600" height="900" fill="url(#vig)"/>
+</svg>
