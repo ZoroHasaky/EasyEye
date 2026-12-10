@@ -12,6 +12,8 @@ COPY web ./
 RUN mkdir -p /src/server/internal/webui/dist && pnpm build
 
 FROM golang:1.27 AS server
+# 国内构建时可以用 --build-arg GOPROXY=https://goproxy.cn,direct
+ARG GOPROXY=https://proxy.golang.org,direct
 WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
