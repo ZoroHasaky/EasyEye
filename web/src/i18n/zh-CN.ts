@@ -116,7 +116,7 @@ export default {
     connecting: '正在连接…',
     reconnecting: '重新连接中…',
     offline: '摄像头离线',
-    offlineHelp: '无法连接摄像头，每 15 秒自动重试',
+    offlineHelp: '暂时连不上摄像头，正在自动重试',
     disabled: '摄像头已停用',
     error: '无法播放',
     unsupported: '当前设备不支持该摄像头的视频编码',

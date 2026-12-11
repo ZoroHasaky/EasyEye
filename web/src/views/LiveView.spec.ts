@@ -86,11 +86,7 @@ describe('LiveView', () => {
   })
 
   it('opens the single view from the address', async () => {
-    const noSub = {
-      subUrl: '',
-      streamInfo: { main: camera(2).streamInfo.main },
-      status: { online: true, subOnline: false, recording: true, bitrateKbps: 2000, viewers: 0 },
-    }
+    const noSub = { subUrl: '', streamInfo: { main: camera(2).streamInfo.main } }
     api([camera(1), camera(2, noSub)])
     const { wrapper } = await mountLive('/live?camera=2')
     expect(wrapper.find('[data-test="single"]').exists()).toBe(true)

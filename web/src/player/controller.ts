@@ -1,11 +1,11 @@
 import type Hls from 'hls.js'
 import { API_BASE, toApiError, type ApiError } from '@/api/client'
-import { retryDelay, RETRY_LATER_SECONDS } from '@/utils/backoff'
+import { retryDelay } from '@/utils/backoff'
 import { webrtcAvailable, type Stream } from './caps'
 import { acquireHls } from './slots'
 import { WhepSession } from './whep'
 
-/** 播放器状态（docs/05 §1.2）。offline 每 15 秒重试；snapshot 是宫格中 LL-HLS 名额用完后的截图模式。 */
+/** 播放器状态（docs/05 §1.2）。offline 和 reconnecting 都会自动重试；snapshot 是宫格中 LL-HLS 名额用完后的截图模式。 */
 export type PlayerState =
   | 'idle'
   | 'webrtc_connecting'
@@ -125,13 +125,16 @@ export class PlayerController {
     }
   }
 
-  /** 播放中断或连接失败：offline 每 15 秒重试，其他按 1、2、4、8、15 秒重试。 */
+  /**
+   * 播放中断或连接失败：按 1、2、4、8 秒重试，之后每 15 秒一次。
+   * 摄像头离线也这样重试：刚添加或刚启用的摄像头几秒后才拉到流。
+   */
   private failed(gen: number, e: ApiError) {
     if (gen !== this.gen) return
     this.teardown()
     if (e.code === 'camera_offline') {
       this.set('offline', e)
-      this.later(RETRY_LATER_SECONDS * 1000, () => gen === this.gen && this.start())
+      this.later(retryDelay(this.attempt++) * 1000, () => gen === this.gen && this.start())
       return
     }
     if (e.code === 'unauthorized' || e.code === 'forbidden' || e.code === 'not_found') {

@@ -383,8 +383,12 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
 .field {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   width: 100%;
+}
+.field > :deep(.n-input) {
+  align-self: stretch;
 }
 .row {
   display: flex;

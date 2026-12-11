@@ -38,6 +38,10 @@ describe('planPlayback', () => {
     const c = cam({ streamInfo: { main: video('H264') }, status: undefined })
     expect(hasSub(c)).toBe(false)
     expect(planPlayback(c, 'sub').stream).toBe('main')
+    // 管理员看得到地址，按配置判断，不受子码流暂时离线影响
+    const offline = { online: true, subOnline: false, recording: true, bitrateKbps: 0, viewers: 0 }
+    expect(hasSub(cam({ subUrl: 'rtsp://x/sub', status: offline }))).toBe(true)
+    expect(hasSub(cam({ subUrl: '' }))).toBe(false)
   })
 
   it('falls back to the sub stream for H.265 the browser cannot decode', () => {

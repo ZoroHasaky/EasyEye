@@ -126,7 +126,7 @@ describe('PlayerController', () => {
     p.stop()
   })
 
-  it('retries an offline camera every 15 seconds', async () => {
+  it('retries an offline camera with backoff', async () => {
     vi.stubGlobal('RTCPeerConnection', FakePC)
     const calls = mockApi({ 'POST /media/cameras/3/main/whep': () => apiError(404, 'camera_offline') })
     const p = new PlayerController(video(), {
@@ -138,10 +138,15 @@ describe('PlayerController', () => {
     p.start()
     await vi.advanceTimersByTimeAsync(10)
     expect(p.current).toBe('offline')
-    await vi.advanceTimersByTimeAsync(14_000)
-    expect(calls).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(1_100)
+    // 1、2、4、8 秒后各重试一次，之后每 15 秒
+    await vi.advanceTimersByTimeAsync(1_050)
     expect(calls).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(2_050 + 4_050 + 8_050)
+    expect(calls).toHaveLength(5)
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(calls).toHaveLength(5)
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(calls).toHaveLength(6)
     p.stop()
   })
 

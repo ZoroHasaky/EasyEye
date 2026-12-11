@@ -48,9 +48,12 @@ function codecOf(c: Camera, s: Stream): Codec | undefined {
   return c.streamInfo[s]?.video?.codec
 }
 
-/** 摄像头是否有子码流。没有测试结果和状态时按有处理，请求失败后再回退。 */
+/**
+ * 摄像头是否配置了子码流。按配置判断，不看实时状态：刚添加时子码流要几秒才在线，按状态判断会先播主码流再切换。
+ * 成员看不到地址，按连接测试的结果判断；都没有时按有处理，请求失败后自动重试。
+ */
 export function hasSub(c: Camera): boolean {
-  if (c.status) return c.status.subOnline || !c.status.online
+  if (c.subUrl !== undefined) return c.subUrl !== ''
   if (c.streamInfo.main) return !!c.streamInfo.sub
   return true
 }
