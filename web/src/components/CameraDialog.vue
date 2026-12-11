@@ -20,6 +20,8 @@ import { useI18n } from 'vue-i18n'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
+import BrandTemplate from '@/components/BrandTemplate.vue'
+import OnvifPicker, { type Picked } from '@/components/OnvifPicker.vue'
 import ProbeResultView from '@/components/ProbeResult.vue'
 import type { Camera, Room } from '@/stores/cameras'
 import { formatBytes } from '@/utils/format'
@@ -27,8 +29,9 @@ import { formatBytes } from '@/utils/format'
 type ProbeResult = components['schemas']['ProbeResult']
 type CameraInput = components['schemas']['CameraInput']
 
-// 添加或修改摄像头（docs/05 §2.5）。M1 只支持手动填写 RTSP 地址，局域网发现和 ONVIF 在 M2-W1 加入。
-// 添加分两步：填写地址并测试连接 → 查看检测结果、命名、设置录像。修改时所有字段在一页上，改了地址才需要重新测试。
+// 添加或修改摄像头（docs/05 §2.5）。添加分三步：选择添加方式（局域网发现、输入 IP 用 ONVIF、手动填写 RTSP 地址）→
+// 确认地址并测试连接 → 查看检测结果、命名、设置录像。ONVIF 读到的地址填进第 2 步，仍然要测试连接。
+// 修改时所有字段在一页上，改了地址才需要重新测试。
 const props = defineProps<{
   show: boolean
   /** 修改的摄像头；不传时为添加 */
@@ -43,7 +46,12 @@ const emit = defineEmits<{ 'update:show': [boolean]; saved: [Camera, boolean] }>
 const { t, te } = useI18n()
 
 const editing = computed(() => !!props.camera)
-const step = ref(1)
+/** 0：选择添加方式；1：地址与连接测试；2：设置 */
+const step = ref(0)
+const method = ref<'discover' | 'onvif' | 'manual'>('discover')
+/** ONVIF 添加时记下的设备信息，保存时一起提交（用于 ONVIF 截图） */
+const onvif = ref<{ port: number; brand: string; model: string }>()
+const manualHost = ref('')
 const busy = ref(false)
 const probing = ref(false)
 const error = ref('')
@@ -72,7 +80,10 @@ const sensitivityLevel = computed({
 
 function reset() {
   const c = props.camera
-  step.value = 1
+  step.value = c ? 1 : 0
+  method.value = 'discover'
+  onvif.value = undefined
+  manualHost.value = ''
   error.value = ''
   probe.value = undefined
   probedKey.value = ''
@@ -147,6 +158,31 @@ async function next() {
   if (await runProbe()) step.value = 2
 }
 
+function choose(m: 'discover' | 'onvif' | 'manual') {
+  method.value = m
+  onvif.value = undefined
+  error.value = ''
+  if (m === 'manual') step.value = 1
+}
+
+// ONVIF 读到了码流：填进第 2 步，直接测试连接
+async function picked(p: Picked) {
+  mainUrl.value = p.mainUrl
+  subUrl.value = p.subUrl
+  username.value = p.username
+  password.value = p.password
+  onvif.value = { port: p.onvifPort, brand: p.brand, model: p.model }
+  step.value = 1
+  await next()
+}
+
+function applyBrand(b: { mainUrl: string; subUrl: string; username?: string; brand: { id: string } }) {
+  mainUrl.value = b.mainUrl
+  subUrl.value = b.subUrl
+  if (b.username && !username.value) username.value = b.username
+  onvif.value = { port: 0, brand: b.brand.id, model: '' }
+}
+
 // 在房间下拉框中输入新名称时先创建房间
 async function resolveRoom(): Promise<number> {
   if (typeof roomId.value === 'number') return roomId.value
@@ -179,6 +215,11 @@ async function submit() {
       recordAudio: recordAudio.value,
       motionEnabled: motionEnabled.value,
       motionSensitivity: motionSensitivity.value,
+    }
+    if (!editing.value && onvif.value) {
+      body.onvifPort = onvif.value.port
+      body.brand = onvif.value.brand
+      body.model = onvif.value.model
     }
     if (!editing.value || urlChanged.value) {
       body.mainUrl = mainUrl.value.trim()
@@ -229,14 +270,43 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
     data-test="camera-dialog"
     @update:show="emit('update:show', $event)"
   >
-    <NSteps v-if="!editing" :current="step" size="small" class="steps">
+    <NSteps v-if="!editing" :current="step + 1" size="small" class="steps">
+      <NStep :title="t('cameras.steps.method')" />
       <NStep :title="t('cameras.steps.connect')" />
       <NStep :title="t('cameras.steps.settings')" />
     </NSteps>
 
+    <!-- 第 1 步：选择添加方式 -->
+    <template v-if="!editing && step === 0">
+      <NRadioGroup :value="method" class="methods" @update:value="choose">
+        <NRadioButton value="discover" data-test="method-discover">{{
+          t('cameras.method.discover')
+        }}</NRadioButton>
+        <NRadioButton value="onvif" data-test="method-onvif">{{ t('cameras.method.onvif') }}</NRadioButton>
+        <NRadioButton value="manual" data-test="method-manual">{{ t('cameras.method.manual') }}</NRadioButton>
+      </NRadioGroup>
+      <OnvifPicker
+        v-if="method !== 'manual'"
+        :key="method"
+        :discover="method === 'discover'"
+        @picked="picked"
+        @manual="choose('onvif')"
+      />
+    </template>
+
     <NForm label-placement="left" label-width="96" :show-feedback="false" class="form" @submit.prevent>
-      <!-- 连接：添加的第 1 步；修改时始终显示 -->
+      <!-- 连接：添加的第 2 步；修改时始终显示 -->
       <template v-if="editing || step === 1">
+        <NFormItem v-if="!editing && method === 'manual'" :label="t('cameras.brand.label')">
+          <div class="field">
+            <NInput
+              v-model:value="manualHost"
+              :placeholder="t('cameras.brand.hostPlaceholder')"
+              data-test="brand-host"
+            />
+            <BrandTemplate :host="manualHost" @apply="applyBrand" />
+          </div>
+        </NFormItem>
         <NFormItem :label="t('cameras.form.mainUrl')" required>
           <div class="field">
             <NInput
@@ -352,7 +422,9 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
     <template #footer>
       <div class="footer">
         <NButton @click="emit('update:show', false)">{{ t('common.cancel') }}</NButton>
-        <template v-if="!editing && step === 1">
+        <template v-if="!editing && step === 0" />
+        <template v-else-if="!editing && step === 1">
+          <NButton data-test="prev" @click="step = 0">{{ t('common.back') }}</NButton>
           <NButton type="primary" :loading="probing" data-test="next" @click="next">
             {{ t('cameras.probe.run') }}
           </NButton>
@@ -374,6 +446,9 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
 <style scoped>
 .steps {
   margin-bottom: 20px;
+}
+.methods {
+  margin-bottom: 16px;
 }
 .form {
   display: flex;

@@ -220,8 +220,34 @@ export default {
     editTitle: '编辑摄像头',
     addTitle: '添加摄像头',
     steps: {
+      method: '添加方式',
       connect: '连接摄像头',
       settings: '检测与设置',
+    },
+    method: {
+      discover: '局域网发现',
+      onvif: '输入 IP（ONVIF）',
+      manual: '手动填写地址',
+    },
+    onvif: {
+      scanTitle: '局域网中支持 ONVIF 的摄像头',
+      scanning: '正在搜索，大约需要 3 秒…',
+      rescan: '重新搜索',
+      noneFound:
+        '没有找到。可能是摄像头没有打开 ONVIF，或者易家看使用了 bridge 网络（不能组播），可以直接输入摄像头的 IP',
+      useManual: '输入 IP',
+      added: '已添加',
+      host: '摄像头 IP',
+      portAuto: '端口（自动）',
+      read: '读取码流',
+      port: 'ONVIF 端口 {port}',
+      use: '使用这两路码流',
+      noSub: '不使用子码流',
+    },
+    brand: {
+      label: '品牌模板',
+      placeholder: '选择品牌，自动填写地址（可选）',
+      hostPlaceholder: '摄像头 IP，例如 192.168.1.64',
     },
     form: {
       mainUrl: '主码流地址',
@@ -324,6 +350,9 @@ export default {
     camera_no_data: '连上了，但 10 秒内没有收到画面',
     camera_rtsp_error: '摄像头返回了错误（RTSP {status}）',
     camera_protocol_error: '与摄像头通信出错',
+    onvif_unreachable: '这个地址上没有找到 ONVIF 服务。请确认摄像头已打开 ONVIF，或者改为手动填写 RTSP 地址',
+    onvif_no_stream: '摄像头没有提供 H.264 或 H.265 码流',
+    onvif_error: '读取 ONVIF 信息出错，可以改为手动填写 RTSP 地址',
     invalid_stream_url: {
       scheme: '地址必须以 rtsp:// 或 rtsps:// 开头',
       host: '地址缺少 IP，或端口不对',

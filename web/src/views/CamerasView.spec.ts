@@ -43,6 +43,7 @@ describe('CamerasView', () => {
     })
     const { router } = await mountView(CamerasView, '/cameras?add=1')
     expect($('[data-test="camera-dialog"]')).not.toBeNull()
+    await click('[data-test="method-manual"] input')
 
     // 没填地址时不发请求
     await click('[data-test="next"]')
@@ -81,6 +82,7 @@ describe('CamerasView', () => {
         json(200, { main: { ok: false, error: { code: 'camera_unauthorized', message: '' } }, hints: [] }),
     })
     await mountView(CamerasView, '/cameras?add=1')
+    await click('[data-test="method-manual"] input')
     await type('[data-test="main-url"]', 'rtsp://192.168.10.93/stream1')
     await click('[data-test="next"]')
     expect($('[data-test="probe-main"]')?.textContent).toContain('用户名或密码错误')
@@ -95,9 +97,112 @@ describe('CamerasView', () => {
         apiError(400, 'invalid_stream_url', { field: 'mainUrl', reason: 'internal_port' }),
     })
     await mountView(CamerasView, '/cameras?add=1')
+    await click('[data-test="method-manual"] input')
     await type('[data-test="main-url"]', 'rtsp://127.0.0.1:18554/cam_1_main')
     await click('[data-test="next"]')
     expect($('[data-test="error"]')?.textContent).toBe('不能使用易家看自己的内部端口')
+  })
+
+  it('discovers a camera, reads its streams over ONVIF and adds it', async () => {
+    let cams: unknown[] = []
+    const calls = mockApi({
+      'GET /cameras': () => json(200, cams),
+      'GET /rooms': () => json(200, []),
+      'GET /system/status': () => apiError(500, 'internal'),
+      'POST /onvif/discover': () =>
+        json(200, [
+          { host: '192.168.10.91', port: 2020, name: 'TP-IPC', model: 'MODEL', added: true },
+          { host: '192.168.10.93', port: 2020, name: 'TP-IPC', model: 'MODEL', added: false },
+        ]),
+      'POST /onvif/probe': () =>
+        json(200, {
+          port: 2020,
+          manufacturer: 'TP-Link',
+          model: 'TL-IPC44AW',
+          firmware: '1.0.3',
+          brand: 'tplink',
+          main: {
+            url: 'rtsp://192.168.10.93:554/stream1',
+            codec: 'H264',
+            width: 2560,
+            height: 1440,
+            fps: 15,
+            profile: 'p1',
+          },
+          sub: {
+            url: 'rtsp://192.168.10.93:554/stream2',
+            codec: 'H264',
+            width: 704,
+            height: 576,
+            fps: 15,
+            profile: 'p2',
+          },
+          streams: [
+            {
+              url: 'rtsp://192.168.10.93:554/stream1',
+              codec: 'H264',
+              width: 2560,
+              height: 1440,
+              fps: 15,
+              profile: 'p1',
+            },
+            {
+              url: 'rtsp://192.168.10.93:554/stream2',
+              codec: 'H264',
+              width: 704,
+              height: 576,
+              fps: 15,
+              profile: 'p2',
+            },
+          ],
+        }),
+      'POST /cameras/probe': () => json(200, probeOk),
+      'POST /cameras': () => {
+        cams = [camera(6, { name: '客厅' })]
+        return json(201, cams[0])
+      },
+    })
+    const { router } = await mountView(CamerasView, '/cameras?add=1')
+    // 默认就是局域网发现，打开时自动搜索
+    // 第 1 步只有“取消”：下一步由选择摄像头或读取码流触发
+    expect($('[data-test="submit"]')).toBeNull()
+    expect($('[data-test="next"]')).toBeNull()
+    expect($('[data-test="found"]')?.textContent).toContain('192.168.10.93')
+    expect($('[data-test="found-192.168.10.91"]')?.textContent).toContain('已添加')
+    await click('[data-test="found-192.168.10.93"]')
+    await type('[data-test="onvif-password"]', 'secret')
+    await click('[data-test="onvif-read"]')
+    const read = calls.find((c) => c.url.endsWith('/onvif/probe'))
+    expect(await read?.json()).toEqual({
+      host: '192.168.10.93',
+      port: 2020,
+      username: 'admin',
+      password: 'secret',
+    })
+    expect($('[data-test="onvif-device"]')?.textContent).toContain('TP-Link TL-IPC44AW')
+
+    // 用 ONVIF 读到的地址测试连接，进入设置
+    await click('[data-test="onvif-use"]')
+    const probe = calls.find((c) => c.url.endsWith('/cameras/probe'))
+    expect(await probe?.json()).toEqual({
+      mainUrl: 'rtsp://192.168.10.93:554/stream1',
+      subUrl: 'rtsp://192.168.10.93:554/stream2',
+      username: 'admin',
+      password: 'secret',
+    })
+    await type('[data-test="name"]', '客厅')
+    await click('[data-test="submit"]')
+    const create = calls.find((c) => c.method === 'POST' && c.url.endsWith('/cameras'))
+    expect(await create?.json()).toMatchObject({
+      name: '客厅',
+      mainUrl: 'rtsp://192.168.10.93:554/stream1',
+      username: 'admin',
+      password: 'secret',
+      onvifPort: 2020,
+      brand: 'tplink',
+      model: 'TL-IPC44AW',
+    })
+    expect(router.currentRoute.value.fullPath).toBe('/live?camera=6')
   })
 
   it('edits settings without resending the address or password', async () => {
