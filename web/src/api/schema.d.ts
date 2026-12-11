@@ -45,6 +45,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 录像存储设置（管理员） */
+        get: operations["getStorageSettings"];
+        /**
+         * 修改录像存储设置（管理员）
+         * @description 修改后立即按新阈值检查一次水位（docs/03 §6.2）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes]
+         *     时返回 bad_request（details.field = thresholdBytes，details.min、details.max）。
+         */
+        put: operations["updateStorageSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/setup/status": {
         parameters: {
             query?: never;
@@ -557,6 +579,37 @@ export interface components {
             alert?: components["schemas"]["StorageAlert"];
             cameras: components["schemas"]["CameraSystemStatus"][];
         };
+        StorageSettings: {
+            /**
+             * Format: int64
+             * @description 管理员设置的水位阈值；没有时为自动
+             */
+            thresholdBytes?: number;
+            /**
+             * Format: int64
+             * @description 自动阈值：卷容量 10% 和 20 GB 中较大的一个，不超过卷容量的一半
+             */
+            autoThresholdBytes: number;
+            /**
+             * Format: int64
+             * @description 当前生效的阈值，可用空间低于它时开始提前删除最旧的录像
+             */
+            effectiveThresholdBytes: number;
+            /** Format: int64 */
+            minThresholdBytes: number;
+            /**
+             * Format: int64
+             * @description 卷容量的一半
+             */
+            maxThresholdBytes: number;
+        };
+        StorageSettingsInput: {
+            /**
+             * Format: int64
+             * @description 水位阈值（字节）；null 表示恢复自动
+             */
+            thresholdBytes: number | null;
+        };
         MemoryUsage: {
             /** Format: int64 */
             totalBytes: number;
@@ -1031,6 +1084,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getStorageSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 存储设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateStorageSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description 修改后的存储设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageSettings"];
                 };
             };
             default: components["responses"]["Error"];

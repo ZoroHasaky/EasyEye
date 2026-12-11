@@ -11,14 +11,17 @@ import (
 )
 
 func TestThresholds(t *testing.T) {
-	for _, c := range []struct{ total, low, target uint64 }{
-		{4000 * gb, 400 * gb, 600 * gb},    // 10% 大于 20 GB
-		{100 * gb, 20 * gb, 25 * gb},       // 20 GB 大于 10%
-		{16 * gb, 8 * gb, 8*gb + 16*gb/20}, // 小卷：不超过一半
+	for _, c := range []struct{ total, set, low, target uint64 }{
+		{4000 * gb, 0, 400 * gb, 600 * gb},    // 10% 大于 20 GB
+		{100 * gb, 0, 20 * gb, 25 * gb},       // 20 GB 大于 10%
+		{16 * gb, 0, 8 * gb, 8*gb + 16*gb/20}, // 小卷：不超过一半
+		{100 * gb, 5 * gb, 5 * gb, 10 * gb},   // 管理员设置的阈值
+		{4000 * gb, 50 * gb, 50 * gb, 250 * gb},
+		{16 * gb, 12 * gb, 8 * gb, 8*gb + 16*gb/20}, // 设置的值也不超过一半
 	} {
-		low, target := Thresholds(c.total)
+		low, target := Thresholds(c.total, c.set)
 		if low != c.low || target != c.target {
-			t.Errorf("Thresholds(%d GB) = %d, %d; want %d, %d", c.total/gb, low/gb, target/gb, c.low/gb, c.target/gb)
+			t.Errorf("Thresholds(%d GB, %d GB) = %d, %d; want %d, %d", c.total/gb, c.set/gb, low/gb, target/gb, c.low/gb, c.target/gb)
 		}
 	}
 }
@@ -156,6 +159,33 @@ func TestWatermark(t *testing.T) {
 }
 
 // 还有可删的录像时不暂停，即使可用空间低于 2 GB（小容量卷）
+func TestWatermarkConfiguredThreshold(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	rels := []string{e.addRec(t, 3, StatusComplete), e.addRec(t, 2, StatusComplete)}
+	// 100 GB 的卷可用 12 GB：自动阈值 20 GB 会删除；改成 5 GB 后不删
+	d := &fakeDisk{total: 100 * gb, free: 14 * gb, root: e.root}
+	s := e.storage(d)
+	if err := s.SetThreshold(ctx, 5*gb); err != nil {
+		t.Fatal(err)
+	}
+	if !e.exists(rels[0]) || !e.exists(rels[1]) || s.Alert().Level != "" {
+		t.Fatal("deleted recordings although free space is above the configured threshold")
+	}
+	// 保存在数据库中，重启后仍然有效
+	s2 := e.storage(d)
+	if err := s2.Load(ctx); err != nil || s2.Threshold() != 5*gb {
+		t.Fatalf("threshold not loaded: %d %v", s2.Threshold(), err)
+	}
+	// 恢复自动：立即按 20 GB 检查，删到 25 GB（只有 2 个录像，全部删掉）
+	if err := s.SetThreshold(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if e.exists(rels[0]) || e.exists(rels[1]) || s.Alert().Level != "warning" {
+		t.Fatalf("automatic threshold not applied: %+v", s.Alert())
+	}
+}
+
 func TestWatermarkSmallVolumeDoesNotPauseEarly(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

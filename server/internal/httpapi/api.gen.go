@@ -488,6 +488,28 @@ type StorageAlert struct {
 // StorageAlertLevel warning：空间不足，已提前删除旧录像；critical：没有可删的录像，已暂停录像
 type StorageAlertLevel string
 
+// StorageSettings defines model for StorageSettings.
+type StorageSettings struct {
+	// AutoThresholdBytes 自动阈值：卷容量 10% 和 20 GB 中较大的一个，不超过卷容量的一半
+	AutoThresholdBytes int64 `json:"autoThresholdBytes"`
+
+	// EffectiveThresholdBytes 当前生效的阈值，可用空间低于它时开始提前删除最旧的录像
+	EffectiveThresholdBytes int64 `json:"effectiveThresholdBytes"`
+
+	// MaxThresholdBytes 卷容量的一半
+	MaxThresholdBytes int64 `json:"maxThresholdBytes"`
+	MinThresholdBytes int64 `json:"minThresholdBytes"`
+
+	// ThresholdBytes 管理员设置的水位阈值；没有时为自动
+	ThresholdBytes *int64 `json:"thresholdBytes,omitempty"`
+}
+
+// StorageSettingsInput defines model for StorageSettingsInput.
+type StorageSettingsInput struct {
+	// ThresholdBytes 水位阈值（字节）；null 表示恢复自动
+	ThresholdBytes *int64 `json:"thresholdBytes"`
+}
+
 // StorageSpace 录像目录所在卷的空间。读取失败时不返回
 type StorageSpace struct {
 	FreeBytes  int64 `json:"freeBytes"`
@@ -724,6 +746,9 @@ type UpdateRoomJSONRequestBody = RoomInput
 // SetupJSONRequestBody defines body for Setup for application/json ContentType.
 type SetupJSONRequestBody = SetupRequest
 
+// UpdateStorageSettingsJSONRequestBody defines body for UpdateStorageSettings for application/json ContentType.
+type UpdateStorageSettingsJSONRequestBody = StorageSettingsInput
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// Login 登录
@@ -798,6 +823,12 @@ type ServerInterface interface {
 	// GetSystemStatus 系统状态
 	// (GET /system/status)
 	GetSystemStatus(w http.ResponseWriter, r *http.Request)
+	// GetStorageSettings 录像存储设置（管理员）
+	// (GET /system/storage)
+	GetStorageSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateStorageSettings 修改录像存储设置（管理员）
+	// (PUT /system/storage)
+	UpdateStorageSettings(w http.ResponseWriter, r *http.Request)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -944,6 +975,18 @@ func (_ Unimplemented) GetSystemInfo(w http.ResponseWriter, r *http.Request, par
 // GetSystemStatus 系统状态
 // (GET /system/status)
 func (_ Unimplemented) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStorageSettings 录像存储设置（管理员）
+// (GET /system/storage)
+func (_ Unimplemented) GetStorageSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStorageSettings 修改录像存储设置（管理员）
+// (PUT /system/storage)
+func (_ Unimplemented) UpdateStorageSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1509,6 +1552,34 @@ func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetStorageSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetStorageSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStorageSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStorageSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStorageSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStorageSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1628,6 +1699,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/system/status", wrapper.GetSystemStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/system/storage", wrapper.GetStorageSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/system/storage", wrapper.UpdateStorageSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/setup/status", wrapper.GetSetupStatus)
@@ -2607,6 +2684,83 @@ func (response GetSystemStatusdefaultJSONResponse) VisitGetSystemStatusResponse(
 	return err
 }
 
+type GetStorageSettingsRequestObject struct {
+}
+
+type GetStorageSettingsResponseObject interface {
+	VisitGetStorageSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetStorageSettings200JSONResponse StorageSettings
+
+func (response GetStorageSettings200JSONResponse) VisitGetStorageSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStorageSettingsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetStorageSettingsdefaultJSONResponse) VisitGetStorageSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateStorageSettingsRequestObject struct {
+	Body *UpdateStorageSettingsJSONRequestBody
+}
+
+type UpdateStorageSettingsResponseObject interface {
+	VisitUpdateStorageSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateStorageSettings200JSONResponse StorageSettings
+
+func (response UpdateStorageSettings200JSONResponse) VisitUpdateStorageSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateStorageSettingsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response UpdateStorageSettingsdefaultJSONResponse) VisitUpdateStorageSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Login 登录
@@ -2681,6 +2835,12 @@ type StrictServerInterface interface {
 	// GetSystemStatus 系统状态
 	// (GET /system/status)
 	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
+	// GetStorageSettings 录像存储设置（管理员）
+	// (GET /system/storage)
+	GetStorageSettings(ctx context.Context, request GetStorageSettingsRequestObject) (GetStorageSettingsResponseObject, error)
+	// UpdateStorageSettings 修改录像存储设置（管理员）
+	// (PUT /system/storage)
+	UpdateStorageSettings(ctx context.Context, request UpdateStorageSettingsRequestObject) (UpdateStorageSettingsResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -3388,6 +3548,61 @@ func (sh *strictHandler) GetSystemStatus(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSystemStatusResponseObject); ok {
 		if err := validResponse.VisitGetSystemStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetStorageSettings operation middleware
+func (sh *strictHandler) GetStorageSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetStorageSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetStorageSettings(ctx, request.(GetStorageSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStorageSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStorageSettingsResponseObject); ok {
+		if err := validResponse.VisitGetStorageSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateStorageSettings operation middleware
+func (sh *strictHandler) UpdateStorageSettings(w http.ResponseWriter, r *http.Request) {
+	var request UpdateStorageSettingsRequestObject
+
+	var body UpdateStorageSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateStorageSettings(ctx, request.(UpdateStorageSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateStorageSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateStorageSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdateStorageSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

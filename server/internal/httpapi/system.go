@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
+	"easyeye/internal/apierr"
 	"easyeye/internal/authz"
 	"easyeye/internal/recording"
 	"easyeye/internal/sysinfo"
@@ -16,6 +18,8 @@ type StorageManager interface {
 	Paused() bool
 	Alert() recording.Alert
 	Usage(ctx context.Context) (map[int64]recording.Usage, error)
+	Threshold() uint64
+	SetThreshold(ctx context.Context, bytes uint64) error
 }
 
 // cpuSampler 每 5 秒采样一次 CPU 使用率，接口直接返回最近一次的值。
@@ -121,7 +125,11 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 
 	if admin {
 		if total, free, err := sysinfo.DiskSpace(s.recordingsDir); err == nil {
-			low, _ := recording.Thresholds(total)
+			var set uint64
+			if s.storage != nil {
+				set = s.storage.Threshold()
+			}
+			low, _ := recording.Thresholds(total, set)
 			out.Storage = &StorageStatus{Dir: s.recordingsDir, TotalBytes: int64(total), FreeBytes: int64(free), //nolint:gosec // 磁盘容量不会超过 int64
 				RecordingsBytes: totalUsed, ThresholdBytes: int64(low)} //nolint:gosec // 同上
 			// 录像可用的空间 = 已用 + 可用 - 阈值；按所有录像摄像头的码率之和估算天数（docs/03 §6.3）
@@ -137,4 +145,55 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 		}
 	}
 	return GetSystemStatus200JSONResponse(out), nil
+}
+
+// GetStorageSettings 返回录像存储的设置（docs/03 §6.2）。
+func (s *Server) GetStorageSettings(ctx context.Context, _ GetStorageSettingsRequestObject) (GetStorageSettingsResponseObject, error) {
+	total, _, err := sysinfo.DiskSpace(s.recordingsDir)
+	if err != nil {
+		return nil, apierr.Internal(err)
+	}
+	return GetStorageSettings200JSONResponse(s.storageSettings(total)), nil
+}
+
+func (s *Server) storageSettings(total uint64) StorageSettings {
+	var set uint64
+	if s.storage != nil {
+		set = s.storage.Threshold()
+	}
+	auto, _ := recording.Thresholds(total, 0)
+	eff, _ := recording.Thresholds(total, set)
+	out := StorageSettings{
+		AutoThresholdBytes: int64(auto), EffectiveThresholdBytes: int64(eff), //nolint:gosec // 磁盘容量不会超过 int64
+		MinThresholdBytes: recording.MinThreshold, MaxThresholdBytes: int64(total / 2), //nolint:gosec // 同上
+	}
+	if set > 0 {
+		v := int64(set) //nolint:gosec // 设置时已限制范围
+		out.ThresholdBytes = &v
+	}
+	return out
+}
+
+// UpdateStorageSettings 修改水位阈值。thresholdBytes 为 null 时恢复自动。
+func (s *Server) UpdateStorageSettings(ctx context.Context, req UpdateStorageSettingsRequestObject) (UpdateStorageSettingsResponseObject, error) {
+	if s.storage == nil {
+		return nil, apierr.Internal(errors.New("storage manager not configured"))
+	}
+	total, _, err := sysinfo.DiskSpace(s.recordingsDir)
+	if err != nil {
+		return nil, apierr.Internal(err)
+	}
+	var v uint64
+	if t := req.Body.ThresholdBytes; t != nil {
+		if *t < recording.MinThreshold || uint64(*t) > total/2 {
+			return nil, apierr.BadRequest("thresholdBytes out of range").WithDetails(map[string]any{
+				"field": "thresholdBytes", "min": recording.MinThreshold, "max": total / 2,
+			})
+		}
+		v = uint64(*t)
+	}
+	if err := s.storage.SetThreshold(ctx, v); err != nil {
+		return nil, err
+	}
+	return UpdateStorageSettings200JSONResponse(s.storageSettings(total)), nil
 }

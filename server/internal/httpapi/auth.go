@@ -55,15 +55,17 @@ var operationAccess = map[string]access{
 	"DeleteWhepSession": accessLoggedIn,
 	"GetLiveHls":        accessLoggedIn,
 
-	"CreateCamera":   accessAdmin,
-	"UpdateCamera":   accessAdmin,
-	"DeleteCamera":   accessAdmin,
-	"ReorderCameras": accessAdmin,
-	"ProbeCamera":    accessAdmin,
-	"CreateRoom":     accessAdmin,
-	"UpdateRoom":     accessAdmin,
-	"DeleteRoom":     accessAdmin,
-	"ReorderRooms":   accessAdmin,
+	"CreateCamera":          accessAdmin,
+	"UpdateCamera":          accessAdmin,
+	"GetStorageSettings":    accessAdmin,
+	"UpdateStorageSettings": accessAdmin,
+	"DeleteCamera":          accessAdmin,
+	"ReorderCameras":        accessAdmin,
+	"ProbeCamera":           accessAdmin,
+	"CreateRoom":            accessAdmin,
+	"UpdateRoom":            accessAdmin,
+	"DeleteRoom":            accessAdmin,
+	"ReorderRooms":          accessAdmin,
 }
 
 // 尚未初始化时可以调用的接口（docs/04 §3）。

@@ -79,6 +79,42 @@ paths:
                 $ref: "#/components/schemas/SystemStatus"
         default:
           $ref: "#/components/responses/Error"
+  /system/storage:
+    get:
+      tags: [system]
+      operationId: getStorageSettings
+      summary: 录像存储设置（管理员）
+      responses:
+        "200":
+          description: 存储设置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageSettings"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [system]
+      operationId: updateStorageSettings
+      summary: 修改录像存储设置（管理员）
+      description: |
+        修改后立即按新阈值检查一次水位（docs/03 §6.2）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes]
+        时返回 bad_request（details.field = thresholdBytes，details.min、details.max）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StorageSettingsInput"
+      responses:
+        "200":
+          description: 修改后的存储设置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageSettings"
+        default:
+          $ref: "#/components/responses/Error"
   /setup/status:
     get:
       tags: [setup]
@@ -706,6 +742,37 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CameraSystemStatus"
+    StorageSettings:
+      type: object
+      required: [autoThresholdBytes, effectiveThresholdBytes, minThresholdBytes, maxThresholdBytes]
+      properties:
+        thresholdBytes:
+          type: integer
+          format: int64
+          description: 管理员设置的水位阈值；没有时为自动
+        autoThresholdBytes:
+          type: integer
+          format: int64
+          description: 自动阈值：卷容量 10% 和 20 GB 中较大的一个，不超过卷容量的一半
+        effectiveThresholdBytes:
+          type: integer
+          format: int64
+          description: 当前生效的阈值，可用空间低于它时开始提前删除最旧的录像
+        minThresholdBytes:
+          type: integer
+          format: int64
+        maxThresholdBytes:
+          type: integer
+          format: int64
+          description: 卷容量的一半
+    StorageSettingsInput:
+      type: object
+      required: [thresholdBytes]
+      properties:
+        thresholdBytes:
+          type: [integer, "null"]
+          format: int64
+          description: 水位阈值（字节）；null 表示恢复自动
     MemoryUsage:
       type: object
       required: [totalBytes, availableBytes]

@@ -7,6 +7,7 @@ import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
+import ThresholdDialog from '@/components/ThresholdDialog.vue'
 import { formatBytes, formatDateTime } from '@/utils/format'
 
 type SystemStatus = components['schemas']['SystemStatus']
@@ -105,6 +106,7 @@ function bitrate(c: CameraSystemStatus): string {
 }
 
 const isAdmin = computed(() => session.user?.role === 'admin')
+const thresholdDialog = ref(false)
 const tz = computed(() => status.value?.timezone)
 </script>
 
@@ -145,6 +147,15 @@ const tz = computed(() => status.value?.timezone)
                 threshold: formatBytes(storage.thresholdBytes),
               })
             }}
+            <NButton
+              text
+              type="primary"
+              size="small"
+              data-test="change-threshold"
+              @click="thresholdDialog = true"
+            >
+              {{ t('system.changeThreshold') }}
+            </NButton>
           </div>
           <div
             v-if="estimatedDays !== undefined"
@@ -241,6 +252,7 @@ const tz = computed(() => status.value?.timezone)
         </div>
       </div>
     </template>
+    <ThresholdDialog v-model:show="thresholdDialog" @saved="load" />
   </section>
 </template>
 
