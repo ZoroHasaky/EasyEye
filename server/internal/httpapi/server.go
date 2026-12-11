@@ -16,6 +16,7 @@ import (
 
 	"easyeye/internal/apierr"
 	"easyeye/internal/auth"
+	"easyeye/internal/authz"
 	"easyeye/internal/camera"
 	"easyeye/internal/db"
 	"easyeye/internal/db/store"
@@ -78,6 +79,7 @@ type Server struct {
 	storage         StorageManager
 	cpu             cpuSampler
 	hub             *hub
+	authz           *authz.Checker
 	defaultTimezone string
 	local           sysinfo.LocalPrefixes
 }
@@ -90,6 +92,8 @@ func NewServer(d Deps) *Server {
 	s := &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, engine: d.Engine, identity: d.Identity, log: d.Log,
 		recordingsDir: d.RecordingsDir, liveRecordings: d.LiveRecordings, storage: d.Storage, defaultTimezone: tz}
 	s.hub = &hub{s: s, conns: map[*wsConn]struct{}{}}
+	s.authz = authz.NewChecker(d.DB.Queries(), d.Log)
+	d.Auth.SetOnUsersChanged(s.onUsersChanged)
 	// 启动时就开始采样 CPU，打开系统状态页时直接有数值，不用等一个采样周期
 	s.cpu.start()
 	return s
@@ -206,7 +210,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		return nil, err
 	}
 	body := LoginResponse{User: toUser(res.User)}
-	if b.Client == Web {
+	if b.Client == LoginRequestClientWeb {
 		return loginWebResponse{body: body, tokens: res.Tokens, secure: httpx.IsSecure(ctx)}, nil
 	}
 	body.Tokens = toTokenPair(res.Tokens)

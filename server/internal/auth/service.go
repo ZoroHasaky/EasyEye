@@ -87,6 +87,8 @@ type Service struct {
 	setupMu       sync.Mutex
 	setupCode     string
 	setupFailures int
+
+	onUsersChanged OnUsersChanged
 }
 
 func NewService(d *db.DB, sec *secrets.Store, log *slog.Logger) *Service {

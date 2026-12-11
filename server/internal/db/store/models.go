@@ -33,6 +33,17 @@ type Camera struct {
 	DeletedAt         sql.NullInt64
 }
 
+type Invite struct {
+	ID          int64
+	CodeHash    []byte
+	CreatedBy   int64
+	Permissions string
+	ExpiresAt   int64
+	UsedAt      sql.NullInt64
+	UsedBy      sql.NullInt64
+	CreatedAt   int64
+}
+
 type MotionEvent struct {
 	ID        int64
 	CameraID  int64
@@ -96,4 +107,11 @@ type User struct {
 	PasswordChangedAt int64
 	CreatedAt         int64
 	UpdatedAt         int64
+}
+
+type UserCameraPermission struct {
+	UserID      int64
+	CameraID    int64
+	CanLive     int64
+	CanPlayback int64
 }

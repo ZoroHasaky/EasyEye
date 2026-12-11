@@ -24,6 +24,8 @@ tags:
     description: 初始化
   - name: auth
     description: 登录与会话
+  - name: users
+    description: 家庭成员和邀请
   - name: cameras
     description: 摄像头与房间
   - name: recordings
@@ -223,6 +225,280 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/User"
+        default:
+          $ref: "#/components/responses/Error"
+  /me/password:
+    put:
+      tags: [auth]
+      operationId: changePassword
+      summary: 修改自己的密码
+      description: |
+        校验当前密码，修改后注销自己的其他设备，当前会话保留。业务错误码：wrong_password（400）、weak_password（400，details.reason）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: 已修改
+        default:
+          $ref: "#/components/responses/Error"
+  /me/sessions:
+    get:
+      tags: [auth]
+      operationId: listMySessions
+      summary: 我的设备
+      responses:
+        "200":
+          description: 未过期的会话，最近活跃的在前
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Error"
+  /me/sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [auth]
+      operationId: deleteMySession
+      summary: 注销自己的一台设备
+      description: 也可以注销当前会话，效果与 logout 相同，但不清除 Cookie。
+      responses:
+        "204":
+          description: 已注销
+        default:
+          $ref: "#/components/responses/Error"
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: 成员列表（管理员）
+      responses:
+        "200":
+          description: 管理员在前
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: 直接添加成员（管理员）
+      description: 不经过邀请，由管理员设置用户名和初始密码。业务错误码：username_taken（409）、invalid_username、weak_password（400）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreate"
+      responses:
+        "201":
+          description: 已添加
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: 修改成员（管理员）
+      description: |
+        只修改出现的字段。重置密码、修改角色、停用时，该成员的全部设备被注销（docs/04 §4.3）。
+        至少保留一个启用的管理员，否则返回 last_admin（409）。改为管理员后原有的摄像头权限删除（管理员拥有全部权限）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
+      responses:
+        "200":
+          description: 修改后的成员
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: 删除成员（管理员）
+      description: 设备和权限一并删除。不能删除最后一个启用的管理员（last_admin，409）。
+      responses:
+        "204":
+          description: 已删除
+        default:
+          $ref: "#/components/responses/Error"
+  /users/{id}/permissions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [users]
+      operationId: setUserPermissions
+      summary: 设置成员的摄像头权限（管理员）
+      description: 整体替换。两项都为 false 的条目忽略。管理员拥有全部权限，不能设置（bad_request）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PermissionList"
+      responses:
+        "200":
+          description: 修改后的成员
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+  /users/{id}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [users]
+      operationId: listUserSessions
+      summary: 成员的设备（管理员）
+      responses:
+        "200":
+          description: 未过期的会话
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Error"
+  /users/{id}/sessions/{sid}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    delete:
+      tags: [users]
+      operationId: deleteUserSession
+      summary: 注销成员的一台设备（管理员）
+      responses:
+        "204":
+          description: 已注销
+        default:
+          $ref: "#/components/responses/Error"
+  /invites:
+    get:
+      tags: [users]
+      operationId: listInvites
+      summary: 邀请列表（管理员）
+      description: 最近创建的在前。已使用的保留 30 天，过期未用的保留 7 天。邀请码只在创建时返回。
+      responses:
+        "200":
+          description: 邀请
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Invite"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [users]
+      operationId: createInvite
+      summary: 创建邀请（管理员）
+      description: 生成 128 位随机邀请码，24 小时内有效，只能用一次（docs/04 §4.4）。响应中的 code 只返回这一次。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PermissionList"
+      responses:
+        "201":
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        default:
+          $ref: "#/components/responses/Error"
+  /invites/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      tags: [users]
+      operationId: deleteInvite
+      summary: 撤销未使用的邀请（管理员）
+      responses:
+        "204":
+          description: 已撤销
+        default:
+          $ref: "#/components/responses/Error"
+  /invites/check:
+    post:
+      tags: [users]
+      operationId: checkInvite
+      summary: 查询邀请是否有效
+      description: |
+        打开邀请链接时调用，不消耗邀请码（docs/04 §4.4）。无效、过期、已使用都返回 invite_invalid（404）。
+        邀请码放在请求体中，不出现在接口地址和日志里。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteCode"
+      responses:
+        "200":
+          description: 邀请有效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteInfo"
+        default:
+          $ref: "#/components/responses/Error"
+  /invites/accept:
+    post:
+      tags: [users]
+      operationId: acceptInvite
+      summary: 接受邀请并注册
+      description: |
+        用邀请码注册成员并直接登录，返回格式与 login 相同（web 写 Cookie，android 返回令牌）。只有注册成功时才消耗邀请码。
+        业务错误码：invite_invalid（404）、username_taken（409）、invalid_username、weak_password（400）。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptInviteRequest"
+      responses:
+        "200":
+          description: 已注册并登录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
         default:
           $ref: "#/components/responses/Error"
   /rooms:
@@ -1149,6 +1425,195 @@ components:
         role:
           type: string
           enum: [admin, member]
+    Member:
+      type: object
+      required: [id, username, displayName, role, disabled, createdAt, permissions]
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [admin, member]
+        disabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        permissions:
+          description: 摄像头权限。管理员为空数组（拥有全部权限）
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/CameraPermission"
+    CameraPermission:
+      type: object
+      required: [cameraId, live, playback]
+      properties:
+        cameraId:
+          type: integer
+          format: int64
+        live:
+          type: boolean
+          description: 实时预览和截图
+        playback:
+          type: boolean
+          description: 录像回放、时间轴和移动片段
+    PermissionList:
+      type: object
+      required: [permissions]
+      properties:
+        permissions:
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/CameraPermission"
+    UserCreate:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: 小写字母、数字和 . _ -，3～32 位
+        displayName:
+          type: string
+          maxLength: 32
+        password:
+          type: string
+          format: password
+        role:
+          type: string
+          enum: [admin, member]
+          description: 默认 member
+        permissions:
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/CameraPermission"
+    UserUpdate:
+      type: object
+      properties:
+        displayName:
+          type: string
+          maxLength: 32
+        role:
+          type: string
+          enum: [admin, member]
+        disabled:
+          type: boolean
+        password:
+          type: string
+          format: password
+          description: 管理员重置密码
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          format: password
+    Session:
+      type: object
+      required: [id, client, deviceName, ip, createdAt, lastSeenAt, expiresAt, current]
+      properties:
+        id:
+          type: integer
+          format: int64
+        client:
+          type: string
+          enum: [web, android]
+        deviceName:
+          type: string
+        ip:
+          type: string
+          description: 最近一次请求的来源 IP
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: 最多每 5 分钟更新一次
+        expiresAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: 是发起这次请求的会话
+    Invite:
+      type: object
+      required: [id, createdAt, expiresAt, status, permissions]
+      properties:
+        id:
+          type: integer
+          format: int64
+        code:
+          type: string
+          description: 邀请码，只在创建时返回
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [pending, used, expired]
+        usedAt:
+          type: string
+          format: date-time
+        usedBy:
+          type: string
+          description: 注册的用户名；该成员已删除时不返回
+        permissions:
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/CameraPermission"
+    InviteCode:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          maxLength: 64
+    InviteInfo:
+      type: object
+      required: [serverName, expiresAt]
+      properties:
+        serverName:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    AcceptInviteRequest:
+      type: object
+      required: [code, username, password, client]
+      properties:
+        code:
+          type: string
+          maxLength: 64
+        username:
+          type: string
+        displayName:
+          type: string
+          maxLength: 32
+        password:
+          type: string
+          format: password
+        client:
+          type: string
+          enum: [web, android]
+        deviceName:
+          type: string
+          maxLength: 64
     IdList:
       type: object
       required: [ids]

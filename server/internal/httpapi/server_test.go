@@ -223,7 +223,7 @@ func TestSetupGating(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || errorCode(t, rec) != "setup_required" {
 		t.Fatalf("/me before setup: %d %s", rec.Code, rec.Body)
 	}
-	rec = ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login", body: LoginRequest{Username: "admin", Password: password, Client: Web}})
+	rec = ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login", body: LoginRequest{Username: "admin", Password: password, Client: LoginRequestClientWeb}})
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("login before setup: %d", rec.Code)
 	}
@@ -258,17 +258,17 @@ func TestWebLoginFlow(t *testing.T) {
 	ts.setup(t)
 
 	rec := ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login",
-		body: LoginRequest{Username: "admin", Password: "wrong-password-1", Client: Web}})
+		body: LoginRequest{Username: "admin", Password: "wrong-password-1", Client: LoginRequestClientWeb}})
 	if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "invalid_credentials" {
 		t.Fatalf("wrong password: %d %s", rec.Code, rec.Body)
 	}
 
 	rec = ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login",
-		body: LoginRequest{Username: "Admin", Password: password, Client: Web}})
+		body: LoginRequest{Username: "Admin", Password: password, Client: LoginRequestClientWeb}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}
-	if res := decode[LoginResponse](t, rec); res.User.Username != "admin" || res.User.Role != Admin || res.Tokens != nil {
+	if res := decode[LoginResponse](t, rec); res.User.Username != "admin" || res.User.Role != UserRoleAdmin || res.Tokens != nil {
 		t.Fatalf("web login must not return tokens in the body: %+v", res)
 	}
 	sess, csrf := cookie(rec, sessionCookie), cookie(rec, csrfCookie)
@@ -312,7 +312,7 @@ func TestSecureCookieBehindHTTPSProxy(t *testing.T) {
 	ts.setup(t)
 	rec := ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login", remote: "172.17.0.1:5000",
 		header: map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-For": "198.51.100.4"},
-		body:   LoginRequest{Username: "admin", Password: password, Client: Web}})
+		body:   LoginRequest{Username: "admin", Password: password, Client: LoginRequestClientWeb}})
 	if c := cookie(rec, sessionCookie); rec.Code != http.StatusOK || c == nil || !c.Secure {
 		t.Fatalf("cookie behind https proxy: %d %+v", rec.Code, c)
 	}
@@ -323,7 +323,7 @@ func TestAndroidLoginFlow(t *testing.T) {
 	ts.setup(t)
 	device := "Pixel 9"
 	rec := ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login",
-		body: LoginRequest{Username: "admin", Password: password, Client: Android, DeviceName: &device}})
+		body: LoginRequest{Username: "admin", Password: password, Client: LoginRequestClientAndroid, DeviceName: &device}})
 	if rec.Code != http.StatusOK || cookie(rec, sessionCookie) != nil {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body)
 	}

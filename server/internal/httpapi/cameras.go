@@ -115,7 +115,7 @@ func (s *Server) ListCameras(ctx context.Context, _ ListCamerasRequestObject) (L
 	}
 	out := ListCameras200JSONResponse{}
 	for _, c := range list {
-		if authz.Can(u, authz.View, c.ID) {
+		if s.authz.Can(u, authz.View, c.ID) {
 			out = append(out, s.toCamera(c, authz.IsAdmin(u)))
 		}
 	}
@@ -125,7 +125,7 @@ func (s *Server) ListCameras(ctx context.Context, _ ListCamerasRequestObject) (L
 func (s *Server) GetCamera(ctx context.Context, req GetCameraRequestObject) (GetCameraResponseObject, error) {
 	u := principal(ctx).User
 	// 没有权限的摄像头按不存在处理，避免泄露摄像头是否存在（docs/04 §5）
-	if !authz.Can(u, authz.View, req.Id) {
+	if !s.authz.Can(u, authz.View, req.Id) {
 		return nil, camera.ErrNotFound
 	}
 	c, err := s.cameras.Get(ctx, req.Id)
