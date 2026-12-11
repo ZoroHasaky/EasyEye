@@ -140,7 +140,8 @@ func New(o Options) (*Engine, error) {
 		Cred:       e.server,
 		SessionURL: func(id string) string { return "/api/v1/media/whep/" + id },
 	}
-	e.snap = snapshots{cache: map[int64]snapshot{}, inflight: map[int64]chan struct{}{}, sem: make(chan struct{}, maxSnapshotJobs)}
+	e.snap = snapshots{cache: map[int64]snapshot{}, inflight: map[int64]chan struct{}{}, sem: make(chan struct{}, maxSnapshotJobs),
+		onvif: map[onvifConf]onvifSnapshot{}}
 	return e, nil
 }
 
@@ -300,6 +301,11 @@ func (e *Engine) cameraSpecs(ctx context.Context) ([]cameraSpec, error) {
 		info := camera.ParseStoredInfo(c.StreamInfo)
 		if c.SubUrl != "" {
 			s.subSource = camera.MustParse(c.SubUrl).WithCredentials(user, pass)
+		}
+		if c.OnvifPort.Valid {
+			if u, err := url.Parse(c.MainUrl); err == nil {
+				s.onvif = onvifConf{host: u.Hostname(), port: int(c.OnvifPort.Int64), username: user, password: pass}
+			}
 		}
 		s.motionOn = c.MotionEnabled == 1
 		s.motion = motionConf{keyOnly: c.SubUrl == "", sensitivity: int(c.MotionSensitivity), masks: c.MotionMasks}

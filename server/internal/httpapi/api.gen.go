@@ -35,6 +35,24 @@ func (e LoginRequestClient) Valid() bool {
 	}
 }
 
+// Defines values for OnvifStreamCodec.
+const (
+	OnvifStreamCodecH264 OnvifStreamCodec = "H264"
+	OnvifStreamCodecH265 OnvifStreamCodec = "H265"
+)
+
+// Valid indicates whether the value is a known member of the OnvifStreamCodec enum.
+func (e OnvifStreamCodec) Valid() bool {
+	switch e {
+	case OnvifStreamCodecH264:
+		return true
+	case OnvifStreamCodecH265:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProbeResultHints.
 const (
 	BFrames              ProbeResultHints = "b_frames"
@@ -115,16 +133,16 @@ func (e UserRole) Valid() bool {
 
 // Defines values for VideoInfoCodec.
 const (
-	H264 VideoInfoCodec = "H264"
-	H265 VideoInfoCodec = "H265"
+	VideoInfoCodecH264 VideoInfoCodec = "H264"
+	VideoInfoCodecH265 VideoInfoCodec = "H265"
 )
 
 // Valid indicates whether the value is a known member of the VideoInfoCodec enum.
 func (e VideoInfoCodec) Valid() bool {
 	switch e {
-	case H264:
+	case VideoInfoCodecH264:
 		return true
-	case H265:
+	case VideoInfoCodecH265:
 		return true
 	default:
 		return false
@@ -194,6 +212,29 @@ type AudioInfo struct {
 	SampleRate int    `json:"sampleRate"`
 }
 
+// Brand defines model for Brand.
+type Brand struct {
+	// Id Examples: hikvision
+	Id string `json:"id"`
+
+	// Main Examples: rtsp://{host}:554/Streaming/Channels/101
+	Main string `json:"main"`
+
+	// Name Examples: 海康威视
+	Name string  `json:"name"`
+	Note *string `json:"note,omitempty"`
+
+	// OnvifPort 常用的 ONVIF 端口
+	OnvifPort *int `json:"onvifPort,omitempty"`
+
+	// PasswordHint 密码在哪里查看
+	PasswordHint *string `json:"passwordHint,omitempty"`
+	Sub          *string `json:"sub,omitempty"`
+
+	// Username 默认用户名
+	Username *string `json:"username,omitempty"`
+}
+
 // Calendar defines model for Calendar.
 type Calendar struct {
 	// Days 有录像的日期（YYYY-MM-DD），升序
@@ -210,6 +251,9 @@ type Calendar struct {
 
 // Camera defines model for Camera.
 type Camera struct {
+	// Brand 只返回给管理员
+	Brand *string `json:"brand,omitempty"`
+
 	// Enabled 停用后不拉流、不录像
 	Enabled bool `json:"enabled"`
 
@@ -220,7 +264,10 @@ type Camera struct {
 	// MainUrl 主码流地址，不含账号密码。只返回给管理员
 	//
 	// Examples: rtsp://192.168.1.64:554/Streaming/Channels/101
-	MainUrl       *string `json:"mainUrl,omitempty"`
+	MainUrl *string `json:"mainUrl,omitempty"`
+
+	// Model 只返回给管理员
+	Model         *string `json:"model,omitempty"`
 	MotionEnabled bool    `json:"motionEnabled"`
 
 	// MotionMasks 屏蔽区域，见 setMotionMasks
@@ -229,6 +276,9 @@ type Camera struct {
 
 	// Name Examples: 门口
 	Name string `json:"name"`
+
+	// OnvifPort ONVIF 端口，0 表示不是通过 ONVIF 添加的。只返回给管理员
+	OnvifPort *int `json:"onvifPort,omitempty"`
 
 	// RecordAudio 录像时是否录制声音
 	RecordAudio   bool `json:"recordAudio"`
@@ -254,15 +304,21 @@ type Camera struct {
 
 // CameraInput 新建时 name 和 mainUrl 必填；修改时只修改出现的字段
 type CameraInput struct {
-	Enabled *bool `json:"enabled,omitempty"`
+	// Brand 品牌模板 ID 或 ONVIF 返回的厂商名
+	Brand   *string `json:"brand,omitempty"`
+	Enabled *bool   `json:"enabled,omitempty"`
 
 	// MainUrl rtsp:// 或 rtsps:// 地址，可以带账号密码
 	MainUrl       *string `json:"mainUrl,omitempty"`
+	Model         *string `json:"model,omitempty"`
 	MotionEnabled *bool   `json:"motionEnabled,omitempty"`
 
 	// MotionSensitivity 新建时默认 5
 	MotionSensitivity *int    `json:"motionSensitivity,omitempty"`
 	Name              *string `json:"name,omitempty"`
+
+	// OnvifPort 通过 ONVIF 添加时填 onvif/probe 返回的端口，用于截图；0 表示不用 ONVIF
+	OnvifPort *int `json:"onvifPort,omitempty"`
 
 	// Password 修改时不传表示不改，传空字符串表示清除
 	Password      *string `json:"password,omitempty"`
@@ -330,6 +386,24 @@ type ConnectionInfo struct {
 
 	// Secure 请求经 HTTPS 到达（直接，或经受信反向代理）
 	Secure bool `json:"secure"`
+}
+
+// DiscoveredCamera defines model for DiscoveredCamera.
+type DiscoveredCamera struct {
+	// Added 已经添加过
+	Added bool `json:"added"`
+
+	// Host Examples: 192.168.1.64
+	Host string `json:"host"`
+
+	// Model 设备自报的型号，可能为空
+	Model string `json:"model"`
+
+	// Name 设备自报的名称，可能为空
+	Name string `json:"name"`
+
+	// Port ONVIF 端口
+	Port int `json:"port"`
 }
 
 // ErrorBody defines model for ErrorBody.
@@ -426,6 +500,55 @@ type MotionNotice struct {
 	EventId int64      `json:"eventId"`
 	Start   time.Time  `json:"start"`
 }
+
+// OnvifProbeRequest defines model for OnvifProbeRequest.
+type OnvifProbeRequest struct {
+	// Host IP 或主机名，不带端口
+	Host     string  `json:"host"`
+	Password *string `json:"password,omitempty"`
+
+	// Port 不填时依次尝试常见端口
+	Port     *int    `json:"port,omitempty"`
+	Username *string `json:"username,omitempty"`
+}
+
+// OnvifProbeResult defines model for OnvifProbeResult.
+type OnvifProbeResult struct {
+	// Brand 对应的品牌模板 ID（listBrands），没有时不返回
+	Brand        *string     `json:"brand,omitempty"`
+	Firmware     string      `json:"firmware"`
+	Main         OnvifStream `json:"main"`
+	Manufacturer string      `json:"manufacturer"`
+	Model        string      `json:"model"`
+
+	// Port 实际连通的 ONVIF 端口
+	Port int `json:"port"`
+
+	// Streams 全部 H.264 / H.265 码流，供用户手动选择
+	Streams []OnvifStream `json:"streams"`
+	Sub     *OnvifStream  `json:"sub,omitempty"`
+}
+
+// OnvifStream defines model for OnvifStream.
+type OnvifStream struct {
+	Codec OnvifStreamCodec `json:"codec"`
+
+	// Fps 摄像头设置的帧率上限，0 表示未知
+	Fps    float32 `json:"fps"`
+	Height int     `json:"height"`
+
+	// Profile ONVIF Profile 的 token
+	Profile string `json:"profile"`
+
+	// Url RTSP 地址，不含账号密码
+	//
+	// Examples: rtsp://192.168.1.64:554/stream1
+	Url   string `json:"url"`
+	Width int    `json:"width"`
+}
+
+// OnvifStreamCodec defines model for OnvifStream.Codec.
+type OnvifStreamCodec string
 
 // PlaybackWindow defines model for PlaybackWindow.
 type PlaybackWindow struct {
@@ -806,6 +929,9 @@ type UpdateCameraJSONRequestBody = CameraInput
 // SetMotionMasksJSONRequestBody defines body for SetMotionMasks for application/json ContentType.
 type SetMotionMasksJSONRequestBody = MotionMasksInput
 
+// ProbeOnvifJSONRequestBody defines body for ProbeOnvif for application/json ContentType.
+type ProbeOnvifJSONRequestBody = OnvifProbeRequest
+
 // CreateRoomJSONRequestBody defines body for CreateRoom for application/json ContentType.
 type CreateRoomJSONRequestBody = RoomInput
 
@@ -832,6 +958,9 @@ type ServerInterface interface {
 	// RefreshToken 用刷新令牌换取新令牌（Android）
 	// (POST /auth/refresh)
 	RefreshToken(w http.ResponseWriter, r *http.Request)
+	// ListBrands 品牌 RTSP 地址模板（管理员）
+	// (GET /brands)
+	ListBrands(w http.ResponseWriter, r *http.Request)
 	// ListCameras 摄像头列表
 	// (GET /cameras)
 	ListCameras(w http.ResponseWriter, r *http.Request)
@@ -874,6 +1003,12 @@ type ServerInterface interface {
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// DiscoverOnvif 局域网发现 ONVIF 摄像头（管理员）
+	// (POST /onvif/discover)
+	DiscoverOnvif(w http.ResponseWriter, r *http.Request)
+	// ProbeOnvif 按 IP 用 ONVIF 读取码流地址（管理员）
+	// (POST /onvif/probe)
+	ProbeOnvif(w http.ResponseWriter, r *http.Request)
 	// ListRooms 房间列表
 	// (GET /rooms)
 	ListRooms(w http.ResponseWriter, r *http.Request)
@@ -927,6 +1062,12 @@ func (_ Unimplemented) Logout(w http.ResponseWriter, r *http.Request) {
 // RefreshToken 用刷新令牌换取新令牌（Android）
 // (POST /auth/refresh)
 func (_ Unimplemented) RefreshToken(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListBrands 品牌 RTSP 地址模板（管理员）
+// (GET /brands)
+func (_ Unimplemented) ListBrands(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1011,6 +1152,18 @@ func (_ Unimplemented) GetTimeline(w http.ResponseWriter, r *http.Request, id Id
 // GetMe 当前用户
 // (GET /me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DiscoverOnvif 局域网发现 ONVIF 摄像头（管理员）
+// (POST /onvif/discover)
+func (_ Unimplemented) DiscoverOnvif(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ProbeOnvif 按 IP 用 ONVIF 读取码流地址（管理员）
+// (POST /onvif/probe)
+func (_ Unimplemented) ProbeOnvif(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1122,6 +1275,20 @@ func (siw *ServerInterfaceWrapper) RefreshToken(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RefreshToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBrands operation middleware
+func (siw *ServerInterfaceWrapper) ListBrands(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBrands(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1567,6 +1734,34 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 	handler.ServeHTTP(w, r)
 }
 
+// DiscoverOnvif operation middleware
+func (siw *ServerInterfaceWrapper) DiscoverOnvif(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscoverOnvif(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProbeOnvif operation middleware
+func (siw *ServerInterfaceWrapper) ProbeOnvif(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProbeOnvif(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRooms operation middleware
 func (siw *ServerInterfaceWrapper) ListRooms(w http.ResponseWriter, r *http.Request) {
 
@@ -1936,6 +2131,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/cameras/probe", wrapper.ProbeCamera)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/onvif/discover", wrapper.DiscoverOnvif)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/onvif/probe", wrapper.ProbeOnvif)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/brands", wrapper.ListBrands)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/cameras/{id}", wrapper.DeleteCamera)
 	})
 	r.Group(func(r chi.Router) {
@@ -2067,6 +2271,44 @@ type RefreshTokendefaultJSONResponse struct {
 }
 
 func (response RefreshTokendefaultJSONResponse) VisitRefreshTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBrandsRequestObject struct {
+}
+
+type ListBrandsResponseObject interface {
+	VisitListBrandsResponse(w http.ResponseWriter) error
+}
+
+type ListBrands200JSONResponse []Brand
+
+func (response ListBrands200JSONResponse) VisitListBrandsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBrandsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ListBrandsdefaultJSONResponse) VisitListBrandsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2623,6 +2865,83 @@ func (response GetMedefaultJSONResponse) VisitGetMeResponse(w http.ResponseWrite
 	return err
 }
 
+type DiscoverOnvifRequestObject struct {
+}
+
+type DiscoverOnvifResponseObject interface {
+	VisitDiscoverOnvifResponse(w http.ResponseWriter) error
+}
+
+type DiscoverOnvif200JSONResponse []DiscoveredCamera
+
+func (response DiscoverOnvif200JSONResponse) VisitDiscoverOnvifResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscoverOnvifdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response DiscoverOnvifdefaultJSONResponse) VisitDiscoverOnvifResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProbeOnvifRequestObject struct {
+	Body *ProbeOnvifJSONRequestBody
+}
+
+type ProbeOnvifResponseObject interface {
+	VisitProbeOnvifResponse(w http.ResponseWriter) error
+}
+
+type ProbeOnvif200JSONResponse OnvifProbeResult
+
+func (response ProbeOnvif200JSONResponse) VisitProbeOnvifResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProbeOnvifdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ProbeOnvifdefaultJSONResponse) VisitProbeOnvifResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRoomsRequestObject struct {
 }
 
@@ -3042,6 +3361,9 @@ type StrictServerInterface interface {
 	// RefreshToken 用刷新令牌换取新令牌（Android）
 	// (POST /auth/refresh)
 	RefreshToken(ctx context.Context, request RefreshTokenRequestObject) (RefreshTokenResponseObject, error)
+	// ListBrands 品牌 RTSP 地址模板（管理员）
+	// (GET /brands)
+	ListBrands(ctx context.Context, request ListBrandsRequestObject) (ListBrandsResponseObject, error)
 	// ListCameras 摄像头列表
 	// (GET /cameras)
 	ListCameras(ctx context.Context, request ListCamerasRequestObject) (ListCamerasResponseObject, error)
@@ -3084,6 +3406,12 @@ type StrictServerInterface interface {
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// DiscoverOnvif 局域网发现 ONVIF 摄像头（管理员）
+	// (POST /onvif/discover)
+	DiscoverOnvif(ctx context.Context, request DiscoverOnvifRequestObject) (DiscoverOnvifResponseObject, error)
+	// ProbeOnvif 按 IP 用 ONVIF 读取码流地址（管理员）
+	// (POST /onvif/probe)
+	ProbeOnvif(ctx context.Context, request ProbeOnvifRequestObject) (ProbeOnvifResponseObject, error)
 	// ListRooms 房间列表
 	// (GET /rooms)
 	ListRooms(ctx context.Context, request ListRoomsRequestObject) (ListRoomsResponseObject, error)
@@ -3240,6 +3568,30 @@ func (sh *strictHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RefreshTokenResponseObject); ok {
 		if err := validResponse.VisitRefreshTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBrands operation middleware
+func (sh *strictHandler) ListBrands(w http.ResponseWriter, r *http.Request) {
+	var request ListBrandsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBrands(ctx, request.(ListBrandsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBrands")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBrandsResponseObject); ok {
+		if err := validResponse.VisitListBrandsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3634,6 +3986,61 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscoverOnvif operation middleware
+func (sh *strictHandler) DiscoverOnvif(w http.ResponseWriter, r *http.Request) {
+	var request DiscoverOnvifRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DiscoverOnvif(ctx, request.(DiscoverOnvifRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscoverOnvif")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscoverOnvifResponseObject); ok {
+		if err := validResponse.VisitDiscoverOnvifResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProbeOnvif operation middleware
+func (sh *strictHandler) ProbeOnvif(w http.ResponseWriter, r *http.Request) {
+	var request ProbeOnvifRequestObject
+
+	var body ProbeOnvifJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProbeOnvif(ctx, request.(ProbeOnvifRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProbeOnvif")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProbeOnvifResponseObject); ok {
+		if err := validResponse.VisitProbeOnvifResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

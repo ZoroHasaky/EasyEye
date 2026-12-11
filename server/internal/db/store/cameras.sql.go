@@ -11,9 +11,9 @@ import (
 )
 
 const createCamera = `-- name: CreateCamera :one
-INSERT INTO cameras (name, room_id, sort, enabled, main_url, sub_url, username, record_enabled, record_audio,
-                     retention_days, motion_enabled, motion_sensitivity, stream_info, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO cameras (name, room_id, sort, enabled, main_url, sub_url, username, onvif_port, brand, model, record_enabled,
+                     record_audio, retention_days, motion_enabled, motion_sensitivity, stream_info, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -25,6 +25,9 @@ type CreateCameraParams struct {
 	MainUrl           string
 	SubUrl            string
 	Username          string
+	OnvifPort         sql.NullInt64
+	Brand             string
+	Model             string
 	RecordEnabled     int64
 	RecordAudio       int64
 	RetentionDays     int64
@@ -45,6 +48,9 @@ func (q *Queries) CreateCamera(ctx context.Context, arg CreateCameraParams) (int
 		arg.MainUrl,
 		arg.SubUrl,
 		arg.Username,
+		arg.OnvifPort,
+		arg.Brand,
+		arg.Model,
 		arg.RecordEnabled,
 		arg.RecordAudio,
 		arg.RetentionDays,
@@ -225,7 +231,7 @@ func (q *Queries) SetCameraSort(ctx context.Context, arg SetCameraSortParams) er
 
 const updateCamera = `-- name: UpdateCamera :exec
 UPDATE cameras
-SET name = ?, room_id = ?, enabled = ?, main_url = ?, sub_url = ?, username = ?, record_enabled = ?,
+SET name = ?, room_id = ?, enabled = ?, main_url = ?, sub_url = ?, username = ?, onvif_port = ?, brand = ?, model = ?, record_enabled = ?,
     record_audio = ?, retention_days = ?, motion_enabled = ?, motion_sensitivity = ?, stream_info = ?, updated_at = ?
 WHERE id = ? AND deleted_at IS NULL
 `
@@ -237,6 +243,9 @@ type UpdateCameraParams struct {
 	MainUrl           string
 	SubUrl            string
 	Username          string
+	OnvifPort         sql.NullInt64
+	Brand             string
+	Model             string
 	RecordEnabled     int64
 	RecordAudio       int64
 	RetentionDays     int64
@@ -255,6 +264,9 @@ func (q *Queries) UpdateCamera(ctx context.Context, arg UpdateCameraParams) erro
 		arg.MainUrl,
 		arg.SubUrl,
 		arg.Username,
+		arg.OnvifPort,
+		arg.Brand,
+		arg.Model,
 		arg.RecordEnabled,
 		arg.RecordAudio,
 		arg.RetentionDays,
