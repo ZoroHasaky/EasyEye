@@ -17,6 +17,8 @@ const { t, te } = useI18n()
 const message = useMessage()
 
 const MAX_MASKS = 16
+// 画布是 16:9，SVG 的坐标是 1000×1000 拉伸上去的：顶点画成椭圆，竖向半径乘上这个比例才显示为圆
+const ASPECT = 16 / 9
 const MAX_POINTS = 32
 
 const masks = ref<Point[][]>([])
@@ -181,24 +183,26 @@ async function save() {
         />
         <polyline v-if="drawing.length" :points="pts(drawing)" class="drawing" />
         <template v-for="(m, i) in masks" :key="'v' + i">
-          <circle
+          <ellipse
             v-for="(p, j) in m"
             :key="j"
             :cx="p.x * 1000"
             :cy="p.y * 1000"
-            r="9"
+            rx="9"
+            :ry="9 * ASPECT"
             class="vertex"
             :class="{ selected: i === selected }"
             @pointerdown="startDrag($event, i, j)"
             @click.stop
           />
         </template>
-        <circle
+        <ellipse
           v-for="(p, j) in drawing"
           :key="'d' + j"
           :cx="p.x * 1000"
           :cy="p.y * 1000"
-          :r="j === 0 ? 13 : 9"
+          :rx="j === 0 ? 13 : 9"
+          :ry="(j === 0 ? 13 : 9) * ASPECT"
           class="vertex drawing-vertex"
           @pointerdown="startDrag($event, -1, j)"
           @click.stop
