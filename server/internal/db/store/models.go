@@ -33,6 +33,20 @@ type Camera struct {
 	DeletedAt         sql.NullInt64
 }
 
+type RecordingSegment struct {
+	ID        int64
+	CameraID  int64
+	Path      string
+	StartMs   int64
+	EndMs     int64
+	SizeBytes int64
+	Status    string
+	InitHash  []byte
+	CutIndex  []byte
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type Room struct {
 	ID        int64
 	Name      string

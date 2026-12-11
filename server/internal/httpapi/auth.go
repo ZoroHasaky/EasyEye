@@ -42,8 +42,10 @@ var operationAccess = map[string]access{
 	"ListCameras": accessLoggedIn,
 	"GetCamera":   accessLoggedIn,
 	"ListRooms":   accessLoggedIn,
-	// 以下接口涉及单个摄像头，handler 中再用 authz.Can 检查 live 权限
+	// 以下接口涉及单个摄像头，handler 中再用 authz.Can 检查 live 或 playback 权限
 	"GetCameraSnapshot": accessLoggedIn,
+	"GetTimeline":       accessLoggedIn,
+	"GetCalendar":       accessLoggedIn,
 	"CreateWhepSession": accessLoggedIn,
 	"UpdateWhepSession": accessLoggedIn,
 	"DeleteWhepSession": accessLoggedIn,

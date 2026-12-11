@@ -84,67 +84,98 @@ func (f *File) Duration() time.Duration {
 // ParseFile 解析录像文件。只读取 box 头部和 moof，不读取帧数据；
 // 遇到不完整的 box 时停止，并把 Truncated 置为 true。
 func ParseFile(path string) (*File, error) {
+	var sc Scanner
+	if err := sc.ScanFile(path); err != nil {
+		return nil, err
+	}
+	if sc.f.InitEnd == 0 {
+		return nil, errNoMoov
+	}
+	return sc.File(), nil
+}
+
+var errNoMoov = errors.New("no moov box: not a complete recording")
+
+// Scanner 增量解析正在写入的录像文件：每次只解析上次之后新追加的完整 box（docs/03 §4.2）。
+type Scanner struct {
+	f       File
+	trex    map[uint32]*mp4.TrexBox
+	pos     int64 // 下一个 box 的位置
+	pending *mp4.MoofBox
+	moofAt  int64
+}
+
+// File 返回目前解析到的结果。返回值与 Scanner 共享数据，之后的 Scan 会继续追加。
+func (s *Scanner) File() *File {
+	f := s.f
+	f.Truncated = f.Truncated || s.pending != nil
+	return &f
+}
+
+// Drain 返回上次 Drain 之后新解析出的片段，并不再保留它们。跟踪正在写入的文件时用它控制内存。
+func (s *Scanner) Drain() []Part {
+	p := s.f.Parts
+	s.f.Parts = nil
+	return p
+}
+
+// Pos 返回已经解析完的字节数。
+func (s *Scanner) Pos() int64 { return s.pos }
+
+// ScanFile 打开文件并继续解析。
+func (s *Scanner) ScanFile(path string) error {
 	fh, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer fh.Close()
 	st, err := fh.Stat()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return parse(fh, st.Size())
+	return s.Scan(fh, st.Size())
 }
 
-func parse(r io.ReadSeeker, size int64) (*File, error) {
-	f := &File{}
-	var trex map[uint32]*mp4.TrexBox
-	pos := int64(0)
-	var pending *mp4.MoofBox
-	var pendingAt int64
-	for pos < size {
-		hdr, err := readBoxHeader(r, pos, size)
+// Scan 从上次停下的位置继续解析，size 是文件当前的大小。末尾不完整的 box 留到下次。
+func (s *Scanner) Scan(r io.ReadSeeker, size int64) error {
+	s.f.Truncated = false
+	for s.pos < size {
+		hdr, err := readBoxHeader(r, s.pos, size)
 		if err != nil {
 			if errors.Is(err, errIncomplete) {
-				f.Truncated = true
-				break
+				s.f.Truncated = true
+				return nil
 			}
-			return nil, err
+			return err
 		}
 		switch hdr.typ {
 		case "moov", "moof":
-			if _, err := r.Seek(pos, io.SeekStart); err != nil {
-				return nil, err
+			if _, err := r.Seek(s.pos, io.SeekStart); err != nil {
+				return err
 			}
-			box, err := mp4.DecodeBox(uint64(pos), bufio.NewReader(io.LimitReader(r, hdr.size)))
+			box, err := mp4.DecodeBox(uint64(s.pos), bufio.NewReader(io.LimitReader(r, hdr.size)))
 			if err != nil {
-				return nil, fmt.Errorf("decode %s at %d: %w", hdr.typ, pos, err)
+				return fmt.Errorf("decode %s at %d: %w", hdr.typ, s.pos, err)
 			}
 			if moov, ok := box.(*mp4.MoovBox); ok {
-				f.Tracks, trex = tracksOf(moov)
-				f.InitEnd = pos + hdr.size
+				s.f.Tracks, s.trex = tracksOf(moov)
+				s.f.InitEnd = s.pos + hdr.size
 			} else {
-				pending, pendingAt = box.(*mp4.MoofBox), pos
+				s.pending, s.moofAt = box.(*mp4.MoofBox), s.pos
 			}
 		case "mdat":
-			if pending != nil {
-				part, err := partOf(pending, pendingAt, pos+hdr.size, trex)
+			if s.pending != nil {
+				part, err := partOf(s.pending, s.moofAt, s.pos+hdr.size, s.trex)
 				if err != nil {
-					return nil, err
+					return err
 				}
-				f.Parts = append(f.Parts, part)
-				pending = nil
+				s.f.Parts = append(s.f.Parts, part)
+				s.pending = nil
 			}
 		}
-		pos += hdr.size
+		s.pos += hdr.size
 	}
-	if pending != nil { // moof 后面的 mdat 还没写完
-		f.Truncated = true
-	}
-	if f.InitEnd == 0 {
-		return nil, errors.New("no moov box: not a complete recording")
-	}
-	return f, nil
+	return nil
 }
 
 var errIncomplete = errors.New("incomplete box")

@@ -28,6 +28,7 @@ import (
 
 	"easyeye/internal/db/store"
 	"easyeye/internal/mtx"
+	"easyeye/internal/recording"
 )
 
 // 集成测试：启动真实的 MediaMTX，从进程内的 RTSP 服务器拉流并录像（docs/07 §5）。
@@ -68,6 +69,24 @@ func TestIntegrationWithMediaMTX(t *testing.T) {
 		st, _ := e.CameraStatus(1)
 		files, _ := filepath.Glob(filepath.Join(dir, "rec", "cam_1_main", "*", "*.mp4"))
 		return st.Online && st.Recording && len(files) > 0
+	})
+
+	// 录像索引能增量解析 MediaMTX 正在写入的文件（docs/03 §4.2）：测试流每秒一个关键帧
+	waitFor(t, 20*time.Second, "recording long enough for a cut point", func() bool {
+		files, _ := filepath.Glob(filepath.Join(dir, "rec", "cam_1_main", "*", "*.mp4"))
+		if len(files) == 0 {
+			return false
+		}
+		rel, _ := filepath.Rel(filepath.Join(dir, "rec"), files[0])
+		if _, _, err := recording.ParseName(filepath.ToSlash(rel)); err != nil {
+			t.Fatalf("recording file name: %v", err)
+		}
+		var sc recording.Scanner
+		if err := sc.ScanFile(files[0]); err != nil {
+			t.Fatalf("scan recording: %v", err)
+		}
+		f := sc.File()
+		return f.InitEnd > 0 && len(recording.CutPoints(f, recording.MinCut)) >= 2
 	})
 
 	// 控制 API 必须鉴权：不带凭据访问被拒绝

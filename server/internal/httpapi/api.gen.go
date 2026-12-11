@@ -122,6 +122,20 @@ type AudioInfo struct {
 	SampleRate int    `json:"sampleRate"`
 }
 
+// Calendar defines model for Calendar.
+type Calendar struct {
+	// Days 有录像的日期（YYYY-MM-DD），升序
+	Days []openapi_types.Date `json:"days"`
+
+	// Month Examples: 2026-12
+	Month string `json:"month"`
+
+	// Timezone 划分日期所用的家庭时区
+	//
+	// Examples: Asia/Shanghai
+	Timezone string `json:"timezone"`
+}
+
 // Camera defines model for Camera.
 type Camera struct {
 	// Enabled 停用后不拉流、不录像
@@ -424,6 +438,24 @@ type SystemInfo struct {
 	Version string `json:"version"`
 }
 
+// TimeRange defines model for TimeRange.
+type TimeRange struct {
+	End   time.Time `json:"end"`
+	Start time.Time `json:"start"`
+}
+
+// Timeline defines model for Timeline.
+type Timeline struct {
+	From time.Time `json:"from"`
+
+	// MotionEvents 移动片段（M2-S3）
+	MotionEvents []TimeRange `json:"motionEvents"`
+
+	// Recordings 有录像的时间段，按时间排序，已裁剪到 [from, to)
+	Recordings []TimeRange `json:"recordings"`
+	To         time.Time   `json:"to"`
+}
+
 // TokenPair defines model for TokenPair.
 type TokenPair struct {
 	// AccessToken 1 小时有效
@@ -478,10 +510,22 @@ type Stream string
 // Error defines model for Error.
 type Error = ErrorResponse
 
+// GetCalendarParams defines parameters for GetCalendar.
+type GetCalendarParams struct {
+	// Month 月份，例如 2026-12
+	Month string `form:"month" json:"month"`
+}
+
 // GetCameraSnapshotParams defines parameters for GetCameraSnapshot.
 type GetCameraSnapshotParams struct {
 	// Fresh 为 true 时不使用缓存，用于屏蔽区域编辑器的底图
 	Fresh *bool `form:"fresh,omitempty" json:"fresh,omitempty"`
+}
+
+// GetTimelineParams defines parameters for GetTimeline.
+type GetTimelineParams struct {
+	From time.Time `form:"from" json:"from"`
+	To   time.Time `form:"to" json:"to"`
 }
 
 // GetSystemInfoParams defines parameters for GetSystemInfo.
@@ -552,9 +596,15 @@ type ServerInterface interface {
 	// UpdateCamera 修改摄像头（管理员）
 	// (PATCH /cameras/{id})
 	UpdateCamera(w http.ResponseWriter, r *http.Request, id Id)
+	// GetCalendar 有录像的日期（需要 playback 权限）
+	// (GET /cameras/{id}/calendar)
+	GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams)
 	// GetCameraSnapshot 摄像头截图（需要 live 权限）
 	// (GET /cameras/{id}/snapshot)
 	GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams)
+	// GetTimeline 时间轴（需要 playback 权限）
+	// (GET /cameras/{id}/timeline)
+	GetTimeline(w http.ResponseWriter, r *http.Request, id Id, params GetTimelineParams)
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -647,9 +697,21 @@ func (_ Unimplemented) UpdateCamera(w http.ResponseWriter, r *http.Request, id I
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetCalendar 有录像的日期（需要 playback 权限）
+// (GET /cameras/{id}/calendar)
+func (_ Unimplemented) GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetCameraSnapshot 摄像头截图（需要 live 权限）
 // (GET /cameras/{id}/snapshot)
 func (_ Unimplemented) GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTimeline 时间轴（需要 playback 权限）
+// (GET /cameras/{id}/timeline)
+func (_ Unimplemented) GetTimeline(w http.ResponseWriter, r *http.Request, id Id, params GetTimelineParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -892,6 +954,48 @@ func (siw *ServerInterfaceWrapper) UpdateCamera(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetCalendar operation middleware
+func (siw *ServerInterfaceWrapper) GetCalendar(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCalendarParams
+
+	// ------------- Required query parameter "month" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "month", r.URL.Query(), &params.Month, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "month"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "month", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCalendar(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCameraSnapshot operation middleware
 func (siw *ServerInterfaceWrapper) GetCameraSnapshot(w http.ResponseWriter, r *http.Request) {
 
@@ -925,6 +1029,61 @@ func (siw *ServerInterfaceWrapper) GetCameraSnapshot(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCameraSnapshot(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTimeline operation middleware
+func (siw *ServerInterfaceWrapper) GetTimeline(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTimelineParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTimeline(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1273,6 +1432,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/cameras/{id}", wrapper.UpdateCamera)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras/{id}/timeline", wrapper.GetTimeline)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras/{id}/calendar", wrapper.GetCalendar)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/cameras/{id}/snapshot", wrapper.GetCameraSnapshot)
@@ -1654,6 +1819,46 @@ func (response UpdateCameradefaultJSONResponse) VisitUpdateCameraResponse(w http
 	return err
 }
 
+type GetCalendarRequestObject struct {
+	Id     Id `json:"id"`
+	Params GetCalendarParams
+}
+
+type GetCalendarResponseObject interface {
+	VisitGetCalendarResponse(w http.ResponseWriter) error
+}
+
+type GetCalendar200JSONResponse Calendar
+
+func (response GetCalendar200JSONResponse) VisitGetCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCalendardefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetCalendardefaultJSONResponse) VisitGetCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetCameraSnapshotRequestObject struct {
 	Id     Id `json:"id"`
 	Params GetCameraSnapshotParams
@@ -1689,6 +1894,46 @@ type GetCameraSnapshotdefaultJSONResponse struct {
 }
 
 func (response GetCameraSnapshotdefaultJSONResponse) VisitGetCameraSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTimelineRequestObject struct {
+	Id     Id `json:"id"`
+	Params GetTimelineParams
+}
+
+type GetTimelineResponseObject interface {
+	VisitGetTimelineResponse(w http.ResponseWriter) error
+}
+
+type GetTimeline200JSONResponse Timeline
+
+func (response GetTimeline200JSONResponse) VisitGetTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTimelinedefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetTimelinedefaultJSONResponse) VisitGetTimelineResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2063,9 +2308,15 @@ type StrictServerInterface interface {
 	// UpdateCamera 修改摄像头（管理员）
 	// (PATCH /cameras/{id})
 	UpdateCamera(ctx context.Context, request UpdateCameraRequestObject) (UpdateCameraResponseObject, error)
+	// GetCalendar 有录像的日期（需要 playback 权限）
+	// (GET /cameras/{id}/calendar)
+	GetCalendar(ctx context.Context, request GetCalendarRequestObject) (GetCalendarResponseObject, error)
 	// GetCameraSnapshot 摄像头截图（需要 live 权限）
 	// (GET /cameras/{id}/snapshot)
 	GetCameraSnapshot(ctx context.Context, request GetCameraSnapshotRequestObject) (GetCameraSnapshotResponseObject, error)
+	// GetTimeline 时间轴（需要 playback 权限）
+	// (GET /cameras/{id}/timeline)
+	GetTimeline(ctx context.Context, request GetTimelineRequestObject) (GetTimelineResponseObject, error)
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
@@ -2425,6 +2676,33 @@ func (sh *strictHandler) UpdateCamera(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// GetCalendar operation middleware
+func (sh *strictHandler) GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams) {
+	var request GetCalendarRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCalendar(ctx, request.(GetCalendarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCalendar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCalendarResponseObject); ok {
+		if err := validResponse.VisitGetCalendarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetCameraSnapshot operation middleware
 func (sh *strictHandler) GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams) {
 	var request GetCameraSnapshotRequestObject
@@ -2445,6 +2723,33 @@ func (sh *strictHandler) GetCameraSnapshot(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCameraSnapshotResponseObject); ok {
 		if err := validResponse.VisitGetCameraSnapshotResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTimeline operation middleware
+func (sh *strictHandler) GetTimeline(w http.ResponseWriter, r *http.Request, id Id, params GetTimelineParams) {
+	var request GetTimelineRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTimeline(ctx, request.(GetTimelineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTimeline")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTimelineResponseObject); ok {
+		if err := validResponse.VisitGetTimelineResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

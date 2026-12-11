@@ -296,6 +296,52 @@ export interface paths {
         patch: operations["updateCamera"];
         trace?: never;
     };
+    "/cameras/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 时间轴（需要 playback 权限）
+         * @description 返回 [from, to) 内有录像的时间段（docs/03 §4.4）。相邻录像文件间隔不超过 2 秒的合并为一段。
+         *     正在写入的录像，结束时间最多滞后约 10 秒。范围最长 48 小时，否则返回 bad_request。
+         *     移动片段在 M2-S3 加入，在此之前 motionEvents 总是空数组。
+         */
+        get: operations["getTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{id}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 有录像的日期（需要 playback 权限）
+         * @description 按家庭时区列出某个月中有录像的日期。
+         */
+        get: operations["getCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cameras/{id}/snapshot": {
         parameters: {
             query?: never;
@@ -679,6 +725,33 @@ export interface components {
              *     camera_rtsp_error（其他 RTSP 状态码，details.status）、camera_protocol_error
              */
             error?: components["schemas"]["ErrorBody"];
+        };
+        Timeline: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @description 有录像的时间段，按时间排序，已裁剪到 [from, to) */
+            recordings: components["schemas"]["TimeRange"][];
+            /** @description 移动片段（M2-S3） */
+            motionEvents: components["schemas"]["TimeRange"][];
+        };
+        TimeRange: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+        };
+        Calendar: {
+            /** @example 2026-12 */
+            month: string;
+            /**
+             * @description 划分日期所用的家庭时区
+             * @example Asia/Shanghai
+             */
+            timezone: string;
+            /** @description 有录像的日期（YYYY-MM-DD），升序 */
+            days: string[];
         };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
@@ -1155,6 +1228,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Camera"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getTimeline: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 时间轴 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timeline"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCalendar: {
+        parameters: {
+            query: {
+                /** @description 月份，例如 2026-12 */
+                month: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 日历 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
                 };
             };
             default: components["responses"]["Error"];
