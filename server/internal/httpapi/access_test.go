@@ -109,7 +109,8 @@ func TestRoutePermissionMatrix(t *testing.T) {
 
 	tokens := map[string]map[string]string{"kid": ts.bearer(t, "kid"), "admin": admin}
 	call := func(op specOp, user string) (int, string) {
-		r := req{method: op.method, path: "/api/v1" + strings.ReplaceAll(op.path, "{id}", "1")}
+		path := strings.NewReplacer("{id}", "1", "{stream}", "main", "{sid}", "abc", "{file}", "index.m3u8").Replace(op.path)
+		r := req{method: op.method, path: "/api/v1" + path}
 		if op.method != http.MethodGet && op.method != http.MethodDelete {
 			r.body = map[string]any{}
 		}

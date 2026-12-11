@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -88,6 +89,24 @@ func (e VideoInfoCodec) Valid() bool {
 	case H264:
 		return true
 	case H265:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Stream.
+const (
+	Main Stream = "main"
+	Sub  Stream = "sub"
+)
+
+// Valid indicates whether the value is a known member of the Stream enum.
+func (e Stream) Valid() bool {
+	switch e {
+	case Main:
+		return true
+	case Sub:
 		return true
 	default:
 		return false
@@ -453,8 +472,17 @@ type VideoInfoCodec string
 // Id defines model for Id.
 type Id = int64
 
+// Stream defines model for Stream.
+type Stream string
+
 // Error defines model for Error.
 type Error = ErrorResponse
+
+// GetCameraSnapshotParams defines parameters for GetCameraSnapshot.
+type GetCameraSnapshotParams struct {
+	// Fresh 为 true 时不使用缓存，用于屏蔽区域编辑器的底图
+	Fresh *bool `form:"fresh,omitempty" json:"fresh,omitempty"`
+}
 
 // GetSystemInfoParams defines parameters for GetSystemInfo.
 type GetSystemInfoParams struct {
@@ -524,6 +552,9 @@ type ServerInterface interface {
 	// UpdateCamera 修改摄像头（管理员）
 	// (PATCH /cameras/{id})
 	UpdateCamera(w http.ResponseWriter, r *http.Request, id Id)
+	// GetCameraSnapshot 摄像头截图（需要 live 权限）
+	// (GET /cameras/{id}/snapshot)
+	GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams)
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -613,6 +644,12 @@ func (_ Unimplemented) GetCamera(w http.ResponseWriter, r *http.Request, id Id) 
 // UpdateCamera 修改摄像头（管理员）
 // (PATCH /cameras/{id})
 func (_ Unimplemented) UpdateCamera(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetCameraSnapshot 摄像头截图（需要 live 权限）
+// (GET /cameras/{id}/snapshot)
+func (_ Unimplemented) GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -846,6 +883,48 @@ func (siw *ServerInterfaceWrapper) UpdateCamera(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateCamera(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCameraSnapshot operation middleware
+func (siw *ServerInterfaceWrapper) GetCameraSnapshot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCameraSnapshotParams
+
+	// ------------- Optional query parameter "fresh" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "fresh", r.URL.Query(), &params.Fresh, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "fresh"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "fresh", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCameraSnapshot(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1194,6 +1273,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/cameras/{id}", wrapper.UpdateCamera)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras/{id}/snapshot", wrapper.GetCameraSnapshot)
 	})
 
 	return r
@@ -1572,6 +1654,52 @@ func (response UpdateCameradefaultJSONResponse) VisitUpdateCameraResponse(w http
 	return err
 }
 
+type GetCameraSnapshotRequestObject struct {
+	Id     Id `json:"id"`
+	Params GetCameraSnapshotParams
+}
+
+type GetCameraSnapshotResponseObject interface {
+	VisitGetCameraSnapshotResponse(w http.ResponseWriter) error
+}
+
+type GetCameraSnapshot200ImagejpegResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetCameraSnapshot200ImagejpegResponse) VisitGetCameraSnapshotResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/jpeg")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCameraSnapshotdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetCameraSnapshotdefaultJSONResponse) VisitGetCameraSnapshotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMeRequestObject struct {
 }
 
@@ -1935,6 +2063,9 @@ type StrictServerInterface interface {
 	// UpdateCamera 修改摄像头（管理员）
 	// (PATCH /cameras/{id})
 	UpdateCamera(ctx context.Context, request UpdateCameraRequestObject) (UpdateCameraResponseObject, error)
+	// GetCameraSnapshot 摄像头截图（需要 live 权限）
+	// (GET /cameras/{id}/snapshot)
+	GetCameraSnapshot(ctx context.Context, request GetCameraSnapshotRequestObject) (GetCameraSnapshotResponseObject, error)
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
@@ -2287,6 +2418,33 @@ func (sh *strictHandler) UpdateCamera(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateCameraResponseObject); ok {
 		if err := validResponse.VisitUpdateCameraResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCameraSnapshot operation middleware
+func (sh *strictHandler) GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams) {
+	var request GetCameraSnapshotRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCameraSnapshot(ctx, request.(GetCameraSnapshotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCameraSnapshot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCameraSnapshotResponseObject); ok {
+		if err := validResponse.VisitGetCameraSnapshotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

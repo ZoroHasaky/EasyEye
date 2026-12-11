@@ -1,0 +1,154 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"easyeye/internal/media"
+	"easyeye/internal/mtx"
+)
+
+const (
+	snapshotTTL     = 60 * time.Second
+	snapshotTimeout = 10 * time.Second
+	maxSnapshotJobs = 2
+)
+
+// ErrStreamUnavailable 表示摄像头已停用、离线，或者没有请求的码流。
+var ErrStreamUnavailable = errors.New("stream unavailable")
+
+// Proxy 返回转发 WHEP 和 LL-HLS 的代理（docs/03 §8）。调用方负责先校验 live 权限。
+func (e *Engine) Proxy() *media.Proxy { return e.proxy }
+
+// StreamPath 返回摄像头码流在 MediaMTX 中的路径。stream 为 main 或 sub；摄像头已停用或没有子码流时返回 false。
+func (e *Engine) StreamPath(id int64, stream string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s, ok := e.specs[id]
+	if !ok {
+		return "", false
+	}
+	switch stream {
+	case "main":
+		return MainPath(id), true
+	case "sub":
+		return SubPath(id), s.subSource != ""
+	}
+	return "", false
+}
+
+type snapshot struct {
+	jpeg []byte
+	at   time.Time
+}
+
+type snapshots struct {
+	mu       sync.Mutex
+	cache    map[int64]snapshot
+	inflight map[int64]chan struct{}
+	sem      chan struct{}
+}
+
+// Snapshot 返回摄像头的 JPEG 截图，用于摄像头列表的缩略图（docs/03 §8.3）。
+// 从 MediaMTX 读取子码流（没有子码流时读主码流）解码一帧。结果缓存 60 秒；缓存过期时先返回旧图，后台刷新。
+// fresh 为 true 时不用缓存（屏蔽区域编辑器的底图）。同时最多 2 个截图任务。
+func (e *Engine) Snapshot(ctx context.Context, id int64, fresh bool) ([]byte, error) {
+	sn := &e.snap
+	sn.mu.Lock()
+	c, cached := sn.cache[id]
+	sn.mu.Unlock()
+	if cached && !fresh {
+		if time.Since(c.at) >= snapshotTTL {
+			go func() { _, _ = e.takeSnapshot(context.WithoutCancel(ctx), id) }()
+		}
+		return c.jpeg, nil
+	}
+	return e.takeSnapshot(ctx, id)
+}
+
+// takeSnapshot 截一张图。同一摄像头同时只截一张：后来的请求等前一张完成后直接用它的结果。
+func (e *Engine) takeSnapshot(ctx context.Context, id int64) ([]byte, error) {
+	sn := &e.snap
+	sn.mu.Lock()
+	if wait, ok := sn.inflight[id]; ok {
+		sn.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		sn.mu.Lock()
+		c, ok := sn.cache[id]
+		sn.mu.Unlock()
+		if !ok {
+			return nil, ErrStreamUnavailable
+		}
+		return c.jpeg, nil
+	}
+	done := make(chan struct{})
+	sn.inflight[id] = done
+	sn.mu.Unlock()
+	defer func() {
+		sn.mu.Lock()
+		delete(sn.inflight, id)
+		sn.mu.Unlock()
+		close(done)
+	}()
+
+	path, ok := e.StreamPath(id, "sub")
+	if !ok {
+		if path, ok = e.StreamPath(id, "main"); !ok {
+			return nil, ErrStreamUnavailable
+		}
+	}
+	select {
+	case sn.sem <- struct{}{}:
+		defer func() { <-sn.sem }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	jpeg, err := e.grabFrame(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	sn.mu.Lock()
+	sn.cache[id] = snapshot{jpeg: jpeg, at: time.Now()}
+	sn.mu.Unlock()
+	return jpeg, nil
+}
+
+// grabFrame 用 ffmpeg 从 MediaMTX 读取一帧并编码为 JPEG。凭据只能读这一个路径，用完立即吊销。
+func (e *Engine) grabFrame(ctx context.Context, path string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+	defer cancel()
+	c := e.auth.Issue(mtx.Grant{Action: mtx.ActionRead, Path: path})
+	defer e.auth.Revoke(c)
+	u := url.URL{Scheme: "rtsp", User: c.Userinfo(), Host: fmt.Sprintf("127.0.0.1:%d", e.o.Ports.RTSP), Path: "/" + path}
+	cmd := exec.CommandContext(ctx, e.o.FFmpeg,
+		"-hide_banner", "-loglevel", "error", "-nostats",
+		"-rtsp_transport", "tcp", "-i", u.String(),
+		"-an", "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "5",
+		"-f", "image2", "-c:v", "mjpeg", "pipe:1")
+	cmd.Dir = e.o.RunDir
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		// 路径不在线时 MediaMTX 返回 404
+		if strings.Contains(msg, "404") {
+			return nil, ErrStreamUnavailable
+		}
+		return nil, fmt.Errorf("snapshot %s: %w: %s", path, err, msg)
+	}
+	if out.Len() == 0 {
+		return nil, ErrStreamUnavailable
+	}
+	return out.Bytes(), nil
+}
