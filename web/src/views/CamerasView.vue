@@ -7,6 +7,7 @@ import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import CameraDialog from '@/components/CameraDialog.vue'
+import MaskEditor from '@/components/MaskEditor.vue'
 import RoomsDialog from '@/components/RoomsDialog.vue'
 import { useCamerasStore, type Camera } from '@/stores/cameras'
 import { snapshotUrl } from '@/utils/snapshot'
@@ -25,6 +26,8 @@ const loading = ref(!cams.loaded)
 const loadError = ref('')
 const dialog = ref(false)
 const editing = ref<Camera>()
+const maskCamera = ref<Camera>()
+const maskDialog = ref(false)
 const roomsDialog = ref(false)
 const busyId = ref<number>()
 const status = ref<SystemStatus>()
@@ -77,6 +80,11 @@ function openAdd() {
 function openEdit(c: Camera) {
   editing.value = c
   dialog.value = true
+}
+
+function openMasks(c: Camera) {
+  maskCamera.value = c
+  maskDialog.value = true
 }
 
 async function onSaved(c: Camera, created: boolean) {
@@ -227,6 +235,16 @@ const editBitrate = computed(() => {
           <NButton size="tiny" quaternary type="primary" :data-test="`edit-${c.id}`" @click="openEdit(c)">
             {{ t('common.edit') }}
           </NButton>
+          <NButton
+            size="tiny"
+            quaternary
+            :title="t('masks.button')"
+            :data-test="`masks-${c.id}`"
+            @click="openMasks(c)"
+          >
+            {{ t('masks.button')
+            }}<template v-if="c.motionMasks.length"> · {{ c.motionMasks.length }}</template>
+          </NButton>
           <NPopconfirm @positive-click="remove(c)">
             <template #trigger>
               <NButton size="tiny" quaternary type="error" :data-test="`delete-${c.id}`">
@@ -248,6 +266,7 @@ const editBitrate = computed(() => {
       @saved="onSaved"
     />
     <RoomsDialog v-model:show="roomsDialog" :rooms="cams.rooms" @changed="load" />
+    <MaskEditor v-model:show="maskDialog" :camera="maskCamera" @saved="load" />
   </section>
 </template>
 

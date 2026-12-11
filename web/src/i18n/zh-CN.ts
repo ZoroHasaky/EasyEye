@@ -198,6 +198,19 @@ export default {
     screenshotSaved: '截图已保存',
     enlarge: '单画面',
   },
+  masks: {
+    button: '屏蔽区域',
+    title: '屏蔽区域 · {name}',
+    help: '在画面上点击添加顶点，围出不需要侦测的区域，例如画面上的时间水印、马路、树和电视屏幕。点击第一个顶点或“完成”闭合；拖动顶点可以调整。',
+    noSnapshot: '暂时拿不到画面，可以先画好区域，摄像头在线后再核对',
+    finish: '完成',
+    undo: '撤销顶点',
+    delete: '删除选中区域',
+    timestamp: '屏蔽左上角的时间',
+    clear: '全部清除',
+    count: '共 {n} 个区域',
+    tooMany: '最多 {n} 个区域',
+  },
   cameras: {
     title: '摄像头',
     summary: '共 {total} 台 · {online} 台在线',
@@ -274,7 +287,7 @@ export default {
       low: '低',
       medium: '中',
       high: '高',
-      motionHelp: '添加完成后可以在画面上框选不需要侦测的区域，比如马路和树',
+      motionHelp: '添加完成后，可以在摄像头列表中点“屏蔽区域”，框选不需要侦测的地方，比如马路和树',
       required: '请填写{field}',
     },
     probe: {
