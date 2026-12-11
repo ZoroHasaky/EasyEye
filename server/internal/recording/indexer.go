@@ -207,6 +207,24 @@ func (x *Indexer) advance(t *tracker) error {
 	return nil
 }
 
+// Live 是正在写入的文件目前的切分点，回放最近的录像时使用（docs/03 §4.2 第 4 条）。
+type Live struct {
+	Timescale uint32
+	Cuts      []Cut
+	InitHash  []byte
+}
+
+// Live 返回正在写入的文件（相对路径）目前的切分点。文件没有在跟踪时返回 false。
+func (x *Indexer) Live(rel string) (Live, bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	t, ok := x.tracked[rel]
+	if !ok || t.timescale == 0 {
+		return Live{}, false
+	}
+	return Live{Timescale: t.timescale, Cuts: append([]Cut(nil), t.cuts...), InitHash: t.initHash}, true
+}
+
 func (t *tracker) endMs() int64 {
 	if !t.hasVideo || t.timescale == 0 {
 		return t.start.UnixMilli()

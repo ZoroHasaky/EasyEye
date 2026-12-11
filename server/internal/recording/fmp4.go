@@ -103,6 +103,10 @@ type Scanner struct {
 	pos     int64 // 下一个 box 的位置
 	pending *mp4.MoofBox
 	moofAt  int64
+
+	untilInit bool // 解析到 moov 就停
+	hasLimit  bool // 只解析从不超过 limit 的位置开始的 box
+	limit     int64
 }
 
 // File 返回目前解析到的结果。返回值与 Scanner 共享数据，之后的 Scan 会继续追加。
@@ -110,6 +114,39 @@ func (s *Scanner) File() *File {
 	f := s.f
 	f.Truncated = f.Truncated || s.pending != nil
 	return &f
+}
+
+// ReadRange 解析初始化段，以及从 [from, to] 之间开始的片段（to < 0 表示到文件末尾）。
+// 回放时用切分点记录的位置只读需要的部分（docs/03 §5.3）。init 是 ftyp + moov 的原始字节。
+func ReadRange(path string, from, to int64) (f *File, init []byte, err error) {
+	fh, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer fh.Close()
+	st, err := fh.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	s := Scanner{untilInit: true}
+	if err := s.Scan(fh, st.Size()); err != nil {
+		return nil, nil, err
+	}
+	if s.f.InitEnd == 0 {
+		return nil, nil, errNoMoov
+	}
+	init = make([]byte, s.f.InitEnd)
+	if _, err := fh.ReadAt(init, 0); err != nil {
+		return nil, nil, err
+	}
+	if from < s.f.InitEnd {
+		from = s.f.InitEnd
+	}
+	s.untilInit, s.pos, s.hasLimit, s.limit = false, from, to >= 0, to
+	if err := s.Scan(fh, st.Size()); err != nil {
+		return nil, nil, err
+	}
+	return s.File(), init, nil
 }
 
 // Drain 返回上次 Drain 之后新解析出的片段，并不再保留它们。跟踪正在写入的文件时用它控制内存。
@@ -140,6 +177,9 @@ func (s *Scanner) ScanFile(path string) error {
 func (s *Scanner) Scan(r io.ReadSeeker, size int64) error {
 	s.f.Truncated = false
 	for s.pos < size {
+		if (s.untilInit && s.f.InitEnd > 0) || (s.hasLimit && s.pos > s.limit && s.pending == nil) {
+			return nil
+		}
 		hdr, err := readBoxHeader(r, s.pos, size)
 		if err != nil {
 			if errors.Is(err, errIncomplete) {

@@ -158,7 +158,7 @@ func serve() error {
 
 	server := httpapi.NewServer(httpapi.Deps{
 		DB: database, Auth: authSvc, Cameras: cameras, Engine: eng, Identity: ident, Log: log,
-		RecordingsDir: cfg.RecordingsDir, DefaultTimezone: os.Getenv("TZ"),
+		RecordingsDir: cfg.RecordingsDir, LiveRecordings: indexer, DefaultTimezone: os.Getenv("TZ"),
 	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr(),

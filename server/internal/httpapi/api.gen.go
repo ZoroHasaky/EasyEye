@@ -113,6 +113,24 @@ func (e Stream) Valid() bool {
 	}
 }
 
+// Defines values for GetPlaybackParamsDirection.
+const (
+	Backward GetPlaybackParamsDirection = "backward"
+	Forward  GetPlaybackParamsDirection = "forward"
+)
+
+// Valid indicates whether the value is a known member of the GetPlaybackParamsDirection enum.
+func (e GetPlaybackParamsDirection) Valid() bool {
+	switch e {
+	case Backward:
+		return true
+	case Forward:
+		return true
+	default:
+		return false
+	}
+}
+
 // AudioInfo defines model for AudioInfo.
 type AudioInfo struct {
 	Channels int `json:"channels"`
@@ -286,6 +304,24 @@ type LoginRequestClient string
 type LoginResponse struct {
 	Tokens *TokenPair `json:"tokens,omitempty"`
 	User   User       `json:"user"`
+}
+
+// PlaybackWindow defines model for PlaybackWindow.
+type PlaybackWindow struct {
+	// Live 窗口包含正在写入的录像
+	Live bool `json:"live"`
+
+	// Offset 播放起点在窗口内的秒数；at 在窗口开始之前时为 0
+	Offset float64 `json:"offset"`
+
+	// Playlist HLS 列表地址（以 /api/v1 开头）
+	//
+	// Examples: /api/v1/media/cameras/1/vod/1532-1540/index.m3u8
+	Playlist  string    `json:"playlist"`
+	WindowEnd time.Time `json:"windowEnd"`
+
+	// WindowStart 窗口开始的实际时间，对应播放位置 0
+	WindowStart time.Time `json:"windowStart"`
 }
 
 // ProbeRequest defines model for ProbeRequest.
@@ -516,6 +552,15 @@ type GetCalendarParams struct {
 	Month string `form:"month" json:"month"`
 }
 
+// GetPlaybackParams defines parameters for GetPlayback.
+type GetPlaybackParams struct {
+	At        time.Time                   `form:"at" json:"at"`
+	Direction *GetPlaybackParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// GetPlaybackParamsDirection defines parameters for GetPlayback.
+type GetPlaybackParamsDirection string
+
 // GetCameraSnapshotParams defines parameters for GetCameraSnapshot.
 type GetCameraSnapshotParams struct {
 	// Fresh 为 true 时不使用缓存，用于屏蔽区域编辑器的底图
@@ -599,6 +644,9 @@ type ServerInterface interface {
 	// GetCalendar 有录像的日期（需要 playback 权限）
 	// (GET /cameras/{id}/calendar)
 	GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams)
+	// GetPlayback 开始回放（需要 playback 权限）
+	// (GET /cameras/{id}/playback)
+	GetPlayback(w http.ResponseWriter, r *http.Request, id Id, params GetPlaybackParams)
 	// GetCameraSnapshot 摄像头截图（需要 live 权限）
 	// (GET /cameras/{id}/snapshot)
 	GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams)
@@ -700,6 +748,12 @@ func (_ Unimplemented) UpdateCamera(w http.ResponseWriter, r *http.Request, id I
 // GetCalendar 有录像的日期（需要 playback 权限）
 // (GET /cameras/{id}/calendar)
 func (_ Unimplemented) GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPlayback 开始回放（需要 playback 权限）
+// (GET /cameras/{id}/playback)
+func (_ Unimplemented) GetPlayback(w http.ResponseWriter, r *http.Request, id Id, params GetPlaybackParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -987,6 +1041,61 @@ func (siw *ServerInterfaceWrapper) GetCalendar(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCalendar(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlayback operation middleware
+func (siw *ServerInterfaceWrapper) GetPlayback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPlaybackParams
+
+	// ------------- Required query parameter "at" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "at", r.URL.Query(), &params.At, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "at"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "at", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "direction", r.URL.Query(), &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "direction"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "direction", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlayback(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1440,6 +1549,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/cameras/{id}/calendar", wrapper.GetCalendar)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras/{id}/playback", wrapper.GetPlayback)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/cameras/{id}/snapshot", wrapper.GetCameraSnapshot)
 	})
 
@@ -1848,6 +1960,46 @@ type GetCalendardefaultJSONResponse struct {
 }
 
 func (response GetCalendardefaultJSONResponse) VisitGetCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackRequestObject struct {
+	Id     Id `json:"id"`
+	Params GetPlaybackParams
+}
+
+type GetPlaybackResponseObject interface {
+	VisitGetPlaybackResponse(w http.ResponseWriter) error
+}
+
+type GetPlayback200JSONResponse PlaybackWindow
+
+func (response GetPlayback200JSONResponse) VisitGetPlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetPlaybackdefaultJSONResponse) VisitGetPlaybackResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2311,6 +2463,9 @@ type StrictServerInterface interface {
 	// GetCalendar 有录像的日期（需要 playback 权限）
 	// (GET /cameras/{id}/calendar)
 	GetCalendar(ctx context.Context, request GetCalendarRequestObject) (GetCalendarResponseObject, error)
+	// GetPlayback 开始回放（需要 playback 权限）
+	// (GET /cameras/{id}/playback)
+	GetPlayback(ctx context.Context, request GetPlaybackRequestObject) (GetPlaybackResponseObject, error)
 	// GetCameraSnapshot 摄像头截图（需要 live 权限）
 	// (GET /cameras/{id}/snapshot)
 	GetCameraSnapshot(ctx context.Context, request GetCameraSnapshotRequestObject) (GetCameraSnapshotResponseObject, error)
@@ -2696,6 +2851,33 @@ func (sh *strictHandler) GetCalendar(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCalendarResponseObject); ok {
 		if err := validResponse.VisitGetCalendarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlayback operation middleware
+func (sh *strictHandler) GetPlayback(w http.ResponseWriter, r *http.Request, id Id, params GetPlaybackParams) {
+	var request GetPlaybackRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlayback(ctx, request.(GetPlaybackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlayback")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlaybackResponseObject); ok {
+		if err := validResponse.VisitGetPlaybackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -46,6 +46,8 @@ var operationAccess = map[string]access{
 	"GetCameraSnapshot": accessLoggedIn,
 	"GetTimeline":       accessLoggedIn,
 	"GetCalendar":       accessLoggedIn,
+	"GetPlayback":       accessLoggedIn,
+	"GetVod":            accessLoggedIn,
 	"CreateWhepSession": accessLoggedIn,
 	"UpdateWhepSession": accessLoggedIn,
 	"DeleteWhepSession": accessLoggedIn,

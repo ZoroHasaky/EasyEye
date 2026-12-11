@@ -28,3 +28,25 @@ SELECT start_ms, end_ms FROM recording_segments
 WHERE camera_id = sqlc.arg(camera_id) AND status IN ('recording', 'complete')
   AND start_ms < sqlc.arg(to_ms) AND end_ms > sqlc.arg(from_ms)
 ORDER BY start_ms;
+
+-- name: GetRecording :one
+SELECT * FROM recording_segments WHERE id = ?;
+
+-- Latest playable file of a camera starting at or before at_ms.
+-- name: LastRecordingBefore :one
+SELECT * FROM recording_segments
+WHERE camera_id = sqlc.arg(camera_id) AND status IN ('recording', 'complete') AND start_ms <= sqlc.arg(at_ms)
+ORDER BY start_ms DESC LIMIT 1;
+
+-- First playable file of a camera starting after at_ms.
+-- name: FirstRecordingAfter :one
+SELECT * FROM recording_segments
+WHERE camera_id = sqlc.arg(camera_id) AND status IN ('recording', 'complete') AND start_ms > sqlc.arg(at_ms)
+ORDER BY start_ms LIMIT 1;
+
+-- Playable files of a camera starting in [from_ms, to_ms), oldest first.
+-- name: ListRecordingsFrom :many
+SELECT * FROM recording_segments
+WHERE camera_id = sqlc.arg(camera_id) AND status IN ('recording', 'complete')
+  AND start_ms >= sqlc.arg(from_ms) AND start_ms < sqlc.arg(to_ms)
+ORDER BY start_ms;

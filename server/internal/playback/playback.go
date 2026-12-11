@@ -4,7 +4,6 @@ package playback
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -18,92 +17,60 @@ import (
 	"easyeye/internal/recording"
 )
 
-// MinSegment 是 HLS 分片的最短时长：从上一个切分点起，至少隔这么久才在下一个关键帧处切分。
-const MinSegment = 4 * time.Second
+var (
+	ErrNoSegment = errors.New("segment out of range")
+	ErrRecording = errors.New("segment is still being recorded")
+)
 
 // MaxGap 是同一个回放窗口内允许的文件间空隙，更大的空隙视为没有录像。
-const MaxGap = 2 * time.Second
+const MaxGap = recording.MergeGap
 
 // MaxWindow 是一个回放窗口的最长时长。
 const MaxWindow = time.Hour
 
-// Recording 是一个录像文件。
+// Recording 是一个录像文件的回放信息，来自录像索引。
 type Recording struct {
-	Path  string
-	Start time.Time // 来自文件名，即第一帧的接收时间
-	File  *recording.File
-	Init  []byte // ftyp + moov
-	Cuts  []Cut
+	ID        int64
+	Path      string    // 绝对路径
+	Start     time.Time // 来自文件名，即第一帧的接收时间
+	Duration  time.Duration
+	Timescale uint32 // 视频 timescale
+	Cuts      []recording.Cut
+	InitHash  []byte
+	Live      bool // 正在写入
 }
 
-// Cut 是一个切分点：视频关键帧在文件内的解码时间。
-type Cut struct {
-	DTS uint64 // 视频 timescale
-}
-
-// Open 读取录像文件的初始化段并计算切分点。
+// Open 完整解析录像文件，计算切分点。用于没有索引的场合（M0 实验台、测试）。
 func Open(path string, start time.Time) (*Recording, error) {
 	f, err := recording.ParseFile(path)
 	if err != nil {
 		return nil, err
 	}
-	fh, err := os.Open(path)
+	v, ok := f.Video()
+	if !ok {
+		return nil, errors.New("recording has no video track")
+	}
+	init, err := readInit(path, f.InitEnd)
 	if err != nil {
 		return nil, err
 	}
-	defer fh.Close()
-	init := make([]byte, f.InitEnd)
-	if _, err := io.ReadFull(fh, init); err != nil {
-		return nil, err
+	r := &Recording{
+		Path: path, Start: start, Duration: f.Duration(), Timescale: v.Timescale,
+		Cuts: recording.CutPoints(f, recording.MinCut), InitHash: recording.InitHash(init),
 	}
-	r := &Recording{Path: path, Start: start, File: f, Init: init}
-	r.Cuts = cutPoints(f, MinSegment)
 	if len(r.Cuts) == 0 {
 		return nil, errors.New("recording has no video keyframe")
 	}
 	return r, nil
 }
 
-func cutPoints(f *recording.File, min time.Duration) []Cut {
-	v, ok := f.Video()
-	if !ok {
-		return nil
-	}
-	minTicks := uint64(min.Seconds() * float64(v.Timescale))
-	var cuts []Cut
-	for _, p := range f.Parts {
-		for _, s := range p.Samples {
-			if s.Track != v.ID || !s.Sync {
-				continue
-			}
-			if len(cuts) == 0 || s.DTS-cuts[len(cuts)-1].DTS >= minTicks {
-				cuts = append(cuts, Cut{DTS: s.DTS})
-			}
-		}
-	}
-	return cuts
+func (r *Recording) cutTime(i int) time.Duration {
+	return ticks(r.Cuts[i].DTS-r.Cuts[0].DTS, r.Timescale)
 }
 
-// videoEnd 返回视频最后一帧结束的解码时间。
-func (r *Recording) videoEnd() uint64 {
-	v, _ := r.File.Video()
-	var end uint64
-	for _, p := range r.File.Parts {
-		for _, s := range p.Samples {
-			if s.Track == v.ID {
-				end = s.DTS + uint64(s.Duration)
-			}
-		}
-	}
-	return end
-}
-
-func (r *Recording) timescale() uint32 {
-	v, _ := r.File.Video()
-	return v.Timescale
-}
-
-func (r *Recording) firstCutTime() time.Time { return r.Start }
+// playable 返回可以播放的时长。MediaMTX 的每个录像文件都从关键帧开始，所以第一个切分点就是第一帧，
+// Duration（从第一帧算起）就是从第一个切分点起的时长。解码时间不一定从 0 开始，不能用 Cuts[0].DTS 换算。
+func (r *Recording) playable() time.Duration { return r.Duration }
 
 // Window 是一段连续的录像，播放器把它当作一个点播列表（docs/03 §5.1）。
 // 窗口内的媒体时间与实际时间一一对应：实际时刻 = Start + 播放位置。
@@ -117,13 +84,16 @@ type Window struct {
 // End 返回窗口结束的实际时间。
 func (w *Window) End() time.Time { return w.Start.Add(w.end[len(w.end)-1]) }
 
+// Live 表示窗口中包含正在写入的文件，列表需要定期刷新。
+func (w *Window) Live() bool { return w.Files[len(w.Files)-1].Live }
+
 // BuildWindow 从按开始时间排序的录像中，找出包含 at 的连续录像段（at 落在空隙里时取之后的第一段）。
+// 窗口不超过 MaxWindow，并在编码参数（InitHash）变化处断开。
 func BuildWindow(recs []*Recording, at time.Time) (*Window, error) {
 	sort.Slice(recs, func(i, j int) bool { return recs[i].Start.Before(recs[j].Start) })
 	first := -1
 	for i, r := range recs {
-		end := r.Start.Add(ticks(r.videoEnd()-r.Cuts[0].DTS, r.timescale()))
-		if at.Before(end) {
+		if len(r.Cuts) > 0 && at.Before(r.Start.Add(r.playable())) {
 			first = i
 			break
 		}
@@ -134,11 +104,14 @@ func BuildWindow(recs []*Recording, at time.Time) (*Window, error) {
 	w := &Window{Start: recs[first].Start}
 	for i := first; i < len(recs); i++ {
 		r := recs[i]
+		if len(r.Cuts) == 0 {
+			break
+		}
 		off := r.Start.Sub(w.Start)
 		if n := len(w.Files); n > 0 {
 			prev := w.Files[n-1]
 			gap := off - w.end[n-1]
-			if gap > MaxGap || !bytes.Equal(hash(prev.Init), hash(r.Init)) || off > MaxWindow {
+			if prev.Live || gap > MaxGap || !bytes.Equal(prev.InitHash, r.InitHash) || off > MaxWindow {
 				break
 			}
 			if gap > 0 {
@@ -149,14 +122,23 @@ func BuildWindow(recs []*Recording, at time.Time) (*Window, error) {
 		}
 		w.Files = append(w.Files, r)
 		w.offset = append(w.offset, off)
-		w.end = append(w.end, off+ticks(r.videoEnd()-r.Cuts[0].DTS, r.timescale()))
+		w.end = append(w.end, off+r.playable())
 	}
 	return w, nil
 }
 
-// Playlist 生成 HLS 点播列表。uri 生成初始化段和分片的地址。
+// segDuration 返回文件 i 第 n 个分片的时长。
+func (w *Window) segDuration(i, n int) time.Duration {
+	r := w.Files[i]
+	if n+1 < len(r.Cuts) {
+		return r.cutTime(n+1) - r.cutTime(n)
+	}
+	return w.end[i] - (w.offset[i] + r.cutTime(n))
+}
+
+// Playlist 生成 HLS 点播列表。uri 生成初始化段（seg < 0）和分片的地址。
+// 正在写入的文件只列出已经完整的分片（最后一个切分点之后的部分还在录），列表类型为 EVENT。
 func (w *Window) Playlist(uri func(file, seg int) string) string {
-	var b strings.Builder
 	type item struct {
 		file, seg int
 		dur       time.Duration
@@ -164,62 +146,88 @@ func (w *Window) Playlist(uri func(file, seg int) string) string {
 	var items []item
 	var maxDur time.Duration
 	for i, r := range w.Files {
-		ts := r.timescale()
-		for n, c := range r.Cuts {
-			var d time.Duration
-			if n+1 < len(r.Cuts) {
-				d = ticks(r.Cuts[n+1].DTS-c.DTS, ts)
-			} else {
-				d = w.end[i] - (w.offset[i] + ticks(c.DTS-r.Cuts[0].DTS, ts))
-			}
-			items = append(items, item{i, n, d})
+		n := len(r.Cuts)
+		if r.Live {
+			n--
+		}
+		for s := range n {
+			d := w.segDuration(i, s)
+			items = append(items, item{i, s, d})
 			maxDur = max(maxDur, d)
 		}
 	}
-	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n",
-		int(maxDur.Seconds()+0.999))
+	var b strings.Builder
+	typ := "VOD"
+	if w.Live() {
+		typ = "EVENT"
+	}
+	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-PLAYLIST-TYPE:%s\n#EXT-X-INDEPENDENT-SEGMENTS\n",
+		max(1, int(maxDur.Seconds()+0.999)), typ)
 	fmt.Fprintf(&b, "#EXT-X-MAP:URI=%q\n", uri(0, -1))
 	last := -1
 	for _, it := range items {
 		if it.file != last {
-			start := w.Start.Add(w.offset[it.file])
+			start := w.Start.Add(w.offset[it.file] + w.Files[it.file].cutTime(it.seg))
 			fmt.Fprintf(&b, "#EXT-X-PROGRAM-DATE-TIME:%s\n", start.Format("2006-01-02T15:04:05.000Z07:00"))
 			last = it.file
 		}
 		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s\n", it.dur.Seconds(), uri(it.file, it.seg))
 	}
-	b.WriteString("#EXT-X-ENDLIST\n")
+	if !w.Live() {
+		b.WriteString("#EXT-X-ENDLIST\n")
+	}
 	return b.String()
 }
 
+// ReadInit 返回窗口的初始化段（第一个文件的 ftyp + moov；窗口内编码参数相同）。
+func (w *Window) ReadInit() ([]byte, error) {
+	_, init, err := recording.ReadRange(w.Files[0].Path, 0, 0)
+	return init, err
+}
+
 // WriteSegment 生成一个分片（moof + mdat）：文件 file 的第 seg 个切分点到下一个切分点之间的所有帧。
-// 解码时间改写为窗口内的连续时间；文件最后一个分片的最后一帧延长到下一个文件开始。
+// 只解析这一段的片段。解码时间改写为窗口内的连续时间；文件最后一个分片的最后一帧延长到下一个文件开始。
 func (w *Window) WriteSegment(out io.Writer, file, seg int) error {
 	if file < 0 || file >= len(w.Files) || seg < 0 || seg >= len(w.Files[file].Cuts) {
-		return errors.New("segment out of range")
+		return ErrNoSegment
 	}
 	r := w.Files[file]
-	v, _ := r.File.Video()
+	lastSeg := seg+1 == len(r.Cuts)
+	if lastSeg && r.Live {
+		return ErrRecording
+	}
+	// 关键帧所在的片段可能还带着上一段的帧，从它开始读；到下一个切分点所在的片段为止
+	toOff := int64(-1)
+	if !lastSeg {
+		toOff = r.Cuts[seg+1].Offset
+	}
+	f, _, err := recording.ReadRange(r.Path, r.Cuts[seg].Offset, toOff)
+	if err != nil {
+		return err
+	}
+	v, ok := f.Video()
+	if !ok {
+		return errors.New("recording has no video track")
+	}
 	vts := float64(v.Timescale)
 	from := r.Cuts[seg].DTS
 	to := ^uint64(0)
-	if seg+1 < len(r.Cuts) {
+	if !lastSeg {
 		to = r.Cuts[seg+1].DTS
 	}
-	lastSeg := seg+1 == len(r.Cuts)
 	base := w.offset[file] // 文件第一个切分点在窗口内的位置
 	first := r.Cuts[0].DTS
 
 	// 每条轨道的帧，按时间范围选取（音频按秒换算到视频的时间范围）
-	trackIDs := make([]uint32, 0, len(r.File.Tracks))
+	trackIDs := make([]uint32, 0, len(f.Tracks))
 	byTrack := map[uint32][]recording.Sample{}
 	scale := map[uint32]uint32{}
-	for _, t := range r.File.Tracks {
+	for _, t := range f.Tracks {
 		trackIDs = append(trackIDs, t.ID)
 		scale[t.ID] = t.Timescale
 	}
 	fromSec, toSec := float64(from)/vts, float64(to)/vts
-	for _, p := range r.File.Parts {
+	for _, p := range f.Parts {
 		for _, s := range p.Samples {
 			sec := float64(s.DTS) / float64(scale[s.Track])
 			if s.Track == v.ID {
@@ -283,26 +291,13 @@ func ticks(n uint64, timescale uint32) time.Duration {
 	return time.Duration(float64(n) / float64(timescale) * float64(time.Second))
 }
 
-func hash(b []byte) []byte {
-	// moov 里的 mvhd/tkhd 含创建时间和时长，比较时只看轨道描述（stsd），见 initKey
-	s := sha256.Sum256(initKey(b))
-	return s[:]
-}
-
-// initKey 提取初始化段中的所有 stsd box，编码参数相同的文件视为可以共用同一个初始化段。
-func initKey(init []byte) []byte {
-	var out []byte
-	for i := 0; i+8 <= len(init); i++ {
-		if string(init[i+4:i+8]) == "stsd" && i >= 0 {
-			size := int(init[i])<<24 | int(init[i+1])<<16 | int(init[i+2])<<8 | int(init[i+3])
-			if size >= 8 && i+size <= len(init) {
-				out = append(out, init[i:i+size]...)
-				i += size - 1
-			}
-		}
+func readInit(path string, n int64) ([]byte, error) {
+	fh, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-	if out == nil {
-		return init
-	}
-	return out
+	defer fh.Close()
+	b := make([]byte, n)
+	_, err = io.ReadFull(fh, b)
+	return b, err
 }

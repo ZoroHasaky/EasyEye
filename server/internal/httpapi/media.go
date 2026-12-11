@@ -26,19 +26,26 @@ var (
 // mediaRoutes 注册媒体代理接口（docs/03 §8）。它们的请求和响应不是 JSON，不由 oapi-codegen 生成，
 // 但和其他接口一样登记在 operationAccess 中，经过 checkAccess。
 func (s *Server) mediaRoutes(r chi.Router, writeErr func(http.ResponseWriter, *http.Request, error)) {
-	handle := func(method, pattern, operationID string, h func(w http.ResponseWriter, r *http.Request)) {
+	route := func(method, pattern, operationID string, h http.HandlerFunc) {
 		r.Method(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx, err := s.checkAccess(r.Context(), w, r, operationID)
 			if err != nil {
 				writeErr(w, r, err)
 				return
 			}
+			h(w, r.WithContext(ctx))
+		}))
+	}
+	// 回放只读录像文件，不需要媒体引擎
+	s.vodRoutes(route, writeErr)
+	handle := func(method, pattern, operationID string, h http.HandlerFunc) {
+		route(method, pattern, operationID, func(w http.ResponseWriter, r *http.Request) {
 			if s.engine == nil {
 				writeErr(w, r, errMediaUnavailable)
 				return
 			}
-			h(w, r.WithContext(ctx))
-		}))
+			h(w, r)
+		})
 	}
 	proxyErr := func(w http.ResponseWriter, r *http.Request, err error) {
 		switch err {
