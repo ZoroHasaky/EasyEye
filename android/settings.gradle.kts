@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "easyeye"
-include(":app", ":player")
+include(":app", ":player", ":api")

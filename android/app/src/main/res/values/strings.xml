@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">易家看</string>
     <string name="welcome_subtitle">连接家里的易家看服务器</string>
+    <string name="login_title">登录</string>
+    <string name="cameras_title">摄像头</string>
+    <string name="lab_entry">播放验证（开发用）</string>
 </resources>

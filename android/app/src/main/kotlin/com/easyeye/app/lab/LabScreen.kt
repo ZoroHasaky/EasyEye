@@ -56,12 +56,21 @@ import java.util.concurrent.TimeUnit
 
 private enum class Mode { NONE, WEBRTC, HLS, VOD }
 
-private class LabController(private val context: Context) {
+// M0 验证用的临时代码，不再拆分
+@Suppress("TooManyFunctions")
+private class LabController(
+    private val context: Context,
+) {
     val logs = mutableStateListOf<String>()
     var mode by mutableStateOf(Mode.NONE)
     var stats by mutableStateOf("")
     private val main = Handler(Looper.getMainLooper())
-    private val http = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    private val http =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
     private var whep: WhepPlayer? = null
     var hls: HlsPlayer? = null
         private set
@@ -77,61 +86,122 @@ private class LabController(private val context: Context) {
 
     private fun headers(token: String) = mapOf("Cookie" to "lab=$token")
 
-    fun startWebRtc(server: String, token: String, cam: Int, stream: String, view: SurfaceViewRenderer) {
+    fun startWebRtc(
+        server: String,
+        token: String,
+        cam: Int,
+        stream: String,
+        view: SurfaceViewRenderer,
+    ) {
         stop()
         mode = Mode.WEBRTC
         val tag = "WebRTC #$cam/$stream"
-        whep = WhepPlayer(http, headers(token), object : WhepPlayer.Listener {
-            override fun onFirstFrame(elapsedMs: Long, width: Int, height: Int) {
-                log("$tag 首帧 $elapsedMs ms ${width}x$height")
-                main.postDelayed({ whep?.stats { s -> log("$tag $s"); stats = s } }, 3000)
-            }
-            override fun onState(state: String) {
-                stats = "$tag $state"
-            }
-            override fun onError(message: String) = log("$tag 错误 $message")
-        }).also { it.start("$server/api/v1/media/cameras/$cam/$stream/whep", view) }
+        whep =
+            WhepPlayer(
+                http,
+                headers(token),
+                object : WhepPlayer.Listener {
+                    override fun onFirstFrame(
+                        elapsedMs: Long,
+                        width: Int,
+                        height: Int,
+                    ) {
+                        log("$tag 首帧 $elapsedMs ms ${width}x$height")
+                        main.postDelayed({
+                            whep?.stats { s ->
+                                log("$tag $s")
+                                stats = s
+                            }
+                        }, 3000)
+                    }
+
+                    override fun onState(state: String) {
+                        stats = "$tag $state"
+                    }
+
+                    override fun onError(message: String) = log("$tag 错误 $message")
+                },
+            ).also { it.start("$server/api/v1/media/cameras/$cam/$stream/whep", view) }
     }
 
     fun ensureHls(token: String): HlsPlayer {
         hls?.let { return it }
-        return HlsPlayer(context, http, headers(token), object : HlsPlayer.Listener {
-            override fun onFirstFrame(elapsedMs: Long, width: Int, height: Int) = log("${mode.name} 首帧 $elapsedMs ms ${width}x$height")
-            override fun onSeekRendered(elapsedMs: Long) = log("拖动后出画面 $elapsedMs ms")
-            override fun onDecoder(name: String, format: String) {
-                if (name.isNotEmpty()) log("解码器 $name")
-                if (format.isNotEmpty()) log("格式 $format")
-            }
-            override fun onError(message: String) = log("${mode.name} 错误 $message")
-        }).also { hls = it }
+        return HlsPlayer(
+            context,
+            http,
+            headers(token),
+            object : HlsPlayer.Listener {
+                override fun onFirstFrame(
+                    elapsedMs: Long,
+                    width: Int,
+                    height: Int,
+                ) = log("${mode.name} 首帧 $elapsedMs ms ${width}x$height")
+
+                override fun onSeekRendered(elapsedMs: Long) = log("拖动后出画面 $elapsedMs ms")
+
+                override fun onDecoder(
+                    name: String,
+                    format: String,
+                ) {
+                    if (name.isNotEmpty()) log("解码器 $name")
+                    if (format.isNotEmpty()) log("格式 $format")
+                }
+
+                override fun onError(message: String) = log("${mode.name} 错误 $message")
+            },
+        ).also { hls = it }
     }
 
-    fun startHls(server: String, token: String, cam: Int, stream: String) {
+    fun startHls(
+        server: String,
+        token: String,
+        cam: Int,
+        stream: String,
+    ) {
         stopWebRtc()
         mode = Mode.HLS
         ensureHls(token).play("$server/api/v1/media/cameras/$cam/$stream/hls/index.m3u8")
         main.postDelayed({ hls?.let { stats = "直播延迟 ${it.player.currentLiveOffset} ms" } }, 8000)
     }
 
-    fun startVod(server: String, token: String, cam: Int, agoSeconds: Long) {
+    fun startVod(
+        server: String,
+        token: String,
+        cam: Int,
+        agoSeconds: Long,
+    ) {
         stopWebRtc()
         mode = Mode.VOD
         val at = Instant.now().minusSeconds(agoSeconds).toString()
-        val req = Request.Builder().url("$server/api/v1/cameras/$cam/playback?at=$at").header("Cookie", "lab=$token").build()
-        http.newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = main.post { log("回放 错误 ${e.message}") }.let { }
-            override fun onResponse(call: Call, response: Response) {
-                val body = response.use { it.body.string() }
-                main.post {
-                    if (!response.isSuccessful) return@post log("回放 HTTP ${response.code} $body")
-                    val j = JSONObject(body)
-                    val offsetMs = (j.getDouble("offset") * 1000).toLong()
-                    vodDurationMs = 0
-                    log("回放窗口 ${j.getInt("files")} 个文件，起点偏移 ${offsetMs / 1000} s")
-                    ensureHls(token).play(server + j.getString("playlist"), offsetMs)
+        val req =
+            Request
+                .Builder()
+                .url("$server/api/v1/cameras/$cam/playback?at=$at")
+                .header("Cookie", "lab=$token")
+                .build()
+        http.newCall(req).enqueue(
+            object : Callback {
+                override fun onFailure(
+                    call: Call,
+                    e: IOException,
+                ) = main.post { log("回放 错误 ${e.message}") }.let { }
+
+                override fun onResponse(
+                    call: Call,
+                    response: Response,
+                ) {
+                    val body = response.use { it.body.string() }
+                    main.post {
+                        if (!response.isSuccessful) return@post log("回放 HTTP ${response.code} $body")
+                        val j = JSONObject(body)
+                        val offsetMs = (j.getDouble("offset") * 1000).toLong()
+                        vodDurationMs = 0
+                        log("回放窗口 ${j.getInt("files")} 个文件，起点偏移 ${offsetMs / 1000} s")
+                        ensureHls(token).play(server + j.getString("playlist"), offsetMs)
+                    }
                 }
-            }
-        })
+            },
+        )
     }
 
     /** 依次拖动到 10%、80%、35%，每次间隔 3 秒，记录出画面时间。 */
@@ -140,7 +210,10 @@ private class LabController(private val context: Context) {
         val dur = p.player.duration
         if (dur <= 0) return log("还没有拿到时长")
         listOf(0.1, 0.8, 0.35).forEachIndexed { i, f ->
-            main.postDelayed({ log("拖动到 ${(f * 100).toInt()}%"); p.seekTo((dur * f).toLong()) }, i * 3000L)
+            main.postDelayed({
+                log("拖动到 ${(f * 100).toInt()}%")
+                p.seekTo((dur * f).toLong())
+            }, i * 3000L)
         }
     }
 
@@ -178,7 +251,11 @@ private class LabController(private val context: Context) {
 fun LabScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("lab", Context.MODE_PRIVATE) }
-    val lab = remember { Rtc.init(context); LabController(context) }
+    val lab =
+        remember {
+            Rtc.init(context)
+            LabController(context)
+        }
     DisposableEffect(Unit) { onDispose { lab.release() } }
 
     var server by remember { mutableStateOf(prefs.getString("server", "http://192.168.10.204:8800")!!) }
@@ -186,7 +263,13 @@ fun LabScreen() {
     var cam by remember { mutableStateOf(1) }
     var stream by remember { mutableStateOf("main") }
     var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
-    fun save() = prefs.edit().putString("server", server).putString("token", token).apply()
+
+    fun save() =
+        prefs
+            .edit()
+            .putString("server", server)
+            .putString("token", token)
+            .apply()
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("易家看 M0 播放验证", style = MaterialTheme.typography.titleMedium)
@@ -195,13 +278,22 @@ fun LabScreen() {
             OutlinedTextField(token, { token = it }, label = { Text("令牌") }, singleLine = true, modifier = Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            (1..5).forEach { n -> FilterChip(cam == n, { cam = n }, label = { Text("#$n") }) }
+            for (n in 1..5) FilterChip(cam == n, { cam = n }, label = { Text("#$n") })
             listOf("main", "sub").forEach { s -> FilterChip(stream == s, { stream = s }, label = { Text(s) }) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button({ save(); renderer?.let { lab.startWebRtc(server, token, cam, stream, it) } }) { Text("WebRTC") }
-            Button({ save(); lab.startHls(server, token, cam, stream) }) { Text("LL-HLS") }
-            Button({ save(); lab.startVod(server, token, cam, 240) }) { Text("回放") }
+            Button({
+                save()
+                renderer?.let { lab.startWebRtc(server, token, cam, stream, it) }
+            }) { Text("WebRTC") }
+            Button({
+                save()
+                lab.startHls(server, token, cam, stream)
+            }) { Text("LL-HLS") }
+            Button({
+                save()
+                lab.startVod(server, token, cam, 240)
+            }) { Text("回放") }
             OutlinedButton({ lab.stop() }) { Text("停止") }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
@@ -236,7 +328,12 @@ fun LabScreen() {
         }
         LazyColumn(Modifier.weight(1f)) {
             items(lab.logs) { line ->
-                Text(line, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = if (line.contains("错误")) Color(0xFFE5484D) else Color.Unspecified)
+                Text(
+                    line,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (line.contains("错误")) Color(0xFFE5484D) else Color.Unspecified,
+                )
             }
         }
     }

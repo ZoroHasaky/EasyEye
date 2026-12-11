@@ -1,0 +1,13 @@
+# 只保留 Kotlin 源码，Gradle 工程文件和文档由 api/build.gradle.kts 管理
+build.gradle
+settings.gradle
+proguard-rules.pro
+README.md
+docs/**
+# Retrofit 和 OkHttp 由 app 模块构建（令牌、地址切换、身份校验，docs/05 §3.2）。
+# 生成的 ApiClient 带 HttpLoggingInterceptor，会把密码和令牌写进日志，不使用
+src/main/kotlin/com/easyeye/api/infrastructure/**
+!src/main/kotlin/com/easyeye/api/infrastructure/CollectionFormats.kt
+src/main/kotlin/com/easyeye/api/auth/**
+# 媒体接口的请求和响应是 SDP、HLS，由 player 模块直接用 OkHttp 请求
+src/main/kotlin/com/easyeye/api/apis/MediaApi.kt

@@ -7,14 +7,25 @@ package com.easyeye.player
  * 只包含状态转换逻辑，不依赖 Android，便于单元测试。具体的 WebRTC / Media3 实现在 M3-A4 接入。
  */
 class PlaybackStateMachine {
-
     sealed interface State {
         data object Idle : State
+
         data object WebRtcConnecting : State
+
         data object HlsConnecting : State
-        data class Playing(val transport: Transport) : State
-        data class Reconnecting(val attempt: Int, val delayMillis: Long) : State
-        data class Error(val reason: String) : State
+
+        data class Playing(
+            val transport: Transport,
+        ) : State
+
+        data class Reconnecting(
+            val attempt: Int,
+            val delayMillis: Long,
+        ) : State
+
+        data class Error(
+            val reason: String,
+        ) : State
     }
 
     enum class Transport { WEBRTC, HLS }
@@ -31,21 +42,23 @@ class PlaybackStateMachine {
 
     /** 出现第一帧。 */
     fun onFirstFrame() {
-        state = when (state) {
-            State.WebRtcConnecting -> State.Playing(Transport.WEBRTC)
-            State.HlsConnecting -> State.Playing(Transport.HLS)
-            else -> return
-        }
+        state =
+            when (state) {
+                State.WebRtcConnecting -> State.Playing(Transport.WEBRTC)
+                State.HlsConnecting -> State.Playing(Transport.HLS)
+                else -> return
+            }
         reconnectAttempt = 0
     }
 
     /** 当前方式连接失败或超时（局域网 5 秒、外网 8 秒内没有第一帧）。 */
     fun onConnectFailed(reason: String) {
-        state = when (state) {
-            State.WebRtcConnecting -> State.HlsConnecting
-            State.HlsConnecting -> State.Error(reason)
-            else -> return
-        }
+        state =
+            when (state) {
+                State.WebRtcConnecting -> State.HlsConnecting
+                State.HlsConnecting -> State.Error(reason)
+                else -> return
+            }
     }
 
     /** 播放中断（ICE 断开、HLS 请求失败）。返回下一次重连前的等待时间。 */
