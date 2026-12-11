@@ -143,6 +143,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 房间列表 */
+        get: operations["listRooms"];
+        put?: never;
+        /**
+         * 新建房间（管理员）
+         * @description 业务错误码：room_name_taken（409）。
+         */
+        post: operations["createRoom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 调整房间顺序（管理员） */
+        put: operations["reorderRooms"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除房间（管理员）
+         * @description 房间里的摄像头变为不属于任何房间。
+         */
+        delete: operations["deleteRoom"];
+        options?: never;
+        head?: never;
+        /** 重命名房间（管理员） */
+        patch: operations["updateRoom"];
+        trace?: never;
+    };
+    "/cameras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 摄像头列表
+         * @description 按排序返回当前用户有权限的摄像头，包括已停用的。
+         */
+        get: operations["listCameras"];
+        put?: never;
+        /**
+         * 添加摄像头（管理员）
+         * @description 地址中带的账号密码会被拆出来单独保存。先调用 POST /cameras/probe 测试连接，10 分钟内添加时测试结果会一并保存。
+         *     业务错误码：invalid_stream_url（400，details.field 和 details.reason）。
+         */
+        post: operations["createCamera"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 调整摄像头顺序（管理员） */
+        put: operations["reorderCameras"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 测试摄像头连接（管理员）
+         * @description 连接摄像头，最多读取 10 秒或 2 个关键帧，返回编码、分辨率、帧率、关键帧间隔、是否有 B 帧和音频编码（docs/03 §3.2）。
+         *     地址不合规时整个请求返回 400；摄像头连不上等结果放在各码流的 error 中，请求本身返回 200。
+         *     修改已有摄像头时传 cameraId，没有填写的账号密码取已保存的。新地址换到了别的主机时必须重新填写密码，
+         *     否则返回 camera_password_required（400）。
+         */
+        post: operations["probeCamera"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** 摄像头详情 */
+        get: operations["getCamera"];
+        put?: never;
+        post?: never;
+        /**
+         * 删除摄像头（管理员）
+         * @description 已有的录像保留，在回放中归入“已删除的摄像头”。
+         */
+        delete: operations["deleteCamera"];
+        options?: never;
+        head?: never;
+        /**
+         * 修改摄像头（管理员）
+         * @description 只修改请求中出现的字段。地址换到了别的主机时必须重新填写密码，否则返回 camera_password_required（400）。
+         */
+        patch: operations["updateCamera"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -283,6 +436,143 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "member";
         };
+        IdList: {
+            /** @description 按新顺序列出全部 ID，每个恰好出现一次 */
+            ids: number[];
+        };
+        Room: {
+            /** Format: int64 */
+            id: number;
+            /** @example 客厅 */
+            name: string;
+            sort: number;
+        };
+        RoomInput: {
+            name: string;
+        };
+        Camera: {
+            /** Format: int64 */
+            id: number;
+            /** @example 门口 */
+            name: string;
+            /**
+             * Format: int64
+             * @description 0 表示不属于任何房间
+             */
+            roomId: number;
+            sort: number;
+            /** @description 停用后不拉流、不录像 */
+            enabled: boolean;
+            /**
+             * @description 主码流地址，不含账号密码。只返回给管理员
+             * @example rtsp://192.168.1.64:554/Streaming/Channels/101
+             */
+            mainUrl?: string;
+            /** @description 子码流地址，没有子码流时为空字符串。只返回给管理员 */
+            subUrl?: string;
+            /** @description 只返回给管理员 */
+            username?: string;
+            /** @description 是否保存了密码。密码本身从不返回。只返回给管理员 */
+            hasPassword?: boolean;
+            recordEnabled: boolean;
+            /** @description 录像时是否录制声音 */
+            recordAudio: boolean;
+            retentionDays: number;
+            motionEnabled: boolean;
+            motionSensitivity: number;
+            streamInfo: components["schemas"]["CameraStreamInfo"];
+        };
+        /** @description 新建时 name 和 mainUrl 必填；修改时只修改出现的字段 */
+        CameraInput: {
+            name?: string;
+            /**
+             * Format: int64
+             * @description 0 表示不属于任何房间
+             */
+            roomId?: number;
+            /** @description rtsp:// 或 rtsps:// 地址，可以带账号密码 */
+            mainUrl?: string;
+            /** @description 空字符串表示没有子码流 */
+            subUrl?: string;
+            /** @description 填写时优先于地址中的用户名 */
+            username?: string;
+            /**
+             * Format: password
+             * @description 修改时不传表示不改，传空字符串表示清除
+             */
+            password?: string;
+            enabled?: boolean;
+            recordEnabled?: boolean;
+            recordAudio?: boolean;
+            /** @description 新建时默认 7 */
+            retentionDays?: number;
+            motionEnabled?: boolean;
+            /** @description 新建时默认 5 */
+            motionSensitivity?: number;
+        };
+        /** @description 最近一次连接测试的结果。添加时没有测试过则为空对象 */
+        CameraStreamInfo: {
+            main?: components["schemas"]["StreamInfo"];
+            sub?: components["schemas"]["StreamInfo"];
+            /** Format: date-time */
+            probedAt?: string;
+        };
+        StreamInfo: {
+            video?: components["schemas"]["VideoInfo"];
+            audio?: components["schemas"]["AudioInfo"];
+        };
+        VideoInfo: {
+            /** @enum {string} */
+            codec: "H264" | "H265";
+            width: number;
+            height: number;
+            /** @description 0 表示读不出 */
+            fps: number;
+            /** @description 关键帧间隔（秒） */
+            keyframeInterval: number;
+            /** @description 为 true 时测试期间只收到一个关键帧，实际间隔至少是 keyframeInterval */
+            keyframeIntervalIsMin?: boolean;
+            /** @description 可能含 B 帧 */
+            bFrames: boolean;
+        };
+        AudioInfo: {
+            /** @description AAC、G711A、G711U、Opus、LPCM、MP3 等 */
+            codec: string;
+            sampleRate: number;
+            channels: number;
+        };
+        ProbeRequest: {
+            mainUrl: string;
+            subUrl?: string;
+            username?: string;
+            /** Format: password */
+            password?: string;
+            /**
+             * Format: int64
+             * @description 修改已有摄像头时传入，没有填写的账号密码取已保存的
+             */
+            cameraId?: number;
+        };
+        ProbeResult: {
+            main: components["schemas"]["StreamProbe"];
+            sub?: components["schemas"]["StreamProbe"];
+            /**
+             * @description 设置建议：keyframe_interval_long（关键帧间隔超过 4 秒）、b_frames（可能含 B 帧，浏览器 WebRTC 可能无法播放）、
+             *     no_h264（主码流和子码流都不是 H.264）、sub_resolution_high（子码流高于 720p，移动侦测占用 CPU 较多）
+             */
+            hints: ("keyframe_interval_long" | "b_frames" | "no_h264" | "sub_resolution_high")[];
+        };
+        StreamProbe: {
+            ok: boolean;
+            info?: components["schemas"]["StreamInfo"];
+            /**
+             * @description ok 为 false 时的原因：camera_unauthorized（账号或密码错误）、camera_path_not_found（路径错误）、
+             *     camera_unreachable（地址或端口不可达）、camera_connection_closed（摄像头断开了连接，常见原因是同时连接数已满）、
+             *     camera_no_video（没有 H.264 或 H.265 视频，details.codecs 列出实际编码）、camera_no_data（10 秒内没有收到关键帧）、
+             *     camera_rtsp_error（其他 RTSP 状态码，details.status）、camera_protocol_error
+             */
+            error?: components["schemas"]["ErrorBody"];
+        };
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
@@ -313,7 +603,9 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        Id: number;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -473,6 +765,288 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listRooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按排序返回 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoomInput"];
+            };
+        };
+        responses: {
+            /** @description 已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reorderRooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdList"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoomInput"];
+            };
+        };
+        responses: {
+            /** @description 修改后的房间 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCameras: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 摄像头列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraInput"];
+            };
+        };
+        responses: {
+            /** @description 已添加 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reorderCameras: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdList"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    probeCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description 测试结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 摄像头 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraInput"];
+            };
+        };
+        responses: {
+            /** @description 修改后的摄像头 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"];
                 };
             };
             default: components["responses"]["Error"];

@@ -16,6 +16,7 @@ import (
 
 	"easyeye/internal/apierr"
 	"easyeye/internal/auth"
+	"easyeye/internal/camera"
 	"easyeye/internal/db"
 	"easyeye/internal/db/store"
 	"easyeye/internal/httpx"
@@ -38,6 +39,7 @@ const (
 type Deps struct {
 	DB       *db.DB
 	Auth     *auth.Service
+	Cameras  *camera.Service
 	Identity *identity.Identity
 	Log      *slog.Logger
 	// RecordingsDir 在初始化向导中显示，并读取所在卷的空间
@@ -50,6 +52,7 @@ type Deps struct {
 type Server struct {
 	db              *db.DB
 	auth            *auth.Service
+	cameras         *camera.Service
 	identity        *identity.Identity
 	log             *slog.Logger
 	recordingsDir   string
@@ -62,7 +65,8 @@ func NewServer(d Deps) *Server {
 	if _, err := time.LoadLocation(tz); err != nil || tz == "" || tz == "Local" {
 		tz = "Asia/Shanghai"
 	}
-	return &Server{db: d.DB, auth: d.Auth, identity: d.Identity, log: d.Log, recordingsDir: d.RecordingsDir, defaultTimezone: tz}
+	return &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, identity: d.Identity, log: d.Log,
+		recordingsDir: d.RecordingsDir, defaultTimezone: tz}
 }
 
 func (s *Server) GetSystemInfo(ctx context.Context, req GetSystemInfoRequestObject) (GetSystemInfoResponseObject, error) {
