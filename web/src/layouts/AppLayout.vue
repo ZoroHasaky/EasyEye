@@ -21,7 +21,10 @@ const nav = computed(() => {
     { name: 'live', label: t('nav.live') },
     { name: 'playback', label: t('nav.playback') },
   ]
-  if (session.user?.role === 'admin') items.push({ name: 'cameras', label: t('nav.cameras') })
+  if (session.user?.role === 'admin') {
+    items.push({ name: 'cameras', label: t('nav.cameras') })
+    items.push({ name: 'members', label: t('nav.members') })
+  }
   items.push({ name: 'system', label: t('nav.system') })
   return items
 })
@@ -40,9 +43,16 @@ const alertText = computed(() => {
 
 const displayName = computed(() => session.user?.displayName || session.user?.username || '')
 const initial = computed(() => [...displayName.value][0]?.toUpperCase() ?? '')
-const menu = computed(() => [{ key: 'logout', label: t('user.logout') }])
+const menu = computed(() => [
+  { key: 'account', label: t('user.account') },
+  { key: 'logout', label: t('user.logout') },
+])
 
 async function onMenu(key: string) {
+  if (key === 'account') {
+    await router.push({ name: 'account' })
+    return
+  }
   if (key !== 'logout') return
   cams.disconnect()
   await session.logout()
