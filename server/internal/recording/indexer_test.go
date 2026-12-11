@@ -194,6 +194,16 @@ func TestIndexerHooks(t *testing.T) {
 		t.Fatal("still tracked after completion")
 	}
 
+	// 同名文件被重新创建（MediaMTX 写入出错后重来）：重新跟踪
+	e.x.SegmentCreated(ctx, p)
+	if r := e.row(t, rel1); r.Status != StatusRecording || len(r.CutIndex) != 0 || len(e.x.tracked) != 1 {
+		t.Fatalf("reopened: %+v tracked %d", r.Status, len(e.x.tracked))
+	}
+	e.x.SegmentCompleted(ctx, p)
+	if r := e.row(t, rel1); r.Status != StatusComplete {
+		t.Fatalf("after reopen: %s", r.Status)
+	}
+
 	// 录像目录之外的路径被忽略
 	e.x.SegmentCreated(ctx, filepath.Join(filepath.Dir(e.root), "cam_1_main", "2026-12-11", "10-00-00-000000_+0800.mp4"))
 	if len(e.x.tracked) != 0 {

@@ -139,6 +139,12 @@ func TestWatermark(t *testing.T) {
 	if err := s2.Load(ctx); err != nil || !s2.Paused() {
 		t.Fatal("paused state not loaded")
 	}
+	// 暂停后又删了一个文件（暂停前正在录的那个录完了）：提示仍是 critical
+	e.addRec(t, 1, StatusComplete)
+	s.CheckWatermark(ctx)
+	if !s.Paused() || s.Alert().Level != "critical" {
+		t.Fatalf("alert downgraded while paused: %+v", s.Alert())
+	}
 	d.free = 30 * gb
 	s.CheckWatermark(ctx)
 	if s.Paused() || s.Alert().Level != "" {

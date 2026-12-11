@@ -184,7 +184,12 @@ func (s *Storage) CheckWatermark(ctx context.Context) {
 		}
 		if deleted > 0 {
 			s.log.Warn("disk space low; oldest recordings deleted", "files", deleted, "before", deletedBefore, "free", free, "threshold", low)
-			s.setAlert(Alert{Level: "warning", DeletedBefore: deletedBefore, At: s.now()})
+			// 暂停期间保持 critical 提示（暂停前最后一个文件录完后也会被删）
+			level := "warning"
+			if s.Paused() {
+				level = "critical"
+			}
+			s.setAlert(Alert{Level: level, DeletedBefore: deletedBefore, At: s.now()})
 		}
 	}
 	// 小容量卷上阈值可能低于 2 GB，以较小的为准

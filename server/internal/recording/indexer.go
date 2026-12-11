@@ -101,11 +101,17 @@ func (x *Indexer) SegmentCreated(ctx context.Context, absPath string) {
 		Status: StatusRecording, CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
-		// 例如对账已经先登记了这个文件
+		// 已经登记过：例如对账先登记了这个文件，或者 MediaMTX 写入出错后重新创建了同名文件（磁盘写满时 fn 上遇到）
 		row, gerr := x.db.Queries().GetRecordingByPath(ctx, rel)
-		if gerr != nil || row.Status != StatusRecording {
+		if gerr != nil || row.Status == "deleting" {
 			x.log.Warn("recording index: create", "file", rel, "err", err)
 			return
+		}
+		if row.Status != StatusRecording {
+			if err := x.db.Queries().ReopenRecording(ctx, store.ReopenRecordingParams{UpdatedAt: now, ID: row.ID}); err != nil {
+				x.log.Warn("recording index: reopen", "file", rel, "err", err)
+				return
+			}
 		}
 		id = row.ID
 	}

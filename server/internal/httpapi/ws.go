@@ -24,7 +24,22 @@ const (
 	wsWriteWait    = 10 * time.Second
 	wsPollInterval = 5 * time.Second // 摄像头状态每 5 秒采集一次（docs/03 §2.5），推送也按这个间隔比较
 	wsSendBuffer   = 64
+	// 码率每次采样都有小幅波动：变化超过 20% 才立即推送，否则最多每 30 秒推送一次
+	wsBitrateChange  = 0.2
+	wsBitrateRefresh = 30 * time.Second
 )
+
+// statusChanged 判断摄像头状态是否需要推送。在线、录像、观看人数变化时立即推送。
+func statusChanged(old, cur CameraStatus, since time.Duration) bool {
+	if old.Online != cur.Online || old.SubOnline != cur.SubOnline || old.Recording != cur.Recording || old.Viewers != cur.Viewers {
+		return true
+	}
+	if old.BitrateKbps == cur.BitrateKbps {
+		return false
+	}
+	d := float64(cur.BitrateKbps - old.BitrateKbps)
+	return since >= wsBitrateRefresh || d > wsBitrateChange*float64(old.BitrateKbps) || -d > wsBitrateChange*float64(old.BitrateKbps)
+}
 
 var errBadOrigin = apierr.New(http.StatusForbidden, apierr.CodeForbidden, "cross-origin websocket connection")
 
@@ -97,7 +112,11 @@ func (h *hub) revokeSession(sessionID int64) {
 }
 
 func (h *hub) run() {
-	last := map[int64]CameraStatus{}
+	type pushed struct {
+		st CameraStatus
+		at time.Time
+	}
+	last := map[int64]pushed{}
 	var lastAlert recording.Alert
 	t := time.NewTicker(wsPollInterval)
 	defer t.Stop()
@@ -109,10 +128,12 @@ func (h *hub) run() {
 			continue
 		}
 		cur := h.s.cameraStatuses()
+		now := time.Now()
 		for id, st := range cur {
-			if old, ok := last[id]; ok && old == st {
+			if old, ok := last[id]; ok && !statusChanged(old.st, st, now.Sub(old.at)) {
 				continue
 			}
+			last[id] = pushed{st, now}
 			e := event{Type: "camera.status", Data: map[string]any{"id": id, "status": st}}
 			h.each(func(c *wsConn) {
 				if authz.Can(c.p.User, authz.View, id) {
@@ -120,7 +141,11 @@ func (h *hub) run() {
 				}
 			})
 		}
-		last = cur
+		for id := range last {
+			if _, ok := cur[id]; !ok {
+				delete(last, id) // 摄像头已删除
+			}
+		}
 		if h.s.storage != nil {
 			if a := h.s.storage.Alert(); !reflect.DeepEqual(a, lastAlert) {
 				lastAlert = a

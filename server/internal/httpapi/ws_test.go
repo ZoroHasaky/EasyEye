@@ -143,3 +143,23 @@ func TestAlertJSON(t *testing.T) {
 		t.Fatalf("cleared alert: %s", b)
 	}
 }
+
+func TestStatusChanged(t *testing.T) {
+	base := CameraStatus{Online: true, Recording: true, BitrateKbps: 2000}
+	for _, c := range []struct {
+		cur   CameraStatus
+		since time.Duration
+		want  bool
+	}{
+		{base, time.Minute, false},
+		{CameraStatus{Online: true, Recording: true, BitrateKbps: 2100}, 5 * time.Second, false}, // 小幅波动
+		{CameraStatus{Online: true, Recording: true, BitrateKbps: 2100}, 30 * time.Second, true}, // 定时刷新
+		{CameraStatus{Online: true, Recording: true, BitrateKbps: 1500}, 5 * time.Second, true},  // 变化超过 20%
+		{CameraStatus{Online: false, Recording: true, BitrateKbps: 2000}, 0, true},
+		{CameraStatus{Online: true, Recording: true, BitrateKbps: 2000, Viewers: 1}, 0, true},
+	} {
+		if got := statusChanged(base, c.cur, c.since); got != c.want {
+			t.Errorf("%+v after %v: %v, want %v", c.cur, c.since, got, c.want)
+		}
+	}
+}

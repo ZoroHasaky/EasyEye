@@ -492,6 +492,20 @@ func (q *Queries) RecordingUsage(ctx context.Context, sinceMs int64) ([]Recordin
 	return items, nil
 }
 
+const reopenRecording = `-- name: ReopenRecording :exec
+UPDATE recording_segments SET status = 'recording', cut_index = NULL, updated_at = ? WHERE id = ?
+`
+
+type ReopenRecordingParams struct {
+	UpdatedAt int64
+	ID        int64
+}
+
+func (q *Queries) ReopenRecording(ctx context.Context, arg ReopenRecordingParams) error {
+	_, err := q.db.ExecContext(ctx, reopenRecording, arg.UpdatedAt, arg.ID)
+	return err
+}
+
 const updateRecordingProgress = `-- name: UpdateRecordingProgress :exec
 UPDATE recording_segments SET end_ms = ?, size_bytes = ?, init_hash = ?, updated_at = ? WHERE id = ?
 `

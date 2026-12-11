@@ -73,3 +73,6 @@ SELECT camera_id, CAST(SUM(size_bytes) AS INTEGER) AS bytes, CAST(MIN(start_ms) 
        CAST(SUM(CASE WHEN start_ms >= sqlc.arg(since_ms) THEN size_bytes ELSE 0 END) AS INTEGER) AS recent_bytes,
        CAST(SUM(CASE WHEN start_ms >= sqlc.arg(since_ms) THEN end_ms - start_ms ELSE 0 END) AS INTEGER) AS recent_ms
 FROM recording_segments WHERE status != 'deleting' GROUP BY camera_id;
+
+-- name: ReopenRecording :exec
+UPDATE recording_segments SET status = 'recording', cut_index = NULL, updated_at = ? WHERE id = ?;
