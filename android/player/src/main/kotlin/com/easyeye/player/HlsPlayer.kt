@@ -20,50 +20,81 @@ import okhttp3.OkHttpClient
  * 记录首帧时间、拖动后出画面的时间和解码器名称。
  */
 @OptIn(UnstableApi::class)
-class HlsPlayer(context: Context, http: OkHttpClient, headers: Map<String, String>, private val listener: Listener) {
+class HlsPlayer(
+    context: Context,
+    http: OkHttpClient,
+    headers: Map<String, String>,
+    private val listener: Listener,
+) {
     interface Listener {
-        fun onFirstFrame(elapsedMs: Long, width: Int, height: Int)
+        fun onFirstFrame(
+            elapsedMs: Long,
+            width: Int,
+            height: Int,
+        )
+
         fun onSeekRendered(elapsedMs: Long)
-        fun onDecoder(name: String, format: String)
+
+        fun onDecoder(
+            name: String,
+            format: String,
+        )
+
         fun onError(message: String)
     }
 
-    val player: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(
-            DefaultMediaSourceFactory(context)
-                .setDataSourceFactory(OkHttpDataSource.Factory(http).setDefaultRequestProperties(headers)),
-        )
-        .build()
+    val player: ExoPlayer =
+        ExoPlayer
+            .Builder(context)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(OkHttpDataSource.Factory(http).setDefaultRequestProperties(headers)),
+            ).build()
 
     private var startedAt = 0L
     private var seekAt = 0L
     private var firstDone = false
 
     init {
-        player.addListener(object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                val now = SystemClock.elapsedRealtime()
-                val size = player.videoSize
-                if (!firstDone) {
-                    firstDone = true
-                    listener.onFirstFrame(now - startedAt, size.width, size.height)
-                } else if (seekAt > 0) {
-                    listener.onSeekRendered(now - seekAt)
-                    seekAt = 0
+        player.addListener(
+            object : Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    val now = SystemClock.elapsedRealtime()
+                    val size = player.videoSize
+                    if (!firstDone) {
+                        firstDone = true
+                        listener.onFirstFrame(now - startedAt, size.width, size.height)
+                    } else if (seekAt > 0) {
+                        listener.onSeekRendered(now - seekAt)
+                        seekAt = 0
+                    }
                 }
-            }
-            override fun onPlayerError(error: PlaybackException) = listener.onError("${error.errorCodeName}: ${error.message}")
-        })
-        player.addAnalyticsListener(object : AnalyticsListener {
-            override fun onVideoDecoderInitialized(
-                eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
-            ) = listener.onDecoder(decoderName, "")
-            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) =
-                listener.onDecoder("", "${format.sampleMimeType} ${format.codecs ?: ""} ${format.width}x${format.height}")
-        })
+
+                override fun onPlayerError(error: PlaybackException) = listener.onError("${error.errorCodeName}: ${error.message}")
+            },
+        )
+        player.addAnalyticsListener(
+            object : AnalyticsListener {
+                override fun onVideoDecoderInitialized(
+                    eventTime: AnalyticsListener.EventTime,
+                    decoderName: String,
+                    initializedTimestampMs: Long,
+                    initializationDurationMs: Long,
+                ) = listener.onDecoder(decoderName, "")
+
+                override fun onVideoInputFormatChanged(
+                    eventTime: AnalyticsListener.EventTime,
+                    format: Format,
+                    decoderReuseEvaluation: DecoderReuseEvaluation?,
+                ) = listener.onDecoder("", "${format.sampleMimeType} ${format.codecs ?: ""} ${format.width}x${format.height}")
+            },
+        )
     }
 
-    fun play(url: String, startPositionMs: Long = 0) {
+    fun play(
+        url: String,
+        startPositionMs: Long = 0,
+    ) {
         firstDone = false
         startedAt = SystemClock.elapsedRealtime()
         player.setMediaItem(MediaItem.fromUri(url), startPositionMs)

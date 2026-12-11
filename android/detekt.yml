@@ -1,0 +1,29 @@
+# 在 detekt 默认规则上的调整（docs/07 §4.3）
+naming:
+  FunctionNaming:
+    # Compose 组件用大写开头
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9]*'
+empty-blocks:
+  EmptyFunctionBlock:
+    # WebRTC 等观察者接口只用到其中几个回调，其余留空
+    ignoreOverridden: true
+complexity:
+  TooManyFunctions:
+    # Hilt 模块每个依赖一个 @Provides 函数
+    ignoreAnnotatedFunctions: ['Provides']
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+  LongParameterList:
+    ignoreAnnotated: ['Composable']
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    # 与 ktlint 一致
+    maxLineLength: 140
+  ReturnCount:
+    max: 6
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview']

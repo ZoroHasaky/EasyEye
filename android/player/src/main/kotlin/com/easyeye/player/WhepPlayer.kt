@@ -44,10 +44,12 @@ object Rtc {
             PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions(),
         )
         egl = EglBase.create()
-        factory = PeerConnectionFactory.builder()
-            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
-            .createPeerConnectionFactory()
+        factory =
+            PeerConnectionFactory
+                .builder()
+                .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                .createPeerConnectionFactory()
         ready = true
     }
 }
@@ -62,8 +64,14 @@ class WhepPlayer(
     private val listener: Listener,
 ) {
     interface Listener {
-        fun onFirstFrame(elapsedMs: Long, width: Int, height: Int)
+        fun onFirstFrame(
+            elapsedMs: Long,
+            width: Int,
+            height: Int,
+        )
+
         fun onState(state: String)
+
         fun onError(message: String)
     }
 
@@ -74,59 +82,94 @@ class WhepPlayer(
     private val posted = AtomicBoolean(false)
     private var startedAt = 0L
 
-    fun start(whepUrl: String, view: SurfaceViewRenderer) {
+    fun start(
+        whepUrl: String,
+        view: SurfaceViewRenderer,
+    ) {
         stop()
         renderer = view
         startedAt = System.nanoTime()
         posted.set(false)
-        val config = PeerConnection.RTCConfiguration(emptyList()).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-        }
-        val conn = Rtc.factory.createPeerConnection(config, object : PeerConnection.Observer {
-            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
-                if (state == PeerConnection.IceGatheringState.COMPLETE) postOffer(whepUrl)
+        val config =
+            PeerConnection.RTCConfiguration(emptyList()).apply {
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             }
-            override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
-                main.post { listener.onState(state.name.lowercase()) }
-            }
-            override fun onTrack(transceiver: RtpTransceiver) {
-                val track = transceiver.receiver.track()
-                if (track is VideoTrack) main.post { renderer?.let { track.addSink(it) } }
-            }
-            override fun onAddTrack(receiver: RtpReceiver, streams: Array<out org.webrtc.MediaStream>) {}
-            override fun onSignalingChange(state: PeerConnection.SignalingState) {}
-            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
-            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-            override fun onIceCandidate(candidate: IceCandidate) {}
-            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
-            override fun onAddStream(stream: org.webrtc.MediaStream) {}
-            override fun onRemoveStream(stream: org.webrtc.MediaStream) {}
-            override fun onDataChannel(channel: org.webrtc.DataChannel) {}
-            override fun onRenegotiationNeeded() {}
-        }) ?: return listener.onError("createPeerConnection failed")
+        val conn =
+            Rtc.factory.createPeerConnection(
+                config,
+                object : PeerConnection.Observer {
+                    override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+                        if (state == PeerConnection.IceGatheringState.COMPLETE) postOffer(whepUrl)
+                    }
+
+                    override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
+                        main.post { listener.onState(state.name.lowercase()) }
+                    }
+
+                    override fun onTrack(transceiver: RtpTransceiver) {
+                        val track = transceiver.receiver.track()
+                        if (track is VideoTrack) main.post { renderer?.let { track.addSink(it) } }
+                    }
+
+                    override fun onAddTrack(
+                        receiver: RtpReceiver,
+                        streams: Array<out org.webrtc.MediaStream>,
+                    ) {}
+
+                    override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+
+                    override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
+
+                    override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+
+                    override fun onIceCandidate(candidate: IceCandidate) {}
+
+                    override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+
+                    override fun onAddStream(stream: org.webrtc.MediaStream) {}
+
+                    override fun onRemoveStream(stream: org.webrtc.MediaStream) {}
+
+                    override fun onDataChannel(channel: org.webrtc.DataChannel) {}
+
+                    override fun onRenegotiationNeeded() {}
+                },
+            ) ?: return listener.onError("createPeerConnection failed")
         pc = conn
         val recvOnly = RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
         conn.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, recvOnly)
         conn.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, recvOnly)
 
-        view.init(Rtc.egl.eglBaseContext, object : RendererCommon.RendererEvents {
-            override fun onFirstFrameRendered() {
-                val ms = (System.nanoTime() - startedAt) / 1_000_000
-                main.post { listener.onFirstFrame(ms, lastWidth, lastHeight) }
-            }
-            override fun onFrameResolutionChanged(width: Int, height: Int, rotation: Int) {
-                lastWidth = width
-                lastHeight = height
-            }
-        })
-        conn.createOffer(object : SimpleSdp() {
-            override fun onCreateSuccess(desc: SessionDescription) {
-                conn.setLocalDescription(SimpleSdp(), desc)
-                main.postDelayed({ postOffer(whepUrl) }, 1000) // 最多等 1 秒
-            }
-            override fun onCreateFailure(error: String) = listener.onError("createOffer: $error")
-        }, MediaConstraints())
+        view.init(
+            Rtc.egl.eglBaseContext,
+            object : RendererCommon.RendererEvents {
+                override fun onFirstFrameRendered() {
+                    val ms = (System.nanoTime() - startedAt) / 1_000_000
+                    main.post { listener.onFirstFrame(ms, lastWidth, lastHeight) }
+                }
+
+                override fun onFrameResolutionChanged(
+                    width: Int,
+                    height: Int,
+                    rotation: Int,
+                ) {
+                    lastWidth = width
+                    lastHeight = height
+                }
+            },
+        )
+        conn.createOffer(
+            object : SimpleSdp() {
+                override fun onCreateSuccess(desc: SessionDescription) {
+                    conn.setLocalDescription(SimpleSdp(), desc)
+                    main.postDelayed({ postOffer(whepUrl) }, 1000) // 最多等 1 秒
+                }
+
+                override fun onCreateFailure(error: String) = listener.onError("createOffer: $error")
+            },
+            MediaConstraints(),
+        )
     }
 
     private var lastWidth = 0
@@ -136,21 +179,43 @@ class WhepPlayer(
         val conn = pc ?: return
         if (!posted.compareAndSet(false, true)) return
         val offer = conn.localDescription?.description ?: return listener.onError("no local description")
-        val req = Request.Builder().url(whepUrl).apply { headers.forEach { (k, v) -> header(k, v) } }
-            .post(offer.toRequestBody("application/sdp".toMediaType())).build()
-        http.newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = main.post { listener.onError("WHEP: ${e.message}") }.let { }
-            override fun onResponse(call: Call, response: Response) {
-                response.use {
-                    if (it.code != 201) return main.post { listener.onError("WHEP HTTP ${it.code}") }.let { }
-                    sessionUrl = it.header("Location")?.let { loc -> it.request.url.resolve(loc)?.toString() }
-                    val answer = it.body.string()
-                    conn.setRemoteDescription(object : SimpleSdp() {
-                        override fun onSetFailure(error: String) = listener.onError("setRemoteDescription: $error")
-                    }, SessionDescription(SessionDescription.Type.ANSWER, answer))
+        val req =
+            Request
+                .Builder()
+                .url(whepUrl)
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
+                .post(offer.toRequestBody("application/sdp".toMediaType()))
+                .build()
+        http.newCall(req).enqueue(
+            object : Callback {
+                override fun onFailure(
+                    call: Call,
+                    e: IOException,
+                ) = main.post { listener.onError("WHEP: ${e.message}") }.let { }
+
+                override fun onResponse(
+                    call: Call,
+                    response: Response,
+                ) {
+                    response.use {
+                        if (it.code != 201) return main.post { listener.onError("WHEP HTTP ${it.code}") }.let { }
+                        sessionUrl =
+                            it.header("Location")?.let { loc ->
+                                it.request.url
+                                    .resolve(loc)
+                                    ?.toString()
+                            }
+                        val answer = it.body.string()
+                        conn.setRemoteDescription(
+                            object : SimpleSdp() {
+                                override fun onSetFailure(error: String) = listener.onError("setRemoteDescription: $error")
+                            },
+                            SessionDescription(SessionDescription.Type.ANSWER, answer),
+                        )
+                    }
                 }
-            }
-        })
+            },
+        )
     }
 
     /** 读取视频的编码、帧率和 ICE 连接方式。 */
@@ -179,11 +244,26 @@ class WhepPlayer(
 
     fun stop() {
         sessionUrl?.let { url ->
-            val req = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.delete().build()
-            http.newCall(req).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {}
-                override fun onResponse(call: Call, response: Response) = response.close()
-            })
+            val req =
+                Request
+                    .Builder()
+                    .url(url)
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .delete()
+                    .build()
+            http.newCall(req).enqueue(
+                object : Callback {
+                    override fun onFailure(
+                        call: Call,
+                        e: IOException,
+                    ) {}
+
+                    override fun onResponse(
+                        call: Call,
+                        response: Response,
+                    ) = response.close()
+                },
+            )
         }
         sessionUrl = null
         pc?.dispose()
@@ -195,7 +275,10 @@ class WhepPlayer(
 
 private open class SimpleSdp : SdpObserver {
     override fun onCreateSuccess(desc: SessionDescription) {}
+
     override fun onSetSuccess() {}
+
     override fun onCreateFailure(error: String) {}
+
     override fun onSetFailure(error: String) {}
 }
