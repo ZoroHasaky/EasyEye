@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -30,6 +31,7 @@ import (
 	"easyeye/internal/httpapi"
 	"easyeye/internal/identity"
 	"easyeye/internal/logging"
+	"easyeye/internal/mdns"
 	"easyeye/internal/motion"
 	"easyeye/internal/mtx"
 	"easyeye/internal/recording"
@@ -197,6 +199,8 @@ func serve() error {
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 
+	go advertise(ctx, cfg.HTTPPort, ident, database, log)
+
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("listening", "addr", srv.Addr, "version", version.Version, "fingerprint", ident.DisplayFingerprint())
@@ -247,6 +251,29 @@ func runDir(dir string, log *slog.Logger) string {
 }
 
 // iceInterfaces 默认只用默认路由所在的网卡做 WebRTC 候选地址（docs/03 §2.3）。找不到时用全部网卡。
+// advertise 在局域网广播服务，供 App 发现服务器（docs/03 §9.4）。只从默认路由的网卡广播；bridge 网络下组播到不了局域网，
+// 广播失败只记日志。
+func advertise(ctx context.Context, httpPort int, ident *identity.Identity, d *db.DB, log *slog.Logger) {
+	var iface *net.Interface
+	if name := engine.DefaultRouteInterface(); name != "" {
+		iface, _ = net.InterfaceByName(name)
+	}
+	name := func() string {
+		n := auth.DefaultServerName
+		_ = d.GetSetting(context.Background(), auth.SettingServerName, &n)
+		return n
+	}
+	m := &mdns.Server{
+		ID: ident.ID, Port: httpPort, Iface: iface, Log: log, Name: name,
+		TXT: func() []string {
+			return []string{"id=" + ident.ID, "name=" + name(), "api=" + strconv.Itoa(httpapi.APIVersion)}
+		},
+	}
+	if err := m.Run(ctx); err != nil && ctx.Err() == nil {
+		log.Warn("mdns: not advertising", "err", err)
+	}
+}
+
 func iceInterfaces() []string {
 	if iface := engine.DefaultRouteInterface(); iface != "" {
 		return []string{iface}
