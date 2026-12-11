@@ -30,9 +30,11 @@ import (
 	"easyeye/internal/webui"
 )
 
+// APIVersion 是 API 大版本号，对应路径前缀 /api/v1。/system/info 和 mDNS 的 TXT 记录中返回。
+const APIVersion = 1
+
 const (
-	basePath   = "/api/v1"
-	apiVersion = 1
+	basePath = "/api/v1"
 	// maxBodyBytes 是接口请求体的上限。目前没有需要上传文件的接口。
 	maxBodyBytes = 1 << 20
 
@@ -111,7 +113,7 @@ func (s *Server) GetSystemInfo(ctx context.Context, req GetSystemInfoRequestObje
 	info := GetSystemInfo200JSONResponse{
 		Name:          name,
 		Version:       version.Version,
-		ApiVersion:    apiVersion,
+		ApiVersion:    APIVersion,
 		SetupRequired: !s.auth.Initialized(),
 		ServerId:      id,
 		PublicKey:     s.identity.PublicKeyBase64(),
