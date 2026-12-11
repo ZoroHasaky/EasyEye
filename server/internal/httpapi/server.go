@@ -23,6 +23,7 @@ import (
 	"easyeye/internal/httpx"
 	"easyeye/internal/identity"
 	"easyeye/internal/media"
+	"easyeye/internal/playback"
 	"easyeye/internal/sysinfo"
 	"easyeye/internal/version"
 	"easyeye/internal/webui"
@@ -54,8 +55,10 @@ type Deps struct {
 	Engine   MediaEngine
 	Identity *identity.Identity
 	Log      *slog.Logger
-	// RecordingsDir 在初始化向导中显示，并读取所在卷的空间
+	// RecordingsDir 在初始化向导中显示，并读取所在卷的空间；回放从这里读录像
 	RecordingsDir string
+	// LiveRecordings 提供正在写入的录像的切分点（*recording.Indexer），可以为空
+	LiveRecordings playback.LiveSource
 	// DefaultTimezone 是初始化向导中预填的家庭时区，取容器的 TZ
 	DefaultTimezone string
 }
@@ -69,6 +72,7 @@ type Server struct {
 	identity        *identity.Identity
 	log             *slog.Logger
 	recordingsDir   string
+	liveRecordings  playback.LiveSource
 	defaultTimezone string
 	local           sysinfo.LocalPrefixes
 }
@@ -79,7 +83,7 @@ func NewServer(d Deps) *Server {
 		tz = "Asia/Shanghai"
 	}
 	return &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, engine: d.Engine, identity: d.Identity, log: d.Log,
-		recordingsDir: d.RecordingsDir, defaultTimezone: tz}
+		recordingsDir: d.RecordingsDir, liveRecordings: d.LiveRecordings, defaultTimezone: tz}
 }
 
 func (s *Server) GetSystemInfo(ctx context.Context, req GetSystemInfoRequestObject) (GetSystemInfoResponseObject, error) {

@@ -86,12 +86,97 @@ func (q *Queries) FinishRecording(ctx context.Context, arg FinishRecordingParams
 	return err
 }
 
+const firstRecordingAfter = `-- name: FirstRecordingAfter :one
+SELECT id, camera_id, path, start_ms, end_ms, size_bytes, status, init_hash, cut_index, created_at, updated_at FROM recording_segments
+WHERE camera_id = ?1 AND status IN ('recording', 'complete') AND start_ms > ?2
+ORDER BY start_ms LIMIT 1
+`
+
+type FirstRecordingAfterParams struct {
+	CameraID int64
+	AtMs     int64
+}
+
+// First playable file of a camera starting after at_ms.
+func (q *Queries) FirstRecordingAfter(ctx context.Context, arg FirstRecordingAfterParams) (RecordingSegment, error) {
+	row := q.db.QueryRowContext(ctx, firstRecordingAfter, arg.CameraID, arg.AtMs)
+	var i RecordingSegment
+	err := row.Scan(
+		&i.ID,
+		&i.CameraID,
+		&i.Path,
+		&i.StartMs,
+		&i.EndMs,
+		&i.SizeBytes,
+		&i.Status,
+		&i.InitHash,
+		&i.CutIndex,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getRecording = `-- name: GetRecording :one
+SELECT id, camera_id, path, start_ms, end_ms, size_bytes, status, init_hash, cut_index, created_at, updated_at FROM recording_segments WHERE id = ?
+`
+
+func (q *Queries) GetRecording(ctx context.Context, id int64) (RecordingSegment, error) {
+	row := q.db.QueryRowContext(ctx, getRecording, id)
+	var i RecordingSegment
+	err := row.Scan(
+		&i.ID,
+		&i.CameraID,
+		&i.Path,
+		&i.StartMs,
+		&i.EndMs,
+		&i.SizeBytes,
+		&i.Status,
+		&i.InitHash,
+		&i.CutIndex,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getRecordingByPath = `-- name: GetRecordingByPath :one
 SELECT id, camera_id, path, start_ms, end_ms, size_bytes, status, init_hash, cut_index, created_at, updated_at FROM recording_segments WHERE path = ?
 `
 
 func (q *Queries) GetRecordingByPath(ctx context.Context, path string) (RecordingSegment, error) {
 	row := q.db.QueryRowContext(ctx, getRecordingByPath, path)
+	var i RecordingSegment
+	err := row.Scan(
+		&i.ID,
+		&i.CameraID,
+		&i.Path,
+		&i.StartMs,
+		&i.EndMs,
+		&i.SizeBytes,
+		&i.Status,
+		&i.InitHash,
+		&i.CutIndex,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lastRecordingBefore = `-- name: LastRecordingBefore :one
+SELECT id, camera_id, path, start_ms, end_ms, size_bytes, status, init_hash, cut_index, created_at, updated_at FROM recording_segments
+WHERE camera_id = ?1 AND status IN ('recording', 'complete') AND start_ms <= ?2
+ORDER BY start_ms DESC LIMIT 1
+`
+
+type LastRecordingBeforeParams struct {
+	CameraID int64
+	AtMs     int64
+}
+
+// Latest playable file of a camera starting at or before at_ms.
+func (q *Queries) LastRecordingBefore(ctx context.Context, arg LastRecordingBeforeParams) (RecordingSegment, error) {
+	row := q.db.QueryRowContext(ctx, lastRecordingBefore, arg.CameraID, arg.AtMs)
 	var i RecordingSegment
 	err := row.Scan(
 		&i.ID,
@@ -171,6 +256,55 @@ func (q *Queries) ListRecordingRanges(ctx context.Context, arg ListRecordingRang
 	for rows.Next() {
 		var i ListRecordingRangesRow
 		if err := rows.Scan(&i.StartMs, &i.EndMs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordingsFrom = `-- name: ListRecordingsFrom :many
+SELECT id, camera_id, path, start_ms, end_ms, size_bytes, status, init_hash, cut_index, created_at, updated_at FROM recording_segments
+WHERE camera_id = ?1 AND status IN ('recording', 'complete')
+  AND start_ms >= ?2 AND start_ms < ?3
+ORDER BY start_ms
+`
+
+type ListRecordingsFromParams struct {
+	CameraID int64
+	FromMs   int64
+	ToMs     int64
+}
+
+// Playable files of a camera starting in [from_ms, to_ms), oldest first.
+func (q *Queries) ListRecordingsFrom(ctx context.Context, arg ListRecordingsFromParams) ([]RecordingSegment, error) {
+	rows, err := q.db.QueryContext(ctx, listRecordingsFrom, arg.CameraID, arg.FromMs, arg.ToMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RecordingSegment{}
+	for rows.Next() {
+		var i RecordingSegment
+		if err := rows.Scan(
+			&i.ID,
+			&i.CameraID,
+			&i.Path,
+			&i.StartMs,
+			&i.EndMs,
+			&i.SizeBytes,
+			&i.Status,
+			&i.InitHash,
+			&i.CutIndex,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

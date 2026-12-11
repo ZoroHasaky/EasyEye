@@ -89,6 +89,7 @@ func TestOperationAccessMatchesSpec(t *testing.T) {
 var matrixQuery = map[string]string{
 	"GetTimeline": "?from=2026-12-11T00:00:00%2B08:00&to=2026-12-12T00:00:00%2B08:00",
 	"GetCalendar": "?month=2026-12",
+	"GetPlayback": "?at=2026-12-11T00:00:00%2B08:00",
 }
 
 // 路由权限矩阵（docs/04 §5）：枚举全部接口，分别以未登录、成员、管理员的身份请求，检查访问规则生效。
@@ -116,6 +117,9 @@ func TestRoutePermissionMatrix(t *testing.T) {
 	tokens := map[string]map[string]string{"kid": ts.bearer(t, "kid"), "admin": admin}
 	call := func(op specOp, user string) (int, string) {
 		path := strings.NewReplacer("{id}", "1", "{stream}", "main", "{sid}", "abc", "{file}", "index.m3u8").Replace(op.path)
+		if op.id == "GetVod" {
+			path = strings.Replace(path, "/vod/index.m3u8", "/vod/1-1/index.m3u8", 1)
+		}
 		r := req{method: op.method, path: "/api/v1" + path + matrixQuery[op.id]}
 		if op.method != http.MethodGet && op.method != http.MethodDelete {
 			r.body = map[string]any{}
@@ -155,7 +159,7 @@ func TestRoutePermissionMatrix(t *testing.T) {
 	}
 
 	// 已登录接口中涉及单个摄像头的，成员没有权限时得到 404
-	for _, id := range []string{"GetCamera", "GetTimeline", "GetCalendar", "GetCameraSnapshot"} {
+	for _, id := range []string{"GetCamera", "GetTimeline", "GetCalendar", "GetCameraSnapshot", "GetPlayback", "GetVod"} {
 		for _, op := range specOperations(t) {
 			if op.id != id {
 				continue

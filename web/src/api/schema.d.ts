@@ -342,6 +342,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cameras/{id}/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 开始回放（需要 playback 权限）
+         * @description 找到包含 at 的连续录像，返回回放窗口和 HLS 点播列表地址（docs/03 §5.1）。at 没有录像时，
+         *     direction=forward 取之后的第一段，backward 取之前的最后一段；都没有时返回 no_recording（404）。
+         *     窗口最长 1 小时，并在编码参数变化处断开；播到 windowEnd 时以它为 at 再次请求。
+         *     窗口包含正在写入的录像时 live 为 true，列表类型为 EVENT，播放器需要定期刷新列表。
+         */
+        get: operations["getPlayback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cameras/{id}/snapshot": {
         parameters: {
             query?: never;
@@ -410,6 +435,31 @@ export interface paths {
          * @description 只有创建会话的用户能操作，其他人和已结束的会话返回 404。
          */
         patch: operations["updateWhepSession"];
+        trace?: never;
+    };
+    "/media/cameras/{id}/vod/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                /** @description {窗口}/index.m3u8、{窗口}/init.mp4 或 {窗口}/seg/{录像文件 ID}/{序号}.m4s，地址由 playlist 给出，客户端不要自己拼 */
+                file: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 回放的 HLS 列表、初始化段和分片（需要 playback 权限）
+         * @description 已完成文件的分片可以缓存（Cache-Control: private, max-age=86400），列表不缓存。
+         *     窗口描述编码在地址中，服务重启后仍然有效；录像已被清理时返回 404。
+         */
+        get: operations["getVod"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/media/cameras/{id}/{stream}/hls/{file}": {
@@ -725,6 +775,27 @@ export interface components {
              *     camera_rtsp_error（其他 RTSP 状态码，details.status）、camera_protocol_error
              */
             error?: components["schemas"]["ErrorBody"];
+        };
+        PlaybackWindow: {
+            /**
+             * Format: date-time
+             * @description 窗口开始的实际时间，对应播放位置 0
+             */
+            windowStart: string;
+            /** Format: date-time */
+            windowEnd: string;
+            /**
+             * Format: double
+             * @description 播放起点在窗口内的秒数；at 在窗口开始之前时为 0
+             */
+            offset: number;
+            /**
+             * @description HLS 列表地址（以 /api/v1 开头）
+             * @example /api/v1/media/cameras/1/vod/1532-1540/index.m3u8
+             */
+            playlist: string;
+            /** @description 窗口包含正在写入的录像 */
+            live: boolean;
         };
         Timeline: {
             /** Format: date-time */
@@ -1285,6 +1356,32 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getPlayback: {
+        parameters: {
+            query: {
+                at: string;
+                direction?: "forward" | "backward";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 回放窗口 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackWindow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getCameraSnapshot: {
         parameters: {
             query?: {
@@ -1379,6 +1476,29 @@ export interface operations {
         responses: {
             /** @description 已转发 */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getVod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                /** @description {窗口}/index.m3u8、{窗口}/init.mp4 或 {窗口}/seg/{录像文件 ID}/{序号}.m4s，地址由 playlist 给出，客户端不要自己拼 */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 列表或分片 */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -111,7 +111,7 @@ func (l *lab) registerPlayback(mux *http.ServeMux) {
 		}
 		var out []item
 		for _, rec := range list {
-			out = append(out, item{rec.Start, rec.File.Duration().Seconds(), len(rec.Cuts)})
+			out = append(out, item{rec.Start, rec.Duration.Seconds(), len(rec.Cuts)})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
@@ -179,8 +179,13 @@ func (l *lab) registerPlayback(mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
+		init, err := win.ReadInit()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
 		w.Header().Set("Content-Type", "video/mp4")
-		_, _ = w.Write(win.Files[0].Init)
+		_, _ = w.Write(init)
 	})
 	mux.HandleFunc("GET /api/v1/media/vod/{win}/seg/{file}/{seg}", func(w http.ResponseWriter, r *http.Request) {
 		win, ok := window(r)

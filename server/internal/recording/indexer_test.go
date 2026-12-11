@@ -259,3 +259,22 @@ func TestReconcile(t *testing.T) {
 		t.Errorf("startup reconcile skipped a recently modified file: %s", r.Status)
 	}
 }
+
+func TestLive(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := e.write(t, rel1, 150000)
+	e.x.SegmentCreated(ctx, p)
+	if _, ok := e.x.Live(rel1); ok {
+		t.Fatal("live info before the first scan")
+	}
+	e.x.scanTracked(ctx)
+	l, ok := e.x.Live(rel1)
+	if !ok || l.Timescale == 0 || len(l.Cuts) == 0 || len(l.InitHash) != 32 {
+		t.Fatalf("live %+v %v", l, ok)
+	}
+	e.x.SegmentCompleted(ctx, p)
+	if _, ok := e.x.Live(rel1); ok {
+		t.Fatal("still live after completion")
+	}
+}

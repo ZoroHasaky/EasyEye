@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -12,8 +13,8 @@ import (
 
 var t0 = time.Date(2026, 12, 10, 16, 0, 0, 0, time.FixedZone("CST", 8*3600))
 
-// fakeRec 生成一段 25 fps、每 2 秒一个关键帧的视频录像。stsd 不同表示编码参数不同。
-func fakeRec(start time.Time, seconds int, stsd string) *Recording {
+// fakeRec 生成一段 25 fps、每 2 秒一个关键帧的视频录像的索引信息。init 不同表示编码参数不同。
+func fakeRec(start time.Time, seconds int, init string) *Recording {
 	const ts, frameDur = 90000, 3600
 	f := &recording.File{Tracks: []recording.Track{{ID: 1, Kind: "video", Codec: "avc1", Timescale: ts}}}
 	var p recording.Part
@@ -21,10 +22,7 @@ func fakeRec(start time.Time, seconds int, stsd string) *Recording {
 		p.Samples = append(p.Samples, recording.Sample{Track: 1, DTS: uint64(i * frameDur), Duration: frameDur, Sync: i%50 == 0})
 	}
 	f.Parts = []recording.Part{p}
-	stsdBox := append([]byte{0, 0, 0, byte(8 + len(stsd)), 's', 't', 's', 'd'}, stsd...)
-	r := &Recording{Start: start, File: f, Init: append([]byte("ftypmoov"), stsdBox...)}
-	r.Cuts = cutPoints(f, MinSegment)
-	return r
+	return &Recording{Start: start, Duration: f.Duration(), Timescale: ts, Cuts: recording.CutPoints(f, recording.MinCut), InitHash: []byte(init)}
 }
 
 func extinfSum(pl string) (sum float64, n int) {
@@ -45,6 +43,31 @@ func TestCutPoints(t *testing.T) {
 	// 关键帧每 2 秒一个，分片至少 4 秒：切分点在 0、4、8、12、16 秒
 	if len(r.Cuts) != 5 || r.Cuts[1].DTS != 4*90000 {
 		t.Fatalf("cuts %+v", r.Cuts)
+	}
+}
+
+func TestLivePlaylist(t *testing.T) {
+	a, b := fakeRec(t0, 60, "a"), fakeRec(t0.Add(60*time.Second), 30, "a")
+	b.Live = true
+	w, err := BuildWindow([]*Recording{a, b}, t0)
+	if err != nil || len(w.Files) != 2 || !w.Live() {
+		t.Fatalf("window %v %v", w, err)
+	}
+	pl := w.Playlist(uri)
+	// 正在写入的文件：最后一个切分点（28 秒）之后还在录，不列出；列表不结束
+	if strings.Contains(pl, "#EXT-X-ENDLIST") || !strings.Contains(pl, "PLAYLIST-TYPE:EVENT") || strings.Contains(pl, "s1_7\n") {
+		t.Fatalf("live playlist:\n%s", pl)
+	}
+	if sum, n := extinfSum(pl); math.Abs(sum-88) > 0.01 || n != 15+7 {
+		t.Fatalf("EXTINF sum %.3f n %d\n%s", sum, n, pl)
+	}
+	if err := w.WriteSegment(io.Discard, 1, 7); err == nil {
+		t.Fatal("the segment being recorded must not be served")
+	}
+	// 正在写入的文件之后不再接别的文件
+	c := fakeRec(t0.Add(90*time.Second), 30, "a")
+	if w, _ := BuildWindow([]*Recording{a, b, c}, t0); len(w.Files) != 2 {
+		t.Fatalf("files after live: %d", len(w.Files))
 	}
 }
 

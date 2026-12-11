@@ -442,6 +442,40 @@ paths:
                 $ref: "#/components/schemas/Calendar"
         default:
           $ref: "#/components/responses/Error"
+  /cameras/{id}/playback:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [recordings]
+      operationId: getPlayback
+      summary: 开始回放（需要 playback 权限）
+      description: |
+        找到包含 at 的连续录像，返回回放窗口和 HLS 点播列表地址（docs/03 §5.1）。at 没有录像时，
+        direction=forward 取之后的第一段，backward 取之前的最后一段；都没有时返回 no_recording（404）。
+        窗口最长 1 小时，并在编码参数变化处断开；播到 windowEnd 时以它为 at 再次请求。
+        窗口包含正在写入的录像时 live 为 true，列表类型为 EVENT，播放器需要定期刷新列表。
+      parameters:
+        - name: at
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [forward, backward]
+            default: forward
+      responses:
+        "200":
+          description: 回放窗口
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybackWindow"
+        default:
+          $ref: "#/components/responses/Error"
   /cameras/{id}/snapshot:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -529,6 +563,27 @@ paths:
       responses:
         "200":
           description: 已结束
+        default:
+          $ref: "#/components/responses/Error"
+  /media/cameras/{id}/vod/{file}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: file
+        in: path
+        required: true
+        description: "{窗口}/index.m3u8、{窗口}/init.mp4 或 {窗口}/seg/{录像文件 ID}/{序号}.m4s，地址由 playlist 给出，客户端不要自己拼"
+        schema:
+          type: string
+    get:
+      tags: [media]
+      operationId: getVod
+      summary: 回放的 HLS 列表、初始化段和分片（需要 playback 权限）
+      description: |
+        已完成文件的分片可以缓存（Cache-Control: private, max-age=86400），列表不缓存。
+        窗口描述编码在地址中，服务重启后仍然有效；录像已被清理时返回 404。
+      responses:
+        "200":
+          description: 列表或分片
         default:
           $ref: "#/components/responses/Error"
   /media/cameras/{id}/{stream}/hls/{file}:
@@ -1002,6 +1057,28 @@ components:
             camera_no_video（没有 H.264 或 H.265 视频，details.codecs 列出实际编码）、camera_no_data（10 秒内没有收到关键帧）、
             camera_rtsp_error（其他 RTSP 状态码，details.status）、camera_protocol_error
           $ref: "#/components/schemas/ErrorBody"
+    PlaybackWindow:
+      type: object
+      required: [windowStart, windowEnd, offset, playlist, live]
+      properties:
+        windowStart:
+          type: string
+          format: date-time
+          description: 窗口开始的实际时间，对应播放位置 0
+        windowEnd:
+          type: string
+          format: date-time
+        offset:
+          type: number
+          format: double
+          description: 播放起点在窗口内的秒数；at 在窗口开始之前时为 0
+        playlist:
+          type: string
+          description: HLS 列表地址（以 /api/v1 开头）
+          examples: [/api/v1/media/cameras/1/vod/1532-1540/index.m3u8]
+        live:
+          type: boolean
+          description: 窗口包含正在写入的录像
     Timeline:
       type: object
       required: [from, to, recordings, motionEvents]
