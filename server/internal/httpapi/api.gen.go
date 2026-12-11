@@ -149,18 +149,36 @@ func (e Stream) Valid() bool {
 	}
 }
 
+// Defines values for ListMotionEventsParamsDirection.
+const (
+	ListMotionEventsParamsDirectionBackward ListMotionEventsParamsDirection = "backward"
+	ListMotionEventsParamsDirectionForward  ListMotionEventsParamsDirection = "forward"
+)
+
+// Valid indicates whether the value is a known member of the ListMotionEventsParamsDirection enum.
+func (e ListMotionEventsParamsDirection) Valid() bool {
+	switch e {
+	case ListMotionEventsParamsDirectionBackward:
+		return true
+	case ListMotionEventsParamsDirectionForward:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetPlaybackParamsDirection.
 const (
-	Backward GetPlaybackParamsDirection = "backward"
-	Forward  GetPlaybackParamsDirection = "forward"
+	GetPlaybackParamsDirectionBackward GetPlaybackParamsDirection = "backward"
+	GetPlaybackParamsDirectionForward  GetPlaybackParamsDirection = "forward"
 )
 
 // Valid indicates whether the value is a known member of the GetPlaybackParamsDirection enum.
 func (e GetPlaybackParamsDirection) Valid() bool {
 	switch e {
-	case Backward:
+	case GetPlaybackParamsDirectionBackward:
 		return true
-	case Forward:
+	case GetPlaybackParamsDirectionForward:
 		return true
 	default:
 		return false
@@ -375,6 +393,20 @@ type MaskPoint struct {
 type MemoryUsage struct {
 	AvailableBytes int64 `json:"availableBytes"`
 	TotalBytes     int64 `json:"totalBytes"`
+}
+
+// MotionEvent defines model for MotionEvent.
+type MotionEvent struct {
+	// End 进行中的片段为当前时刻
+	End time.Time `json:"end"`
+	Id  int64     `json:"id"`
+
+	// Ongoing 片段还在进行中
+	Ongoing bool `json:"ongoing"`
+
+	// Peak 峰值强度，变化像素占可检测区域比例的最大值（0～1）
+	Peak  float32   `json:"peak"`
+	Start time.Time `json:"start"`
 }
 
 // MotionMask 多边形的顶点，按顺序连接
@@ -648,8 +680,8 @@ type TimeRange struct {
 type Timeline struct {
 	From time.Time `json:"from"`
 
-	// MotionEvents 移动片段（M2-S3）
-	MotionEvents []TimeRange `json:"motionEvents"`
+	// MotionEvents 移动片段，按开始时间排序
+	MotionEvents []MotionEvent `json:"motionEvents"`
 
 	// Recordings 有录像的时间段，按时间排序，已裁剪到 [from, to)
 	Recordings []TimeRange `json:"recordings"`
@@ -715,6 +747,16 @@ type GetCalendarParams struct {
 	// Month 月份，例如 2026-12
 	Month string `form:"month" json:"month"`
 }
+
+// ListMotionEventsParams defines parameters for ListMotionEvents.
+type ListMotionEventsParams struct {
+	At        time.Time                       `form:"at" json:"at"`
+	Direction ListMotionEventsParamsDirection `form:"direction" json:"direction"`
+	Limit     *int                            `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListMotionEventsParamsDirection defines parameters for ListMotionEvents.
+type ListMotionEventsParamsDirection string
 
 // GetPlaybackParams defines parameters for GetPlayback.
 type GetPlaybackParams struct {
@@ -814,6 +856,9 @@ type ServerInterface interface {
 	// GetCalendar 有录像的日期（需要 playback 权限）
 	// (GET /cameras/{id}/calendar)
 	GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams)
+	// ListMotionEvents 上一个、下一个移动片段（需要 playback 权限）
+	// (GET /cameras/{id}/motion-events)
+	ListMotionEvents(w http.ResponseWriter, r *http.Request, id Id, params ListMotionEventsParams)
 	// SetMotionMasks 设置屏蔽区域（管理员）
 	// (PUT /cameras/{id}/motion-masks)
 	SetMotionMasks(w http.ResponseWriter, r *http.Request, id Id)
@@ -930,6 +975,12 @@ func (_ Unimplemented) UpdateCamera(w http.ResponseWriter, r *http.Request, id I
 // GetCalendar 有录像的日期（需要 playback 权限）
 // (GET /cameras/{id}/calendar)
 func (_ Unimplemented) GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMotionEvents 上一个、下一个移动片段（需要 playback 权限）
+// (GET /cameras/{id}/motion-events)
+func (_ Unimplemented) ListMotionEvents(w http.ResponseWriter, r *http.Request, id Id, params ListMotionEventsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1247,6 +1298,74 @@ func (siw *ServerInterfaceWrapper) GetCalendar(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCalendar(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMotionEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListMotionEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMotionEventsParams
+
+	// ------------- Required query parameter "at" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "at", r.URL.Query(), &params.At, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "at"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "at", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "direction" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "direction", r.URL.Query(), &params.Direction, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "direction"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "direction", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMotionEvents(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1832,6 +1951,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/cameras/{id}/timeline", wrapper.GetTimeline)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras/{id}/motion-events", wrapper.ListMotionEvents)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/cameras/{id}/calendar", wrapper.GetCalendar)
 	})
 	r.Group(func(r chi.Router) {
@@ -2246,6 +2368,46 @@ type GetCalendardefaultJSONResponse struct {
 }
 
 func (response GetCalendardefaultJSONResponse) VisitGetCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMotionEventsRequestObject struct {
+	Id     Id `json:"id"`
+	Params ListMotionEventsParams
+}
+
+type ListMotionEventsResponseObject interface {
+	VisitListMotionEventsResponse(w http.ResponseWriter) error
+}
+
+type ListMotionEvents200JSONResponse []MotionEvent
+
+func (response ListMotionEvents200JSONResponse) VisitListMotionEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMotionEventsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ListMotionEventsdefaultJSONResponse) VisitListMotionEventsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2904,6 +3066,9 @@ type StrictServerInterface interface {
 	// GetCalendar 有录像的日期（需要 playback 权限）
 	// (GET /cameras/{id}/calendar)
 	GetCalendar(ctx context.Context, request GetCalendarRequestObject) (GetCalendarResponseObject, error)
+	// ListMotionEvents 上一个、下一个移动片段（需要 playback 权限）
+	// (GET /cameras/{id}/motion-events)
+	ListMotionEvents(ctx context.Context, request ListMotionEventsRequestObject) (ListMotionEventsResponseObject, error)
 	// SetMotionMasks 设置屏蔽区域（管理员）
 	// (PUT /cameras/{id}/motion-masks)
 	SetMotionMasks(ctx context.Context, request SetMotionMasksRequestObject) (SetMotionMasksResponseObject, error)
@@ -3304,6 +3469,33 @@ func (sh *strictHandler) GetCalendar(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCalendarResponseObject); ok {
 		if err := validResponse.VisitGetCalendarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMotionEvents operation middleware
+func (sh *strictHandler) ListMotionEvents(w http.ResponseWriter, r *http.Request, id Id, params ListMotionEventsParams) {
+	var request ListMotionEventsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMotionEvents(ctx, request.(ListMotionEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMotionEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMotionEventsResponseObject); ok {
+		if err := validResponse.VisitListMotionEventsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -90,6 +90,51 @@ describe('PlaybackView', () => {
     expect(query(pb).at).toBe('2026-12-08T16:00:00.000Z')
   })
 
+  it('jumps between motion events, asking the server past the loaded day', async () => {
+    const ev = (id: number, start: string, end: string) => ({ id, start, end, peak: 0.2, ongoing: false })
+    const calls = mockApi({
+      'GET /cameras': () => json(200, [camera(1, { name: '入户门' })]),
+      'GET /rooms': () => json(200, []),
+      'GET /cameras/1/calendar': () =>
+        json(200, { month: '2026-12', timezone: 'Asia/Shanghai', days: ['2026-12-09', '2026-12-10'] }),
+      'GET /cameras/1/timeline': () =>
+        json(200, {
+          from: '2026-12-09T16:00:00Z',
+          to: '2026-12-10T16:00:00Z',
+          recordings: [{ start: '2026-12-09T22:00:00Z', end: '2026-12-10T08:00:00Z' }],
+          motionEvents: [ev(5, '2026-12-10T01:00:00Z', '2026-12-10T01:00:20Z')],
+        }),
+      'GET /cameras/1/playback': () =>
+        json(200, {
+          windowStart: '2026-12-09T22:00:00Z',
+          windowEnd: '2026-12-09T23:00:00Z',
+          offset: 0,
+          live: false,
+          playlist: '/api/v1/media/cameras/1/vod/1-9/index.m3u8',
+        }),
+      'GET /cameras/1/motion-events': (req) =>
+        query(req).direction === 'backward'
+          ? json(200, [ev(4, '2026-12-09T10:00:00Z', '2026-12-09T10:00:30Z')])
+          : json(200, []),
+    })
+    const t = Date.parse('2026-12-10T00:30:00Z')
+    const { wrapper, router } = await mountView(PlaybackView, `/playback/1?date=2026-12-10&t=${t}`)
+    await flushPromises()
+    expect(wrapper.get('[data-test="next-seg"]').text()).toContain('下一个移动')
+    // 下一个：这一天的时间轴上就有，跳到开始前 2 秒
+    await wrapper.get('[data-test="next-seg"]').trigger('click')
+    await flushPromises()
+    const pb = calls.filter((c) => c.url.includes('/playback')).at(-1)!
+    expect(query(pb).at).toBe('2026-12-10T00:59:58.000Z')
+    // 上一个：这一天没有更早的，向服务端查询，跳到前一天
+    await wrapper.get('[data-test="prev-seg"]').trigger('click')
+    await flushPromises()
+    const asked = calls.filter((c) => c.url.includes('/motion-events')).at(-1)!
+    expect(query(asked).direction).toBe('backward')
+    expect(router.currentRoute.value.query.date).toBe('2026-12-09')
+    expect(router.currentRoute.value.query.t).toBe(String(Date.parse('2026-12-09T09:59:58Z')))
+  })
+
   it('keeps the time when switching cameras', async () => {
     const calls = api()
     const t = Date.parse('2026-12-10T01:30:00Z')

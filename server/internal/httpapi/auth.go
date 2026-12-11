@@ -47,6 +47,7 @@ var operationAccess = map[string]access{
 	// 以下接口涉及单个摄像头，handler 中再用 authz.Can 检查 live 或 playback 权限
 	"GetCameraSnapshot": accessLoggedIn,
 	"GetTimeline":       accessLoggedIn,
+	"ListMotionEvents":  accessLoggedIn,
 	"GetCalendar":       accessLoggedIn,
 	"GetPlayback":       accessLoggedIn,
 	"GetVod":            accessLoggedIn,

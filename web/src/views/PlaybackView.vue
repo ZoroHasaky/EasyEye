@@ -122,6 +122,7 @@ async function loadTimeline() {
     })
     recordings.value = data.recordings.map(conv)
     motion.value = data.motionEvents.map(conv)
+    hasMotion.value ||= motion.value.length > 0
     timelineError.value = ''
   } catch (e) {
     timelineError.value = errorMessage(toApiError(e), t, te)
@@ -263,23 +264,46 @@ const recordedText = computed(() => {
   return t('playback.recorded', { h: Math.floor(m / 60), m: m % 60 })
 })
 
-// 上一段 / 下一段录像：没有移动片段时（M2-S3 之前）按录像区间跳转
-function jump(dir: -1 | 1) {
+// 上一个 / 下一个移动片段（docs/05 §2.4）。这一天的时间轴上没有时向服务端查询，可以跳到别的日期；
+// 摄像头没有移动片段时（关闭了侦测）按录像区间跳转。跳到片段开始前 2 秒，看到移动发生的过程（docs/03 §7.3）
+const MOTION_LEAD = 2000
+const hasMotion = ref(false)
+watch(cameraId, () => (hasMotion.value = false))
+const jumpList = computed(() => (hasMotion.value ? motion.value : recordings.value))
+// 判断“之前、之后”时留出余量：刚跳到片段开始前 2 秒，再按“上一个”应该跳到更早的片段
+const isBefore = (r: Range, p: number) => r.start < p - MOTION_LEAD - 1000
+const isAfter = (r: Range, p: number) => r.start > p + MOTION_LEAD + 1000
+
+async function jump(dir: -1 | 1) {
   const p = position.value ?? dayFrom.value
-  const list = motion.value.length ? motion.value : recordings.value
-  const target =
-    dir > 0 ? list.find((r) => r.start > p + 1000) : [...list].reverse().find((r) => r.start < p - 3000)
-  if (target) seek(target.start)
+  const list = jumpList.value
+  const local = dir > 0 ? list.find((r) => isAfter(r, p)) : [...list].reverse().find((r) => isBefore(r, p))
+  if (local) {
+    seek(hasMotion.value ? local.start - MOTION_LEAD : local.start)
+    return
+  }
+  const id = cameraId.value
+  if (!hasMotion.value || !id) return
+  const at = new Date(dir > 0 ? p + MOTION_LEAD + 1000 : p - MOTION_LEAD - 1000).toISOString()
+  const { data } = await api.GET('/cameras/{id}/motion-events', {
+    params: { path: { id }, query: { at, direction: dir > 0 ? 'forward' : 'backward' } },
+  })
+  const target = data?.[0]
+  if (!target || id !== cameraId.value) {
+    message.info(t(dir > 0 ? 'playback.noNextMotion' : 'playback.noPrevMotion'))
+    return
+  }
+  const start = Date.parse(target.start) - MOTION_LEAD
+  go({ date: dayOf(start, timeZone.value), t: String(start) })
+  seek(start)
 }
 const canPrev = computed(() => {
   const p = position.value
-  const list = motion.value.length ? motion.value : recordings.value
-  return p !== undefined && list.some((r) => r.start < p - 3000)
+  return p !== undefined && (hasMotion.value || jumpList.value.some((r) => isBefore(r, p)))
 })
 const canNext = computed(() => {
   const p = position.value ?? dayFrom.value
-  const list = motion.value.length ? motion.value : recordings.value
-  return list.some((r) => r.start > p + 1000)
+  return hasMotion.value || jumpList.value.some((r) => isAfter(r, p))
 })
 
 async function screenshot() {
@@ -394,7 +418,7 @@ function onCalendarSelect(d: string) {
 
       <div class="controls">
         <NButton :disabled="!canPrev" data-test="prev-seg" @click="jump(-1)"
-          >‹ {{ t('playback.prev') }}</NButton
+          >‹ {{ t(hasMotion ? 'playback.prevMotion' : 'playback.prev') }}</NButton
         >
         <NButton
           type="primary"
@@ -408,7 +432,7 @@ function onCalendarSelect(d: string) {
           {{ state === 'playing' || state === 'waiting' ? '❚❚' : '▶' }}
         </NButton>
         <NButton :disabled="!canNext" data-test="next-seg" @click="jump(1)"
-          >{{ t('playback.next') }} ›</NButton
+          >{{ t(hasMotion ? 'playback.nextMotion' : 'playback.next') }} ›</NButton
         >
         <div class="now">
           <div class="clock" data-test="clock">{{ clock }}</div>
