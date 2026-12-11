@@ -18,8 +18,10 @@ type Spec struct {
 	Name string
 	Path string
 	// Args 在每次启动前调用，返回本次的参数，以及进程退出后的清理函数（例如吊销临时凭据）。
-	Args       func() (args []string, cleanup func())
-	Env        []string
+	Args func() (args []string, cleanup func())
+	Env  []string
+	// Dir 是工作目录，为空时继承当前目录
+	Dir        string
 	MaxBackoff time.Duration // 默认 30 秒
 	Log        *slog.Logger
 }
@@ -62,13 +64,19 @@ func runOnce(ctx context.Context, s Spec) error {
 	}
 	cmd := exec.CommandContext(ctx, s.Path, args...)
 	cmd.Env = append(os.Environ(), s.Env...)
+	cmd.Dir = s.Dir
+	setParentDeathSignal(cmd)
 	cmd.Cancel = func() error { return interrupt(cmd.Process) }
 	cmd.WaitDelay = 5 * time.Second
 	out := newLineLogger(s.Log, s.Name)
 	cmd.Stdout = out
 	cmd.Stderr = out
 	s.Log.Debug("process starting", "proc", s.Name)
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	bindToParent(cmd)
+	err := cmd.Wait()
 	out.flush()
 	return err
 }

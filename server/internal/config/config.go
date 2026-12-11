@@ -23,6 +23,11 @@ type Config struct {
 	LogLevel      slog.Level
 	// TrustedProxies 中的地址发来的 X-Forwarded-For 才被采信（docs/04 §4.2）。
 	TrustedProxies []netip.Prefix
+	// MediaMTX、FFmpeg 是可执行文件，默认在 PATH 中查找
+	MediaMTX string
+	FFmpeg   string
+	// RunDir 存放生成的 mediamtx.yml（含摄像头密码），应在 tmpfs 上
+	RunDir string
 }
 
 func FromEnv() (Config, error) {
@@ -37,6 +42,16 @@ func parse(getenv func(string) string) (Config, error) {
 		DataDir:       "/data",
 		RecordingsDir: "/recordings",
 		LogLevel:      slog.LevelInfo,
+		MediaMTX:      "mediamtx",
+		FFmpeg:        "ffmpeg",
+		RunDir:        "/run/easyeye",
+	}
+	for key, dst := range map[string]*string{
+		"EASYEYE_MEDIAMTX": &c.MediaMTX, "EASYEYE_FFMPEG": &c.FFmpeg, "EASYEYE_RUN_DIR": &c.RunDir,
+	} {
+		if v := getenv(key); v != "" {
+			*dst = v
+		}
 	}
 	if err := port(getenv, "EASYEYE_HTTP_PORT", 1, 65535, &c.HTTPPort); err != nil {
 		return Config{}, err

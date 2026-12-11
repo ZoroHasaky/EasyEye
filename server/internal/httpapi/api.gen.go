@@ -131,6 +131,9 @@ type Camera struct {
 	RoomId int64 `json:"roomId"`
 	Sort   int   `json:"sort"`
 
+	// Status 实时状态，每 5 秒更新一次（docs/03 §2.5）。摄像头已停用、或者媒体引擎刚启动还没有采集到时不返回
+	Status *CameraStatus `json:"status,omitempty"`
+
 	// StreamInfo 最近一次连接测试的结果。添加时没有测试过则为空对象
 	StreamInfo CameraStreamInfo `json:"streamInfo"`
 
@@ -169,6 +172,20 @@ type CameraInput struct {
 
 	// Username 填写时优先于地址中的用户名
 	Username *string `json:"username,omitempty"`
+}
+
+// CameraStatus 实时状态，每 5 秒更新一次（docs/03 §2.5）。摄像头已停用、或者媒体引擎刚启动还没有采集到时不返回
+type CameraStatus struct {
+	// BitrateKbps 从摄像头收到的主码流码率
+	BitrateKbps int `json:"bitrateKbps"`
+
+	// Online 主码流已拉到
+	Online    bool `json:"online"`
+	Recording bool `json:"recording"`
+	SubOnline bool `json:"subOnline"`
+
+	// Viewers 正在观看主码流和子码流的客户端数
+	Viewers int `json:"viewers"`
 }
 
 // CameraStreamInfo 最近一次连接测试的结果。添加时没有测试过则为空对象

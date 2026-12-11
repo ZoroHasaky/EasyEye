@@ -15,8 +15,13 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.HTTPPort != 8800 || c.DataDir != "/data" || c.RecordingsDir != "/recordings" || c.LogLevel != slog.LevelInfo {
+	if c.HTTPPort != 8800 || c.DataDir != "/data" || c.RecordingsDir != "/recordings" || c.LogLevel != slog.LevelInfo ||
+		c.MediaMTX != "mediamtx" || c.FFmpeg != "ffmpeg" || c.RunDir != "/run/easyeye" {
 		t.Fatalf("unexpected defaults: %+v", c)
+	}
+	c, err = parse(env(map[string]string{"EASYEYE_MEDIAMTX": "/opt/mtx", "EASYEYE_FFMPEG": "/opt/ffmpeg", "EASYEYE_RUN_DIR": "/tmp/r"}))
+	if err != nil || c.MediaMTX != "/opt/mtx" || c.FFmpeg != "/opt/ffmpeg" || c.RunDir != "/tmp/r" {
+		t.Fatalf("binary overrides: %+v %v", c, err)
 	}
 }
 

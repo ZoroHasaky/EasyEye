@@ -77,6 +77,15 @@ type Service struct {
 
 	cacheMu sync.Mutex
 	cache   map[[32]byte]cachedProbe
+
+	// OnChange 在摄像头新建、修改、删除后调用，用于让 MediaMTX 立即同步路径（docs/03 §2.4）
+	OnChange func()
+}
+
+func (s *Service) changed() {
+	if s.OnChange != nil {
+		s.OnChange()
+	}
 }
 
 type cachedProbe struct {
@@ -299,6 +308,7 @@ func (s *Service) Create(ctx context.Context, in Input) (store.Camera, error) {
 	if err != nil {
 		return store.Camera{}, err
 	}
+	s.changed()
 	return s.Get(ctx, id)
 }
 
@@ -353,6 +363,7 @@ func (s *Service) Update(ctx context.Context, id int64, in Input) (store.Camera,
 	if err != nil {
 		return store.Camera{}, err
 	}
+	s.changed()
 	return s.Get(ctx, id)
 }
 
@@ -365,6 +376,7 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.changed()
 	return nil
 }
 

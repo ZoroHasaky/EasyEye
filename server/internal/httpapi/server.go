@@ -19,6 +19,7 @@ import (
 	"easyeye/internal/camera"
 	"easyeye/internal/db"
 	"easyeye/internal/db/store"
+	"easyeye/internal/engine"
 	"easyeye/internal/httpx"
 	"easyeye/internal/identity"
 	"easyeye/internal/sysinfo"
@@ -36,10 +37,17 @@ const (
 	settingExternalHosts = "network.external_hosts"
 )
 
+// MediaEngine 是媒体引擎（*engine.Engine）提供给接口的部分。测试中不启动媒体引擎时为 nil。
+type MediaEngine interface {
+	CameraStatus(id int64) (engine.Status, bool)
+	Healthy(ctx context.Context) error
+}
+
 type Deps struct {
 	DB       *db.DB
 	Auth     *auth.Service
 	Cameras  *camera.Service
+	Engine   MediaEngine
 	Identity *identity.Identity
 	Log      *slog.Logger
 	// RecordingsDir 在初始化向导中显示，并读取所在卷的空间
@@ -53,6 +61,7 @@ type Server struct {
 	db              *db.DB
 	auth            *auth.Service
 	cameras         *camera.Service
+	engine          MediaEngine
 	identity        *identity.Identity
 	log             *slog.Logger
 	recordingsDir   string
@@ -65,7 +74,7 @@ func NewServer(d Deps) *Server {
 	if _, err := time.LoadLocation(tz); err != nil || tz == "" || tz == "Local" {
 		tz = "Asia/Shanghai"
 	}
-	return &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, identity: d.Identity, log: d.Log,
+	return &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, engine: d.Engine, identity: d.Identity, log: d.Log,
 		recordingsDir: d.RecordingsDir, defaultTimezone: tz}
 }
 
@@ -234,8 +243,12 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := s.db.CheckWritable(ctx); err != nil {
-		s.log.Warn("health check failed", "check", "database", "err", err)
+	check, err := "database", s.db.CheckWritable(ctx)
+	if err == nil && s.engine != nil {
+		check, err = "mediamtx", s.engine.Healthy(ctx)
+	}
+	if err != nil {
+		s.log.Warn("health check failed", "check", check, "err", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte("unhealthy\n"))
 		return
