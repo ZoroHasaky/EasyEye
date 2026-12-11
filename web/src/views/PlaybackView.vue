@@ -683,8 +683,13 @@ function onCalendarSelect(d: string) {
   .day-btn::after {
     content: ' ▾';
   }
-  .legend {
+  .legend,
+  .label {
     display: none;
+  }
+  .now {
+    flex-basis: 100%;
+    order: -1;
   }
 }
 </style>

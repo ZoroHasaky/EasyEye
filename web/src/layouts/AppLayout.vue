@@ -170,13 +170,35 @@ async function onMenu(key: string) {
 }
 @media (max-width: 640px) {
   .top {
-    gap: 12px;
-    padding: 0 12px;
+    gap: 8px;
+    padding: 0 8px;
   }
+  .name,
   .en,
   .server,
   .user-name {
     display: none;
+  }
+  /* 导航项放不下时横向滚动，不换行 */
+  .nav {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-item {
+    flex: none;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+  .right {
+    margin-left: 0;
+  }
+  .user {
+    padding: 0 4px;
+  }
+  .avatar {
+    margin-right: 0;
   }
 }
 </style>

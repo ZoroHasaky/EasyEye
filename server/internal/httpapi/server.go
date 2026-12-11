@@ -90,6 +90,8 @@ func NewServer(d Deps) *Server {
 	s := &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, engine: d.Engine, identity: d.Identity, log: d.Log,
 		recordingsDir: d.RecordingsDir, liveRecordings: d.LiveRecordings, storage: d.Storage, defaultTimezone: tz}
 	s.hub = &hub{s: s, conns: map[*wsConn]struct{}{}}
+	// 启动时就开始采样 CPU，打开系统状态页时直接有数值，不用等一个采样周期
+	s.cpu.start()
 	return s
 }
 

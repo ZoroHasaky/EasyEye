@@ -62,8 +62,8 @@ function draw() {
     const x1 = Math.min(width.value, xOf(r.end))
     if (x1 <= x0) return
     g.fillStyle = color
-    // 很短的录像也至少画 1 像素，否则看不见
-    g.fillRect(x0, TRACK_TOP, Math.max(1, x1 - x0), TRACK_HEIGHT)
+    // 很短的录像也至少画 2 像素，否则看不见
+    g.fillRect(x0, TRACK_TOP, Math.max(2, x1 - x0), TRACK_HEIGHT)
   }
   for (const r of props.recordings) bar(r, COLORS.recording)
   for (const r of props.motion) bar(r, COLORS.motion)
