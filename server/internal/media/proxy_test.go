@@ -42,6 +42,9 @@ func fakeMTX(t *testing.T, cred mtx.Credential) *httptest.Server {
 			}
 			w.Header().Set("Set-Cookie", "mtx=1")
 			_, _ = io.WriteString(w, "#EXTM3U")
+		case r.Method == http.MethodGet && r.URL.Path == "/cam_1_main/video1_stream.m3u8":
+			// 会话已过期
+			w.WriteHeader(http.StatusUnauthorized)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -117,6 +120,11 @@ func TestHLSProxy(t *testing.T) {
 	}
 	if rec.Header().Get("Set-Cookie") != "" {
 		t.Fatal("MediaMTX cookie forwarded to client")
+	}
+	rec = httptest.NewRecorder()
+	p.HLS(rec, httptest.NewRequest(http.MethodGet, "/x", nil), "cam_1_main", "video1_stream.m3u8")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("expired session: status %d, want 404", rec.Code)
 	}
 	for _, bad := range []string{"../secret", "a/../../b", "x y"} {
 		rec = httptest.NewRecorder()

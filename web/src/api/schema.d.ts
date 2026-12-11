@@ -296,6 +296,101 @@ export interface paths {
         patch: operations["updateCamera"];
         trace?: never;
     };
+    "/cameras/{id}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 摄像头截图（需要 live 权限）
+         * @description 用于摄像头列表的缩略图（docs/03 §8.3）。从子码流（没有子码流时从主码流）解码一帧，宽度不超过 1280。
+         *     结果缓存 60 秒，缓存过期时先返回旧图，后台刷新。摄像头已停用或离线时返回 camera_offline（404）。
+         */
+        get: operations["getCameraSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/cameras/{id}/{stream}/whep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                stream: components["parameters"]["Stream"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 开始 WebRTC 预览（WHEP，需要 live 权限）
+         * @description 请求体是 SDP offer（不超过 64 KiB），返回 SDP answer，Location 头是会话地址 /api/v1/media/whep/{sid}。
+         *     摄像头已停用、离线或没有子码流时返回 camera_offline（404）。
+         */
+        post: operations["createWhepSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/whep/{sid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 结束 WebRTC 预览 */
+        delete: operations["deleteWhepSession"];
+        options?: never;
+        head?: never;
+        /**
+         * 补充 ICE 候选（trickle ICE）
+         * @description 只有创建会话的用户能操作，其他人和已结束的会话返回 404。
+         */
+        patch: operations["updateWhepSession"];
+        trace?: never;
+    };
+    "/media/cameras/{id}/{stream}/hls/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                stream: components["parameters"]["Stream"];
+                /** @description 从 index.m3u8 开始，之后是它引用的子播放列表和分片，可以包含 / */
+                file: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * LL-HLS 预览（需要 live 权限）
+         * @description 原样转发 MediaMTX 的 LL-HLS（docs/03 §8.2）。摄像头已停用或离线时返回 camera_offline（404）。
+         */
+        get: operations["getLiveHls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -617,6 +712,7 @@ export interface components {
     };
     parameters: {
         Id: number;
+        Stream: "main" | "sub";
     };
     requestBodies: never;
     headers: never;
@@ -1060,6 +1156,139 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Camera"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCameraSnapshot: {
+        parameters: {
+            query?: {
+                /** @description 为 true 时不使用缓存，用于屏蔽区域编辑器的底图 */
+                fresh?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JPEG 图片 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createWhepSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                stream: components["parameters"]["Stream"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/sdp": string;
+            };
+        };
+        responses: {
+            /** @description SDP answer */
+            201: {
+                headers: {
+                    /** @description 会话地址 */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/sdp": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWhepSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已结束 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWhepSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/trickle-ice-sdpfrag": string;
+            };
+        };
+        responses: {
+            /** @description 已转发 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getLiveHls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                stream: components["parameters"]["Stream"];
+                /** @description 从 index.m3u8 开始，之后是它引用的子播放列表和分片，可以包含 / */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 播放列表或分片 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 跳转到带 cookieCheck 参数的同一地址 */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

@@ -5,3 +5,6 @@ generate:
   chi-server: true
   strict-server: true
   models: true
+output-options:
+  # 媒体代理的请求和响应不是 JSON，手写 handler（media.go）
+  exclude-tags: [media]

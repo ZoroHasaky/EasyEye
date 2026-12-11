@@ -27,6 +27,8 @@ type Proxy struct {
 	Cred       mtx.Credential
 	// SessionURL 生成返回给客户端的会话地址，例如 /api/v1/media/whep/{id}
 	SessionURL func(id string) string
+	// Error 写错误响应，err 是下面的 Err* 之一。为空时写纯文本。
+	Error func(w http.ResponseWriter, r *http.Request, err error)
 
 	client *http.Client
 	mu     sync.Mutex
@@ -40,10 +42,43 @@ type session struct {
 	path     string
 }
 
-// ErrNotFound 表示会话不存在或不属于该用户。
-var ErrNotFound = errors.New("whep session not found")
+var (
+	ErrNotFound    = errors.New("whep session not found") // 会话不存在或不属于该用户
+	ErrOffline     = errors.New("stream is offline")      // MediaMTX 中该路径没有流
+	ErrBadRequest  = errors.New("bad media request")
+	ErrTooLarge    = errors.New("sdp too large")
+	ErrUnavailable = errors.New("media engine unavailable")
+)
 
 var safeSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+func (p *Proxy) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if p.Error != nil {
+		p.Error(w, r, err)
+		return
+	}
+	status := http.StatusBadGateway
+	switch err {
+	case ErrNotFound, ErrOffline:
+		status = http.StatusNotFound
+	case ErrBadRequest:
+		status = http.StatusBadRequest
+	case ErrTooLarge:
+		status = http.StatusRequestEntityTooLarge
+	}
+	http.Error(w, err.Error(), status)
+}
+
+// upstreamErr 把 MediaMTX 的错误状态码转为 Err*。
+func upstreamErr(code int) error {
+	switch code {
+	case http.StatusNotFound:
+		return ErrOffline
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return ErrBadRequest
+	}
+	return ErrUnavailable
+}
 
 func (p *Proxy) init() {
 	p.mu.Lock()
@@ -59,12 +94,12 @@ func (p *Proxy) init() {
 func (p *Proxy) WHEP(w http.ResponseWriter, r *http.Request, owner, mtxPath string) {
 	p.init()
 	if !safeSegment.MatchString(mtxPath) {
-		http.Error(w, "bad path", http.StatusBadRequest)
+		p.fail(w, r, ErrBadRequest)
 		return
 	}
 	offer, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 	if err != nil {
-		http.Error(w, "offer too large", http.StatusRequestEntityTooLarge)
+		p.fail(w, r, ErrTooLarge)
 		return
 	}
 	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, p.WebRTCBase+"/"+mtxPath+"/whep", strings.NewReader(string(offer)))
@@ -72,14 +107,14 @@ func (p *Proxy) WHEP(w http.ResponseWriter, r *http.Request, owner, mtxPath stri
 	req.SetBasicAuth(p.Cred.User, p.Cred.Pass)
 	resp, err := p.client.Do(req)
 	if err != nil {
-		http.Error(w, "media engine unavailable", http.StatusBadGateway)
+		p.fail(w, r, ErrUnavailable)
 		return
 	}
 	defer resp.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != http.StatusCreated {
-		// 404 通常表示摄像头离线（路径没有流）
-		w.WriteHeader(mapStatus(resp.StatusCode))
+		// 404 表示摄像头离线（路径没有流）
+		p.fail(w, r, upstreamErr(resp.StatusCode))
 		return
 	}
 	id := randID()
@@ -106,12 +141,12 @@ func (p *Proxy) WHEPSession(w http.ResponseWriter, r *http.Request, owner, id st
 	}
 	p.mu.Unlock()
 	if !ok {
-		http.Error(w, ErrNotFound.Error(), http.StatusNotFound)
+		p.fail(w, r, ErrNotFound)
 		return
 	}
 	target, err := p.resolve(s.location)
 	if err != nil {
-		http.Error(w, "bad session", http.StatusBadGateway)
+		p.fail(w, r, ErrUnavailable)
 		return
 	}
 	req, _ := http.NewRequestWithContext(r.Context(), r.Method, target, http.MaxBytesReader(w, r.Body, 64<<10))
@@ -124,11 +159,20 @@ func (p *Proxy) WHEPSession(w http.ResponseWriter, r *http.Request, owner, id st
 	req.SetBasicAuth(p.Cred.User, p.Cred.Pass)
 	resp, err := p.client.Do(req)
 	if err != nil {
-		http.Error(w, "media engine unavailable", http.StatusBadGateway)
+		p.fail(w, r, ErrUnavailable)
 		return
 	}
 	defer resp.Body.Close()
-	w.WriteHeader(mapStatus(resp.StatusCode))
+	if resp.StatusCode >= 300 {
+		// 会话在 MediaMTX 中已经结束（例如摄像头断线）时也是 404
+		if resp.StatusCode == http.StatusNotFound {
+			p.fail(w, r, ErrNotFound)
+		} else {
+			p.fail(w, r, upstreamErr(resp.StatusCode))
+		}
+		return
+	}
+	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 64<<10))
 }
 
@@ -160,12 +204,12 @@ func (p *Proxy) CloseOwner(owner string) int {
 func (p *Proxy) HLS(w http.ResponseWriter, r *http.Request, mtxPath, rest string) {
 	p.init()
 	if !safeSegment.MatchString(mtxPath) {
-		http.Error(w, "bad path", http.StatusBadRequest)
+		p.fail(w, r, ErrBadRequest)
 		return
 	}
 	for _, seg := range strings.Split(rest, "/") {
 		if !safeSegment.MatchString(seg) || seg == "." || seg == ".." {
-			http.Error(w, "bad path", http.StatusBadRequest)
+			p.fail(w, r, ErrBadRequest)
 			return
 		}
 	}
@@ -222,12 +266,33 @@ func (p *Proxy) hlsProxy() *httputil.ReverseProxy {
 		// LL-HLS 的阻塞式请求需要立即转发，不能缓冲
 		FlushInterval: -1,
 		ModifyResponse: func(resp *http.Response) error {
+			if resp.StatusCode == http.StatusUnauthorized {
+				// 服务端凭据总是有效的；MediaMTX 对过期的 HLS 会话（session 参数）也返回 401。
+				// 客户端需要重新请求 index.m3u8
+				return ErrNotFound
+			}
+			if resp.StatusCode >= 400 {
+				return upstreamErr(resp.StatusCode)
+			}
 			rewriteLocation(resp)
 			resp.Header.Del("Set-Cookie")
+			// 统一用 EasyEye 的 Cache-Control（no-store），不叠加 MediaMTX 的
+			resp.Header.Del("Cache-Control")
 			resp.Header.Del("Access-Control-Allow-Origin")
 			resp.Header.Del("Access-Control-Allow-Credentials")
 			return nil
 		},
+	}
+	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		switch err {
+		case ErrOffline, ErrBadRequest, ErrNotFound:
+		default:
+			if r.Context().Err() != nil {
+				return // 客户端已断开（例如 LL-HLS 阻塞请求被取消）
+			}
+			err = ErrUnavailable
+		}
+		p.fail(w, r, err)
 	}
 	p.hls[""] = rp
 	return rp
@@ -247,19 +312,6 @@ func (p *Proxy) resolve(location string) (string, error) {
 		return "", fmt.Errorf("unexpected session host %q", u.Host)
 	}
 	return u.String(), nil
-}
-
-func mapStatus(code int) int {
-	switch code {
-	case http.StatusOK, http.StatusNoContent, http.StatusCreated:
-		return code
-	case http.StatusNotFound:
-		return http.StatusNotFound
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
-		return http.StatusBadRequest
-	default:
-		return http.StatusBadGateway
-	}
 }
 
 func randID() string {

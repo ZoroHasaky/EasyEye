@@ -22,6 +22,7 @@ import (
 	"easyeye/internal/engine"
 	"easyeye/internal/httpx"
 	"easyeye/internal/identity"
+	"easyeye/internal/media"
 	"easyeye/internal/sysinfo"
 	"easyeye/internal/version"
 	"easyeye/internal/webui"
@@ -41,6 +42,9 @@ const (
 type MediaEngine interface {
 	CameraStatus(id int64) (engine.Status, bool)
 	Healthy(ctx context.Context) error
+	StreamPath(id int64, stream string) (string, bool)
+	Proxy() *media.Proxy
+	Snapshot(ctx context.Context, id int64, fresh bool) ([]byte, error)
 }
 
 type Deps struct {
@@ -209,6 +213,7 @@ func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutRespo
 	if err := s.auth.Logout(ctx, p); err != nil {
 		return nil, err
 	}
+	s.closeMediaSessions(p)
 	if p.ViaCookie {
 		return logoutWebResponse{secure: httpx.IsSecure(ctx)}, nil
 	}
@@ -291,6 +296,7 @@ func NewRouter(s *Server, trustedProxies []netip.Prefix) http.Handler {
 			},
 			ResponseErrorHandlerFunc: writeErr,
 		})
+		s.mediaRoutes(api, writeErr)
 		HandlerWithOptions(strict, ChiServerOptions{
 			BaseRouter: api,
 			// 路径参数、查询参数格式不对

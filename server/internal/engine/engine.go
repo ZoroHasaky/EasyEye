@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 
 	"easyeye/internal/camera"
 	"easyeye/internal/db/store"
+	"easyeye/internal/media"
 	"easyeye/internal/mtx"
 	"easyeye/internal/proc"
 )
@@ -86,6 +88,9 @@ type Engine struct {
 	status    map[int64]Status
 	lastBytes map[string]uint64
 	lastAt    time.Time
+
+	proxy *media.Proxy
+	snap  snapshots
 }
 
 func New(o Options) (*Engine, error) {
@@ -113,6 +118,13 @@ func New(o Options) (*Engine, error) {
 		status: map[int64]Status{}, lastBytes: map[string]uint64{},
 	}
 	e.api = newAPIClient(o.Ports.API, e.server)
+	e.proxy = &media.Proxy{
+		WebRTCBase: fmt.Sprintf("http://127.0.0.1:%d", o.Ports.WebRTC),
+		HLSBase:    fmt.Sprintf("http://127.0.0.1:%d", o.Ports.HLS),
+		Cred:       e.server,
+		SessionURL: func(id string) string { return "/api/v1/media/whep/" + id },
+	}
+	e.snap = snapshots{cache: map[int64]snapshot{}, inflight: map[int64]chan struct{}{}, sem: make(chan struct{}, maxSnapshotJobs)}
 	return e, nil
 }
 
@@ -372,7 +384,16 @@ func (e *Engine) reconcile(ctx context.Context) error {
 			delete(e.status, id)
 		}
 	}
+	alive := maps.Clone(e.specs)
 	e.mu.Unlock()
+	// 停用或删除的摄像头不再返回旧截图
+	e.snap.mu.Lock()
+	for id := range e.snap.cache {
+		if _, ok := alive[id]; !ok {
+			delete(e.snap.cache, id)
+		}
+	}
+	e.snap.mu.Unlock()
 	return errors.Join(errs...)
 }
 

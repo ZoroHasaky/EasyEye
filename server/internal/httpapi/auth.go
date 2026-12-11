@@ -42,6 +42,12 @@ var operationAccess = map[string]access{
 	"ListCameras": accessLoggedIn,
 	"GetCamera":   accessLoggedIn,
 	"ListRooms":   accessLoggedIn,
+	// 以下接口涉及单个摄像头，handler 中再用 authz.Can 检查 live 权限
+	"GetCameraSnapshot": accessLoggedIn,
+	"CreateWhepSession": accessLoggedIn,
+	"UpdateWhepSession": accessLoggedIn,
+	"DeleteWhepSession": accessLoggedIn,
+	"GetLiveHls":        accessLoggedIn,
 
 	"CreateCamera":   accessAdmin,
 	"UpdateCamera":   accessAdmin,
@@ -88,39 +94,48 @@ func userAgent(ctx context.Context) string {
 
 // authMiddleware 在每个接口执行前检查初始化状态、访问规则、登录状态和 CSRF。
 func (s *Server) authMiddleware(f StrictHandlerFunc, operationID string) StrictHandlerFunc {
-	rule := operationAccess[operationID]
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		if rule == 0 {
-			return nil, apierr.Internal(errors.New("no access rule for operation " + operationID))
-		}
-		if !s.auth.Initialized() && !setupOperations[operationID] {
-			return nil, errSetupRequired
-		}
-		ctx = context.WithValue(ctx, userAgentKey, r.UserAgent())
-		p, err := s.authenticate(ctx, w, r)
-		if err != nil && !errors.Is(err, auth.ErrUnauthorized) {
+		ctx, err := s.checkAccess(ctx, w, r, operationID)
+		if err != nil {
 			return nil, err
 		}
-		if rule == accessPublic {
-			if p != nil {
-				ctx = context.WithValue(ctx, principalKey, p)
-			}
-			return f(ctx, w, r, request)
-		}
-		if p == nil {
-			return nil, auth.ErrUnauthorized
-		}
-		if p.ViaCookie && unsafeMethod(r.Method) {
-			got := r.Header.Get(csrfHeader)
-			if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(p.CSRFToken)) != 1 {
-				return nil, errCSRF
-			}
-		}
-		if rule == accessAdmin && !authz.IsAdmin(p.User) {
-			return nil, errAdminOnly
-		}
-		return f(context.WithValue(ctx, principalKey, p), w, r, request)
+		return f(ctx, w, r, request)
 	}
+}
+
+// checkAccess 按 operationAccess 检查请求，返回带有请求方的 ctx。生成的接口和手写的媒体接口都用它。
+func (s *Server) checkAccess(ctx context.Context, w http.ResponseWriter, r *http.Request, operationID string) (context.Context, error) {
+	rule := operationAccess[operationID]
+	if rule == 0 {
+		return nil, apierr.Internal(errors.New("no access rule for operation " + operationID))
+	}
+	if !s.auth.Initialized() && !setupOperations[operationID] {
+		return nil, errSetupRequired
+	}
+	ctx = context.WithValue(ctx, userAgentKey, r.UserAgent())
+	p, err := s.authenticate(ctx, w, r)
+	if err != nil && !errors.Is(err, auth.ErrUnauthorized) {
+		return nil, err
+	}
+	if rule == accessPublic {
+		if p != nil {
+			ctx = context.WithValue(ctx, principalKey, p)
+		}
+		return ctx, nil
+	}
+	if p == nil {
+		return nil, auth.ErrUnauthorized
+	}
+	if p.ViaCookie && unsafeMethod(r.Method) {
+		got := r.Header.Get(csrfHeader)
+		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(p.CSRFToken)) != 1 {
+			return nil, errCSRF
+		}
+	}
+	if rule == accessAdmin && !authz.IsAdmin(p.User) {
+		return nil, errAdminOnly
+	}
+	return context.WithValue(ctx, principalKey, p), nil
 }
 
 func unsafeMethod(m string) bool {

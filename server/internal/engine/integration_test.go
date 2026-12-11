@@ -2,12 +2,18 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -68,6 +74,38 @@ func TestIntegrationWithMediaMTX(t *testing.T) {
 	anon := newAPIClient(e.o.Ports.API, mtx.Credential{User: "nobody", Pass: "wrong"})
 	if err := anon.ping(ctx); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("anonymous control API access: %v", err)
+	}
+
+	// LL-HLS 经代理拿到播放列表：第一次请求的 cookieCheck 跳转被改写回客户端路径
+	hlsRec := httptest.NewRecorder()
+	hlsReq := httptest.NewRequest(http.MethodGet, "/api/v1/media/cameras/1/main/hls/index.m3u8", nil)
+	e.Proxy().HLS(hlsRec, hlsReq, MainPath(1), "index.m3u8")
+	if loc := hlsRec.Header().Get("Location"); hlsRec.Code == http.StatusFound && strings.HasPrefix(loc, "/api/v1/media/cameras/1/main/hls/index.m3u8?") {
+		u, _ := url.Parse(loc)
+		hlsRec = httptest.NewRecorder()
+		hlsReq = httptest.NewRequest(http.MethodGet, loc, nil)
+		e.Proxy().HLS(hlsRec, hlsReq, MainPath(1), strings.TrimPrefix(u.Path, "/api/v1/media/cameras/1/main/hls/"))
+	}
+	if hlsRec.Code != http.StatusOK || !strings.HasPrefix(hlsRec.Body.String(), "#EXTM3U") {
+		t.Fatalf("hls: %d %v %q", hlsRec.Code, hlsRec.Header(), hlsRec.Body)
+	}
+
+	// 截图需要 ffmpeg
+	if ff, err := exec.LookPath(cmp.Or(os.Getenv("EASYEYE_TEST_FFMPEG"), "ffmpeg")); err == nil {
+		e.o.FFmpeg, _ = filepath.Abs(ff)
+		jpeg, err := e.Snapshot(ctx, 1, false)
+		if err != nil || len(jpeg) < 100 || jpeg[0] != 0xff || jpeg[1] != 0xd8 {
+			t.Fatalf("snapshot: %d bytes, %v", len(jpeg), err)
+		}
+		again, err := e.Snapshot(ctx, 1, false)
+		if err != nil || &again[0] != &jpeg[0] {
+			t.Fatalf("second snapshot should come from the cache: %v", err)
+		}
+		if _, err := e.Snapshot(ctx, 2, true); !errors.Is(err, ErrStreamUnavailable) {
+			t.Fatalf("unknown camera snapshot: %v", err)
+		}
+	} else {
+		t.Log("ffmpeg not found; snapshot not tested")
 	}
 
 	// 停用后路径被删除
