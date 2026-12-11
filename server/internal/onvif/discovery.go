@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,37 +26,74 @@ const discoveryAddr = "239.255.255.250:3702"
 
 // Discover 向局域网组播 WS-Discovery Probe（类型 NetworkVideoTransmitter），收集 wait 时间内的响应（docs/03 §3.3）。
 // 需要 host 网络；bridge 网络下收不到响应，返回空列表。
+//
+// 每块网卡各发一次：不指定网卡时组播从哪块网卡发出取决于路由，有 Docker 网桥的主机上常常不是局域网网卡，
+// 一个响应也收不到（M2-S1 在 fn 上发现）。Linux 上绑定了源地址的套接字，组播从拥有这个地址的网卡发出。
 func Discover(ctx context.Context, wait time.Duration) ([]Discovered, error) {
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{})
-	if err != nil {
-		return nil, err
+	addrs := multicastAddrs()
+	if len(addrs) == 0 {
+		addrs = []net.IP{nil} // 没有找到网卡时交给路由决定
 	}
-	defer conn.Close()
 	dst, err := net.ResolveUDPAddr("udp4", discoveryAddr)
 	if err != nil {
 		return nil, err
-	}
-	probe := probeMessage(newMessageID())
-	// UDP 可能丢包，发两次
-	for range 2 {
-		if _, err := conn.WriteToUDP(probe, dst); err != nil {
-			return nil, err
-		}
 	}
 	deadline := time.Now().Add(wait)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	_ = conn.SetReadDeadline(deadline)
+	probe := probeMessage(newMessageID())
+	type reply struct {
+		data []byte
+		from string
+	}
+	replies := make(chan reply, 64)
+	var (
+		wg        sync.WaitGroup
+		lastErr   error
+		listening int
+	)
+	for _, ip := range addrs {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		// UDP 可能丢包，发两次
+		sent := false
+		for range 2 {
+			if _, err := conn.WriteToUDP(probe, dst); err == nil {
+				sent = true
+			} else {
+				lastErr = err
+			}
+		}
+		if !sent {
+			conn.Close()
+			continue
+		}
+		_ = conn.SetReadDeadline(deadline)
+		listening++
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer conn.Close()
+			buf := make([]byte, 64<<10)
+			for {
+				n, from, err := conn.ReadFromUDP(buf)
+				if err != nil {
+					return // 超时
+				}
+				replies <- reply{append([]byte(nil), buf[:n]...), from.IP.String()}
+			}
+		}()
+	}
+	go func() { wg.Wait(); close(replies) }()
+
 	seen := map[string]int{}
 	var out []Discovered
-	buf := make([]byte, 64<<10)
-	for {
-		n, from, err := conn.ReadFromUDP(buf)
-		if err != nil {
-			break // 超时
-		}
-		for _, d := range ParseProbeMatches(buf[:n], from.IP.String()) {
+	for r := range replies {
+		for _, d := range ParseProbeMatches(r.data, r.from) {
 			if i, ok := seen[d.Address]; ok {
 				if out[i].Name == "" {
 					out[i].Name = d.Name
@@ -65,11 +103,35 @@ func Discover(ctx context.Context, wait time.Duration) ([]Discovered, error) {
 			seen[d.Address] = len(out)
 			out = append(out, d)
 		}
-		if ctx.Err() != nil {
-			break
-		}
+	}
+	if listening == 0 {
+		return nil, lastErr // 所有网卡都发不出去
 	}
 	return out, nil
+}
+
+// multicastAddrs 返回所有已启用、支持组播、不是回环的网卡上的 IPv4 地址。
+func multicastAddrs() []net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []net.IP
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagMulticast == 0 || ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
+				out = append(out, n.IP.To4())
+			}
+		}
+	}
+	return out
 }
 
 func newMessageID() string {
@@ -121,7 +183,8 @@ func ParseProbeMatches(data []byte, from string) []Discovered {
 				}
 			}
 		}
-		if d.XAddr == "" {
+		// 只要摄像头：同一个组播地址上，NAS、电脑、打印机也会响应 WS-Discovery（M2-S1 在 fn 上看到群晖回复 wsdp:Device）
+		if d.XAddr == "" || !strings.Contains(m.Types, "NetworkVideoTransmitter") {
 			continue
 		}
 		for _, s := range strings.Fields(m.Scopes) {

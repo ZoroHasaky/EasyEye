@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -289,6 +290,15 @@ func TestParseProbeMatches(t *testing.T) {
 	if len(got) != 1 || got[0].Address != "192.168.10.93" || got[0].Port != 2020 || got[0].Name != "TP-IPC" || got[0].Model != "C200" ||
 		got[0].XAddr != "http://192.168.10.93:2020/onvif/device_service" {
 		t.Fatalf("%+v", got)
+	}
+	// 真实设备的响应：TP-Link 摄像头（fn 上抓到，地址已替换）和同一网络中的群晖 NAS
+	real, _ := os.ReadFile("testdata/probematch-tplink.xml")
+	if got := ParseProbeMatches(real, "192.168.1.64"); len(got) != 1 || got[0].Port != 2020 || got[0].Name != "TP-IPC" {
+		t.Fatalf("tp-link reply %+v", got)
+	}
+	nas, _ := os.ReadFile("testdata/probematch-nas.xml")
+	if got := ParseProbeMatches(nas, "192.168.1.10"); len(got) != 0 {
+		t.Fatalf("a NAS is not a camera: %+v", got)
 	}
 	if ParseProbeMatches([]byte("garbage"), "1.2.3.4") != nil {
 		t.Fatal("garbage")
