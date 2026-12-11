@@ -422,7 +422,8 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
     <template #footer>
       <div class="footer">
         <NButton @click="emit('update:show', false)">{{ t('common.cancel') }}</NButton>
-        <template v-if="!editing && step === 1">
+        <template v-if="!editing && step === 0" />
+        <template v-else-if="!editing && step === 1">
           <NButton data-test="prev" @click="step = 0">{{ t('common.back') }}</NButton>
           <NButton type="primary" :loading="probing" data-test="next" @click="next">
             {{ t('cameras.probe.run') }}

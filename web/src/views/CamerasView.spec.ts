@@ -164,6 +164,9 @@ describe('CamerasView', () => {
     })
     const { router } = await mountView(CamerasView, '/cameras?add=1')
     // 默认就是局域网发现，打开时自动搜索
+    // 第 1 步只有“取消”：下一步由选择摄像头或读取码流触发
+    expect($('[data-test="submit"]')).toBeNull()
+    expect($('[data-test="next"]')).toBeNull()
     expect($('[data-test="found"]')?.textContent).toContain('192.168.10.93')
     expect($('[data-test="found-192.168.10.91"]')?.textContent).toContain('已添加')
     await click('[data-test="found-192.168.10.93"]')
