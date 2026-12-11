@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.easyeye.app.ui.EasyEyeTheme
 import com.easyeye.app.ui.nav.AppNav
 import dagger.hilt.android.AndroidEntryPoint
@@ -21,7 +23,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             EasyEyeTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+                // testTag 作为 resource-id 暴露，便于用 uiautomator 在真机和模拟器上做检查（dev/m3）
+                Scaffold(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) { padding ->
                     Box(Modifier.padding(padding)) { AppNav() }
                 }
             }

@@ -61,8 +61,11 @@ class NetworkTest {
 
     private fun client(current: CurrentServer): OkHttpClient {
         val http = HttpServerClient(base, json)
+        // 与 App 一致：客户端不跟随重定向，由 ServerInterceptor 只跟随同一服务器内的重定向
         return base
             .newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
             .addInterceptor(ServerInterceptor(current))
             .authenticator(TokenAuthenticator(current, http))
             .build()
@@ -101,6 +104,25 @@ class NetworkTest {
         val req = web.takeRequest()
         assertEquals("/api/v1/me", req.url.encodedPath)
         assertEquals("Bearer access-1", req.headers["Authorization"])
+    }
+
+    @Test
+    fun followsSameServerRedirectWithToken() {
+        // LL-HLS 播放列表的 cookieCheck 重定向
+        val current = FakeCurrent(address, Tokens("access-1", "refresh-1"))
+        client(current).newCall(Request.Builder().url(ApiHost.BASE_URL + "media/cameras/1/sub/hls/index.m3u8").build()).execute().use {
+            assertEquals(200, it.code)
+            assertEquals("1", it.request.url.queryParameter("cookieCheck"))
+        }
+    }
+
+    @Test
+    fun doesNotFollowRedirectToOtherHost() {
+        val current = FakeCurrent(address, Tokens("access-1", "refresh-1"))
+        client(current).newCall(Request.Builder().url(ApiHost.BASE_URL + "elsewhere").build()).execute().use {
+            assertEquals(302, it.code)
+        }
+        assertEquals(1, web.requestCount)
     }
 
     @Test

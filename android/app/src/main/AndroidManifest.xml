@@ -6,6 +6,10 @@
     <!-- 扫描登录和邀请二维码。没有相机的设备也能安装，手动输入地址 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- 截图保存到相册：Android 10 起通过 MediaStore 写入，不需要权限（docs/04 §8） -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- 令牌等数据不参与系统备份和设备迁移（docs/04 §4.3、docs/05 §3.2） -->
     <application
@@ -18,8 +22,10 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.EasyEye">
+        <!-- 横竖屏切换时不重建 Activity：正在播放的画面不断开 -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
