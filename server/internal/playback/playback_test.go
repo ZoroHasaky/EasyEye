@@ -46,6 +46,21 @@ func TestCutPoints(t *testing.T) {
 	}
 }
 
+// MediaMTX 的解码时间不从 0 开始：窗口时长不能受影响
+func TestWindowWithNonZeroDTS(t *testing.T) {
+	r := fakeRec(t0, 60, "a")
+	for i := range r.Cuts {
+		r.Cuts[i].DTS += 123456789
+	}
+	w, err := BuildWindow([]*Recording{r}, t0)
+	if err != nil || !w.End().Equal(t0.Add(60*time.Second)) {
+		t.Fatalf("end %v err %v", w.End(), err)
+	}
+	if sum, _ := extinfSum(w.Playlist(uri)); math.Abs(sum-60) > 0.01 {
+		t.Fatalf("EXTINF sum %.3f", sum)
+	}
+}
+
 func TestLivePlaylist(t *testing.T) {
 	a, b := fakeRec(t0, 60, "a"), fakeRec(t0.Add(60*time.Second), 30, "a")
 	b.Live = true

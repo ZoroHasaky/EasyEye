@@ -68,10 +68,9 @@ func (r *Recording) cutTime(i int) time.Duration {
 	return ticks(r.Cuts[i].DTS-r.Cuts[0].DTS, r.Timescale)
 }
 
-// playable 返回从第一个切分点起的时长。
-func (r *Recording) playable() time.Duration {
-	return max(0, r.Duration-ticks(r.Cuts[0].DTS, r.Timescale))
-}
+// playable 返回可以播放的时长。MediaMTX 的每个录像文件都从关键帧开始，所以第一个切分点就是第一帧，
+// Duration（从第一帧算起）就是从第一个切分点起的时长。解码时间不一定从 0 开始，不能用 Cuts[0].DTS 换算。
+func (r *Recording) playable() time.Duration { return r.Duration }
 
 // Window 是一段连续的录像，播放器把它当作一个点播列表（docs/03 §5.1）。
 // 窗口内的媒体时间与实际时间一一对应：实际时刻 = Start + 播放位置。

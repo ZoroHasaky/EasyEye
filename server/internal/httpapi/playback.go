@@ -57,6 +57,20 @@ func (s *Server) GetPlayback(ctx context.Context, req GetPlaybackRequestObject) 
 	if err != nil {
 		return nil, err
 	}
+	// at 在窗口结束处或之后（例如客户端播完后以 windowEnd 请求下一段）：取之后的下一段，不能返回同一个窗口
+	if !backward && !at.Before(w.End()) && !w.Live() {
+		last := w.Files[len(w.Files)-1]
+		next, err := q.FirstRecordingAfter(ctx, store.FirstRecordingAfterParams{CameraID: req.Id, AtMs: last.Start.UnixMilli()})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errNoRecording
+		}
+		if err != nil {
+			return nil, err
+		}
+		if w, err = s.buildWindow(ctx, req.Id, next); err != nil {
+			return nil, err
+		}
+	}
 	key := fmt.Sprintf("%d-%d", w.Files[0].ID, w.Files[len(w.Files)-1].ID)
 	return GetPlayback200JSONResponse(PlaybackWindow{
 		WindowStart: w.Start.In(at.Location()), WindowEnd: w.End().In(at.Location()),

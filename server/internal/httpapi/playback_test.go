@@ -95,6 +95,13 @@ func TestPlaybackFlow(t *testing.T) {
 		t.Fatalf("second file: %d %+v", rec.Code, pw)
 	}
 
+	// 播完后以 windowEnd 请求：得到下一段，不是同一个窗口
+	rec = ts.do(t, req{method: http.MethodGet, header: admin, path: "/api/v1/cameras/1/playback?at=" +
+		strings.ReplaceAll(pw.WindowEnd.Format(time.RFC3339Nano), "+", "%2B")})
+	if next := decode[PlaybackWindow](t, rec); rec.Code != http.StatusOK || next.Playlist == pw.Playlist || next.WindowStart.Minute() != 5 {
+		t.Fatalf("at windowEnd: %d %+v", rec.Code, next)
+	}
+
 	// 落在空隙里：forward 取之后的一段，backward 取之前的一段
 	rec = ts.do(t, req{method: http.MethodGet, header: admin, path: "/api/v1/cameras/1/playback?at=2026-12-11T10:02:00%2B08:00"})
 	if pw := decode[PlaybackWindow](t, rec); rec.Code != http.StatusOK || pw.WindowStart.Minute() != 5 || pw.Offset != 0 {

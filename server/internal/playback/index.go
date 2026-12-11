@@ -38,8 +38,7 @@ func FromIndex(row store.RecordingSegment, root string, live LiveSource) (*Recor
 		}
 		r.Timescale, r.Cuts, r.InitHash, r.Live = l.Timescale, l.Cuts, l.InitHash, true
 		// 能播放的部分到最后一个切分点为止，之后的还在录（Playlist 不列出最后一个分片）
-		last := l.Cuts[len(l.Cuts)-1]
-		r.Duration = ticks(last.DTS, l.Timescale)
+		r.Duration = ticks(l.Cuts[len(l.Cuts)-1].DTS-l.Cuts[0].DTS, l.Timescale)
 	default:
 		return nil, false
 	}
