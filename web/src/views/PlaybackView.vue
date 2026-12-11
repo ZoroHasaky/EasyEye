@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import PlaybackTimeline, { type Range } from '@/components/PlaybackTimeline.vue'
+import PlaybackTimeline, { type MotionRange, type Range } from '@/components/PlaybackTimeline.vue'
 import RecordingCalendar from '@/components/RecordingCalendar.vue'
 import { PlaybackController, SPEEDS, type PlaybackState } from '@/player/playback'
 import { saveScreenshot } from '@/player/screenshot'
@@ -34,7 +34,7 @@ const month = ref('')
 const calendarDays = ref<string[]>([])
 const calendarLoading = ref(false)
 const recordings = ref<Range[]>([])
-const motion = ref<Range[]>([])
+const motion = ref<MotionRange[]>([])
 const timelineError = ref('')
 const state = ref<PlaybackState>('idle')
 const playError = ref('')
@@ -121,7 +121,7 @@ async function loadTimeline() {
       end: Date.parse(r.end),
     })
     recordings.value = data.recordings.map(conv)
-    motion.value = data.motionEvents.map(conv)
+    motion.value = data.motionEvents.map((m) => ({ ...conv(m), peak: m.peak }))
     hasMotion.value ||= motion.value.length > 0
     timelineError.value = ''
   } catch (e) {
@@ -468,9 +468,10 @@ function onCalendarSelect(d: string) {
           </button>
           <span class="tl-sub">{{ recordings.length ? recordedText : t('playback.noRecordingDay') }}</span>
           <span class="legend">
-            <i class="lg rec" />{{ t('playback.legendRecording') }} <i class="lg none" />{{
-              t('playback.legendNone')
+            <i class="lg rec" />{{ t('playback.legendRecording') }} <i class="lg motion" />{{
+              t('playback.legendMotion')
             }}
+            <i class="lg none" />{{ t('playback.legendNone') }}
           </span>
         </div>
         <div v-if="timelineError" class="tl-error">{{ timelineError }}</div>
@@ -669,6 +670,9 @@ function onCalendarSelect(d: string) {
 }
 .lg.none {
   background: #1b2029;
+}
+.lg.motion {
+  background: #e6a23c;
 }
 .tl-error {
   font-size: 13px;
