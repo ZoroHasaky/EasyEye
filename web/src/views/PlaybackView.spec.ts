@@ -64,16 +64,17 @@ describe('PlaybackView', () => {
     expect(router.currentRoute.value.params.cameraId).toBe('1')
     await flushPromises()
     // 今天按家庭时区（上海）是 12 月 10 日，范围是当地 0 点到次日 0 点
-    const tl = calls.filter((c) => c.url.includes('/cameras/1/timeline')).at(-1)!
-    expect(query(tl)).toEqual({ from: '2026-12-09T16:00:00.000Z', to: '2026-12-10T16:00:00.000Z' })
+    // 每次请求都用家庭时区，包括第一次（设备时区可能不同，例如 CI 是 UTC）
+    const tls = calls.filter((c) => c.url.includes('/cameras/1/timeline'))
+    expect(tls.map(query)).toEqual([{ from: '2026-12-09T16:00:00.000Z', to: '2026-12-10T16:00:00.000Z' }])
     expect(wrapper.get('[data-test="day-title"]').text()).toBe('12月10日 星期四')
     expect(wrapper.text()).toContain('这一天共录像 10 小时 0 分')
     // 日历：有录像的日期可选
     expect(wrapper.get('[data-test="day-2026-12-09"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[data-test="day-2026-12-08"]').attributes('disabled')).toBeDefined()
     // 从这一天的开始请求回放
-    const pb = calls.find((c) => c.url.includes('/cameras/1/playback'))!
-    expect(query(pb).at).toBe('2026-12-09T16:00:00.000Z')
+    const pbs = calls.filter((c) => c.url.includes('/cameras/1/playback'))
+    expect(pbs.map((c) => query(c).at)).toEqual(['2026-12-09T16:00:00.000Z'])
   })
 
   it('opens another day from the calendar', async () => {

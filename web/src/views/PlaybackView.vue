@@ -27,7 +27,9 @@ const POSITION_TICK_MS = 250
 
 const loading = ref(!cams.loaded)
 const loadError = ref('')
+// 家庭时区在日历接口返回后才知道。在此之前不请求时间轴、不开始播放，否则人在外地时第一次请求会用错日期
 const timeZone = ref(Intl.DateTimeFormat().resolvedOptions().timeZone)
+const tzKnown = ref(false)
 const month = ref('')
 const calendarDays = ref<string[]>([])
 const calendarLoading = ref(false)
@@ -98,6 +100,8 @@ async function loadCalendar() {
     calendarDays.value = []
   } finally {
     calendarLoading.value = false
+    // 日历接口失败时按浏览器的时区继续，页面仍然可用
+    tzKnown.value = true
   }
 }
 
@@ -133,21 +137,21 @@ watch(
   { immediate: true },
 )
 watch([month, cameraId], loadCalendar, { immediate: true })
-watch([cameraId, dayFrom], () => {
+watch([cameraId, dayFrom, tzKnown], () => {
   recordings.value = []
   motion.value = []
-  void loadTimeline()
+  if (tzKnown.value) void loadTimeline()
 })
 
 // 播放器跟随摄像头
 watch(
-  [cameraId, video],
-  ([id, v]) => {
+  [cameraId, video, tzKnown],
+  ([id, v, known]) => {
     player.value?.destroy()
     player.value = undefined
     position.value = undefined
     state.value = 'idle'
-    if (!id || !v) return
+    if (!id || !v || !known) return
     player.value = new PlaybackController(v, {
       cameraId: id,
       onChange: (s) => {
