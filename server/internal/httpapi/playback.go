@@ -27,7 +27,7 @@ func (s *Server) GetPlayback(ctx context.Context, req GetPlaybackRequestObject) 
 		return nil, err
 	}
 	at := req.Params.At
-	backward := req.Params.Direction != nil && *req.Params.Direction == Backward
+	backward := req.Params.Direction != nil && *req.Params.Direction == GetPlaybackParamsDirectionBackward
 	q := s.db.Queries()
 
 	// 起点：包含 at 的文件；没有时按方向取下一个或上一个

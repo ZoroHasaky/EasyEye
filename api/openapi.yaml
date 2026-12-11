@@ -471,7 +471,7 @@ paths:
       description: |
         返回 [from, to) 内有录像的时间段（docs/03 §4.4）。相邻录像文件间隔不超过 2 秒的合并为一段。
         正在写入的录像，结束时间最多滞后约 10 秒。范围最长 48 小时，否则返回 bad_request。
-        移动片段在 M2-S3 加入，在此之前 motionEvents 总是空数组。
+        motionEvents 是与 [from, to) 重叠的移动片段，不裁剪（docs/03 §7.3）；进行中的片段 end 为当前时刻、ongoing 为 true。
       parameters:
         - name: from
           in: query
@@ -492,6 +492,47 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Timeline"
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/{id}/motion-events:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [recordings]
+      operationId: listMotionEvents
+      summary: 上一个、下一个移动片段（需要 playback 权限）
+      description: |
+        direction=forward 返回开始时间晚于 at 的片段，按时间先后排序；backward 返回开始时间早于 at 的片段，
+        从近到远排序。用于“上一个 / 下一个移动片段”。没有时返回空数组。
+      parameters:
+        - name: at
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: direction
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [forward, backward]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 1
+      responses:
+        "200":
+          description: 移动片段
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MotionEvent"
         default:
           $ref: "#/components/responses/Error"
   /cameras/{id}/calendar:
@@ -1382,9 +1423,29 @@ components:
             $ref: "#/components/schemas/TimeRange"
         motionEvents:
           type: array
-          description: 移动片段（M2-S3）
+          description: 移动片段，按开始时间排序
           items:
-            $ref: "#/components/schemas/TimeRange"
+            $ref: "#/components/schemas/MotionEvent"
+    MotionEvent:
+      type: object
+      required: [id, start, end, peak, ongoing]
+      properties:
+        id:
+          type: integer
+          format: int64
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+          description: 进行中的片段为当前时刻
+        peak:
+          type: number
+          description: 峰值强度，变化像素占可检测区域比例的最大值（0～1）
+        ongoing:
+          type: boolean
+          description: 片段还在进行中
     TimeRange:
       type: object
       required: [start, end]

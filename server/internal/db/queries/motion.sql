@@ -21,3 +21,13 @@ ORDER BY start_ms;
 -- name: DeleteExpiredMotionEvents :execrows
 DELETE FROM motion_events
 WHERE end_ms IS NOT NULL AND end_ms < sqlc.arg(now_ms) - (SELECT c.retention_days FROM cameras c WHERE c.id = motion_events.camera_id) * 86400000;
+
+-- Events of one camera starting after at_ms, oldest first (next motion).
+-- name: MotionEventsAfter :many
+SELECT * FROM motion_events WHERE camera_id = sqlc.arg(camera_id) AND start_ms > sqlc.arg(at_ms)
+ORDER BY start_ms LIMIT sqlc.arg(max_rows);
+
+-- Events of one camera starting before at_ms, newest first (previous motion).
+-- name: MotionEventsBefore :many
+SELECT * FROM motion_events WHERE camera_id = sqlc.arg(camera_id) AND start_ms < sqlc.arg(at_ms)
+ORDER BY start_ms DESC LIMIT sqlc.arg(max_rows);

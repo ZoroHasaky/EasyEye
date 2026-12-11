@@ -375,9 +375,32 @@ export interface paths {
          * 时间轴（需要 playback 权限）
          * @description 返回 [from, to) 内有录像的时间段（docs/03 §4.4）。相邻录像文件间隔不超过 2 秒的合并为一段。
          *     正在写入的录像，结束时间最多滞后约 10 秒。范围最长 48 小时，否则返回 bad_request。
-         *     移动片段在 M2-S3 加入，在此之前 motionEvents 总是空数组。
+         *     motionEvents 是与 [from, to) 重叠的移动片段，不裁剪（docs/03 §7.3）；进行中的片段 end 为当前时刻、ongoing 为 true。
          */
         get: operations["getTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{id}/motion-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 上一个、下一个移动片段（需要 playback 权限）
+         * @description direction=forward 返回开始时间晚于 at 的片段，按时间先后排序；backward 返回开始时间早于 at 的片段，
+         *     从近到远排序。用于“上一个 / 下一个移动片段”。没有时返回空数组。
+         */
+        get: operations["listMotionEvents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1033,8 +1056,23 @@ export interface components {
             to: string;
             /** @description 有录像的时间段，按时间排序，已裁剪到 [from, to) */
             recordings: components["schemas"]["TimeRange"][];
-            /** @description 移动片段（M2-S3） */
-            motionEvents: components["schemas"]["TimeRange"][];
+            /** @description 移动片段，按开始时间排序 */
+            motionEvents: components["schemas"]["MotionEvent"][];
+        };
+        MotionEvent: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            start: string;
+            /**
+             * Format: date-time
+             * @description 进行中的片段为当前时刻
+             */
+            end: string;
+            /** @description 峰值强度，变化像素占可检测区域比例的最大值（0～1） */
+            peak: number;
+            /** @description 片段还在进行中 */
+            ongoing: boolean;
         };
         TimeRange: {
             /** Format: date-time */
@@ -1648,6 +1686,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Timeline"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMotionEvents: {
+        parameters: {
+            query: {
+                at: string;
+                direction: "forward" | "backward";
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 移动片段 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotionEvent"][];
                 };
             };
             default: components["responses"]["Error"];

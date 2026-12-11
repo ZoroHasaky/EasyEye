@@ -113,3 +113,85 @@ func (q *Queries) ListMotionEvents(ctx context.Context, arg ListMotionEventsPara
 	}
 	return items, nil
 }
+
+const motionEventsAfter = `-- name: MotionEventsAfter :many
+SELECT id, camera_id, start_ms, end_ms, peak_score FROM motion_events WHERE camera_id = ?1 AND start_ms > ?2
+ORDER BY start_ms LIMIT ?3
+`
+
+type MotionEventsAfterParams struct {
+	CameraID int64
+	AtMs     int64
+	MaxRows  int64
+}
+
+// Events of one camera starting after at_ms, oldest first (next motion).
+func (q *Queries) MotionEventsAfter(ctx context.Context, arg MotionEventsAfterParams) ([]MotionEvent, error) {
+	rows, err := q.db.QueryContext(ctx, motionEventsAfter, arg.CameraID, arg.AtMs, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MotionEvent{}
+	for rows.Next() {
+		var i MotionEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.CameraID,
+			&i.StartMs,
+			&i.EndMs,
+			&i.PeakScore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const motionEventsBefore = `-- name: MotionEventsBefore :many
+SELECT id, camera_id, start_ms, end_ms, peak_score FROM motion_events WHERE camera_id = ?1 AND start_ms < ?2
+ORDER BY start_ms DESC LIMIT ?3
+`
+
+type MotionEventsBeforeParams struct {
+	CameraID int64
+	AtMs     int64
+	MaxRows  int64
+}
+
+// Events of one camera starting before at_ms, newest first (previous motion).
+func (q *Queries) MotionEventsBefore(ctx context.Context, arg MotionEventsBeforeParams) ([]MotionEvent, error) {
+	rows, err := q.db.QueryContext(ctx, motionEventsBefore, arg.CameraID, arg.AtMs, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MotionEvent{}
+	for rows.Next() {
+		var i MotionEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.CameraID,
+			&i.StartMs,
+			&i.EndMs,
+			&i.PeakScore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

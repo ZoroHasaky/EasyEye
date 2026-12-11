@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"testing"
 	"time"
@@ -45,6 +46,53 @@ func TestTimelineAndCalendar(t *testing.T) {
 	}
 	if _, off := tl.Recordings[0].Start.Zone(); off != 8*3600 {
 		t.Errorf("times should use the offset of from: %v", tl.Recordings[0].Start)
+	}
+
+	// 移动片段：11 日 23:59:55 起跨到 12 日（不裁剪），12 日 08:01 一段，12 日 08:03 起还在进行中；13 日的不返回
+	addMotion := func(start time.Time, end *time.Time, peak float64) {
+		id, err := ts.s.db.Queries().CreateMotionEvent(ctx, store.CreateMotionEventParams{CameraID: 1, StartMs: start.UnixMilli(), PeakScore: peak})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if end != nil {
+			_ = ts.s.db.Queries().FinishMotionEvent(ctx, store.FinishMotionEventParams{EndMs: sql.NullInt64{Int64: end.UnixMilli(), Valid: true}, PeakScore: peak, ID: id})
+		}
+	}
+	addMotion(at(11, 23, 59, 55), ptr(at(12, 0, 0, 10)), 0.1)
+	addMotion(at(12, 8, 1, 0), ptr(at(12, 8, 1, 30)), 0.4)
+	addMotion(at(12, 8, 3, 0), nil, 0.2)
+	addMotion(at(13, 9, 0, 0), ptr(at(13, 9, 0, 5)), 0.3)
+	rec = ts.do(t, req{method: http.MethodGet, header: admin,
+		path: "/api/v1/cameras/1/timeline?from=2026-12-12T00:00:00%2B08:00&to=2026-12-13T00:00:00%2B08:00"})
+	tl = decode[Timeline](t, rec)
+	if m := tl.MotionEvents; len(m) != 3 || !m[0].Start.Equal(at(11, 23, 59, 55)) || m[1].Peak != 0.4 || m[1].Ongoing ||
+		!m[2].Ongoing || m[2].End.Before(m[2].Start) {
+		t.Fatalf("motion events %+v", tl.MotionEvents)
+	}
+
+	// 上一个、下一个移动片段
+	list := func(q string) []MotionEvent {
+		t.Helper()
+		rec := ts.do(t, req{method: http.MethodGet, header: admin, path: "/api/v1/cameras/1/motion-events?" + q})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", q, rec.Code, rec.Body)
+		}
+		return decode[[]MotionEvent](t, rec)
+	}
+	if m := list("at=2026-12-12T08:01:00%2B08:00&direction=forward"); len(m) != 1 || !m[0].Start.Equal(at(12, 8, 3, 0)) {
+		t.Fatalf("next %+v", m)
+	}
+	if m := list("at=2026-12-12T08:01:00%2B08:00&direction=backward&limit=5"); len(m) != 1 || !m[0].Start.Equal(at(11, 23, 59, 55)) {
+		t.Fatalf("previous %+v", m)
+	}
+	if m := list("at=2026-12-14T00:00:00%2B08:00&direction=forward"); len(m) != 0 {
+		t.Fatalf("after the last event %+v", m)
+	}
+	if rec := ts.do(t, req{method: http.MethodGet, header: admin, path: "/api/v1/cameras/1/motion-events?at=2026-12-14T00:00:00Z&direction=up"}); rec.Code != http.StatusBadRequest {
+		t.Errorf("bad direction: %d", rec.Code)
+	}
+	if rec := ts.do(t, req{method: http.MethodGet, header: admin, path: "/api/v1/cameras/9/motion-events?at=2026-12-14T00:00:00Z&direction=forward"}); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown camera: %d", rec.Code)
 	}
 
 	for _, q := range []string{
