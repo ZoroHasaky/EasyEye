@@ -1,19 +1,38 @@
 <script setup lang="ts">
-import { NAvatar, NButton, NDropdown, useMessage } from 'naive-ui'
-import { computed } from 'vue'
+import { NAlert, NAvatar, NButton, NDropdown, useMessage } from 'naive-ui'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
 import { LOGO_URL } from '@/utils/assets'
+import { formatDateTime } from '@/utils/format'
 
 // 登录后的页面外壳：顶部导航、服务器名称、用户菜单（渲染图 design/mockups/png/web-01-live.png）
 const { t } = useI18n()
 const router = useRouter()
 const message = useMessage()
 const session = useSessionStore()
+const cams = useCamerasStore()
 
-// 导航项随页面逐步补齐（docs/05 §2.2）
-const nav = computed(() => [{ name: 'live', label: t('nav.live') }])
+// 导航项随页面逐步补齐（docs/05 §2.2）。摄像头管理只有管理员可见
+const nav = computed(() => {
+  const items = [{ name: 'live', label: t('nav.live') }]
+  if (session.user?.role === 'admin') items.push({ name: 'cameras', label: t('nav.cameras') })
+  return items
+})
+
+// 实时推送：摄像头状态、存储提示、会话注销
+onMounted(() => cams.connect())
+onBeforeUnmount(() => cams.disconnect())
+
+const alertText = computed(() => {
+  const a = cams.alert
+  if (!a) return ''
+  if (a.level === 'critical') return t('alert.critical')
+  if (!a.deletedBefore) return t('alert.warningNoTime')
+  return t('alert.warning', { time: formatDateTime(a.deletedBefore) })
+})
 
 const displayName = computed(() => session.user?.displayName || session.user?.username || '')
 const initial = computed(() => [...displayName.value][0]?.toUpperCase() ?? '')
@@ -21,6 +40,7 @@ const menu = computed(() => [{ key: 'logout', label: t('user.logout') }])
 
 async function onMenu(key: string) {
   if (key !== 'logout') return
+  cams.disconnect()
   await session.logout()
   message.success(t('user.loggedOut'))
   await router.replace({ name: 'login' })
@@ -56,6 +76,14 @@ async function onMenu(key: string) {
         </NDropdown>
       </div>
     </header>
+    <NAlert
+      v-if="alertText"
+      :type="cams.alert?.level === 'critical' ? 'error' : 'warning'"
+      class="storage-alert"
+      data-test="storage-alert"
+    >
+      {{ alertText }}
+    </NAlert>
     <main class="content">
       <RouterView />
     </main>
@@ -128,6 +156,9 @@ async function onMenu(key: string) {
 .avatar {
   background: #4f8cff;
   margin-right: 8px;
+}
+.storage-alert {
+  border-radius: 0;
 }
 .content {
   flex: 1;

@@ -1,0 +1,432 @@
+<script setup lang="ts">
+import {
+  NAlert,
+  NButton,
+  NForm,
+  NFormItem,
+  NInput,
+  NInputNumber,
+  NModal,
+  NRadioButton,
+  NRadioGroup,
+  NSelect,
+  NSpin,
+  NStep,
+  NSteps,
+  NSwitch,
+} from 'naive-ui'
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { api, toApiError } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import type { components } from '@/api/schema'
+import ProbeResultView from '@/components/ProbeResult.vue'
+import type { Camera, Room } from '@/stores/cameras'
+import { formatBytes } from '@/utils/format'
+
+type ProbeResult = components['schemas']['ProbeResult']
+type CameraInput = components['schemas']['CameraInput']
+
+// 添加或修改摄像头（docs/05 §2.5）。M1 只支持手动填写 RTSP 地址，局域网发现和 ONVIF 在 M2-W1 加入。
+// 添加分两步：填写地址并测试连接 → 查看检测结果、命名、设置录像。修改时所有字段在一页上，改了地址才需要重新测试。
+const props = defineProps<{
+  show: boolean
+  /** 修改的摄像头；不传时为添加 */
+  camera?: Camera
+  rooms: Room[]
+  /** 录像盘剩余空间，用于估算保留天数需要的空间 */
+  freeBytes?: number
+  /** 这台摄像头的平均码率（修改时才有） */
+  bitrateKbps?: number
+}>()
+const emit = defineEmits<{ 'update:show': [boolean]; saved: [Camera, boolean] }>()
+const { t, te } = useI18n()
+
+const editing = computed(() => !!props.camera)
+const step = ref(1)
+const busy = ref(false)
+const probing = ref(false)
+const error = ref('')
+const probe = ref<ProbeResult>()
+/** 测试结果对应的地址和账号，改了之后需要重新测试 */
+const probedKey = ref('')
+
+const mainUrl = ref('')
+const subUrl = ref('')
+const username = ref('')
+const password = ref('')
+const name = ref('')
+const roomId = ref<number | string>(0)
+const enabled = ref(true)
+const recordEnabled = ref(true)
+const retentionDays = ref(7)
+const recordAudio = ref(true)
+const motionEnabled = ref(true)
+const motionSensitivity = ref(5)
+
+const SENSITIVITY = { low: 3, medium: 5, high: 8 } as const
+const sensitivityLevel = computed({
+  get: () => (motionSensitivity.value <= 3 ? 'low' : motionSensitivity.value >= 8 ? 'high' : 'medium'),
+  set: (v: keyof typeof SENSITIVITY) => (motionSensitivity.value = SENSITIVITY[v]),
+})
+
+function reset() {
+  const c = props.camera
+  step.value = 1
+  error.value = ''
+  probe.value = undefined
+  probedKey.value = ''
+  mainUrl.value = c?.mainUrl ?? ''
+  subUrl.value = c?.subUrl ?? ''
+  username.value = c?.username ?? ''
+  password.value = ''
+  name.value = c?.name ?? ''
+  roomId.value = c?.roomId ?? 0
+  enabled.value = c?.enabled ?? true
+  recordEnabled.value = c?.recordEnabled ?? true
+  retentionDays.value = c?.retentionDays ?? 7
+  recordAudio.value = c?.recordAudio ?? true
+  motionEnabled.value = c?.motionEnabled ?? true
+  motionSensitivity.value = c?.motionSensitivity ?? 5
+}
+watch(
+  () => props.show,
+  (s) => s && reset(),
+  { immediate: true },
+)
+
+const connKey = computed(() =>
+  JSON.stringify([mainUrl.value.trim(), subUrl.value.trim(), username.value, password.value]),
+)
+const urlChanged = computed(
+  () =>
+    editing.value &&
+    (mainUrl.value.trim() !== (props.camera?.mainUrl ?? '') ||
+      subUrl.value.trim() !== (props.camera?.subUrl ?? '') ||
+      username.value !== (props.camera?.username ?? '') ||
+      password.value !== ''),
+)
+// 测试结果过期：地址或账号改过了
+const probeStale = computed(() => !!probe.value && probedKey.value !== connKey.value)
+
+const roomOptions = computed(() => [
+  { label: t('live.noRoom'), value: 0 },
+  ...props.rooms.map((r) => ({ label: r.name, value: r.id })),
+])
+
+async function runProbe(): Promise<boolean> {
+  error.value = ''
+  if (!mainUrl.value.trim()) {
+    error.value = t('cameras.form.required', { field: t('cameras.form.mainUrl') })
+    return false
+  }
+  probing.value = true
+  try {
+    const { data, error: e } = await api.POST('/cameras/probe', {
+      body: {
+        mainUrl: mainUrl.value.trim(),
+        subUrl: subUrl.value.trim() || undefined,
+        username: username.value || undefined,
+        password: password.value || undefined,
+        cameraId: props.camera?.id,
+      },
+    })
+    if (e || !data) throw toApiError(e)
+    probe.value = data
+    probedKey.value = connKey.value
+    return data.main.ok
+  } catch (e) {
+    error.value = errorMessage(toApiError(e), t, te)
+    return false
+  } finally {
+    probing.value = false
+  }
+}
+
+async function next() {
+  if (await runProbe()) step.value = 2
+}
+
+// 在房间下拉框中输入新名称时先创建房间
+async function resolveRoom(): Promise<number> {
+  if (typeof roomId.value === 'number') return roomId.value
+  const existing = props.rooms.find((r) => r.name === roomId.value)
+  if (existing) return existing.id
+  const { data, error: e } = await api.POST('/rooms', { body: { name: String(roomId.value).trim() } })
+  if (e || !data) throw toApiError(e)
+  return data.id
+}
+
+async function submit() {
+  error.value = ''
+  if (!name.value.trim()) {
+    error.value = t('cameras.form.required', { field: t('cameras.form.name') })
+    return
+  }
+  if (!editing.value && !probe.value?.main.ok) {
+    error.value = t('cameras.probe.required')
+    return
+  }
+  busy.value = true
+  try {
+    const room = await resolveRoom()
+    const body: CameraInput = {
+      name: name.value.trim(),
+      roomId: room,
+      enabled: enabled.value,
+      recordEnabled: recordEnabled.value,
+      retentionDays: retentionDays.value,
+      recordAudio: recordAudio.value,
+      motionEnabled: motionEnabled.value,
+      motionSensitivity: motionSensitivity.value,
+    }
+    if (!editing.value || urlChanged.value) {
+      body.mainUrl = mainUrl.value.trim()
+      body.subUrl = subUrl.value.trim()
+      body.username = username.value
+      // 修改时密码留空表示不改
+      if (!editing.value || password.value) body.password = password.value
+    }
+    const res = props.camera
+      ? await api.PATCH('/cameras/{id}', { params: { path: { id: props.camera.id } }, body })
+      : await api.POST('/cameras', { body })
+    if (res.error || !res.data) throw toApiError(res.error)
+    emit('saved', res.data, !editing.value)
+    emit('update:show', false)
+  } catch (e) {
+    error.value = errorMessage(toApiError(e), t, te)
+  } finally {
+    busy.value = false
+  }
+}
+
+// 按码率估算保留天数需要的空间（docs/03 §6.3）。添加时还没有码率，只在修改时显示
+const estimate = computed(() => {
+  if (!props.bitrateKbps || !recordEnabled.value) return undefined
+  const perDay = ((props.bitrateKbps * 1000) / 8) * 86400
+  const total = perDay * retentionDays.value
+  return {
+    text: t('cameras.storage.estimate', {
+      perDay: formatBytes(perDay),
+      days: retentionDays.value,
+      total: formatBytes(total),
+      free: props.freeBytes === undefined ? '-' : formatBytes(props.freeBytes),
+    }),
+    tight: props.freeBytes !== undefined && total > props.freeBytes,
+  }
+})
+
+const title = computed(() => (editing.value ? t('cameras.editTitle') : t('cameras.addTitle')))
+</script>
+
+<template>
+  <NModal
+    :show="show"
+    preset="card"
+    :title="title"
+    class="camera-dialog"
+    :mask-closable="false"
+    data-test="camera-dialog"
+    @update:show="emit('update:show', $event)"
+  >
+    <NSteps v-if="!editing" :current="step" size="small" class="steps">
+      <NStep :title="t('cameras.steps.connect')" />
+      <NStep :title="t('cameras.steps.settings')" />
+    </NSteps>
+
+    <NForm label-placement="left" label-width="96" :show-feedback="false" class="form" @submit.prevent>
+      <!-- 连接：添加的第 1 步；修改时始终显示 -->
+      <template v-if="editing || step === 1">
+        <NFormItem :label="t('cameras.form.mainUrl')" required>
+          <div class="field">
+            <NInput
+              v-model:value="mainUrl"
+              :placeholder="t('cameras.form.mainUrlPlaceholder')"
+              data-test="main-url"
+            />
+            <div class="help">{{ t('cameras.form.mainUrlHelp') }}</div>
+          </div>
+        </NFormItem>
+        <NFormItem :label="t('cameras.form.subUrl')">
+          <NInput
+            v-model:value="subUrl"
+            :placeholder="t('cameras.form.subUrlPlaceholder')"
+            data-test="sub-url"
+          />
+        </NFormItem>
+        <NFormItem :label="t('cameras.form.username')">
+          <NInput v-model:value="username" :input-props="{ autocomplete: 'off' }" data-test="username" />
+        </NFormItem>
+        <NFormItem :label="t('cameras.form.password')">
+          <NInput
+            v-model:value="password"
+            type="password"
+            show-password-on="click"
+            :placeholder="camera?.hasPassword ? t('cameras.form.passwordKeep') : ''"
+            :input-props="{ autocomplete: 'new-password' }"
+            data-test="password"
+          />
+        </NFormItem>
+        <NFormItem v-if="editing" label=" ">
+          <NButton :loading="probing" data-test="probe" @click="runProbe">{{
+            t('cameras.probe.run')
+          }}</NButton>
+        </NFormItem>
+      </template>
+
+      <div v-if="probing" class="probing"><NSpin size="small" /> {{ t('cameras.probe.running') }}</div>
+      <ProbeResultView
+        v-else-if="probe && (editing || step === 2 || !probe.main.ok)"
+        :result="probe"
+        :busy="probing"
+        class="probe"
+        :class="{ stale: probeStale }"
+        @rerun="runProbe"
+      />
+
+      <!-- 设置：添加的第 2 步；修改时始终显示 -->
+      <template v-if="editing || step === 2">
+        <NFormItem :label="t('cameras.form.name')" required>
+          <NInput
+            v-model:value="name"
+            :maxlength="32"
+            :placeholder="t('cameras.form.namePlaceholder')"
+            data-test="name"
+          />
+        </NFormItem>
+        <NFormItem :label="t('cameras.form.room')">
+          <NSelect v-model:value="roomId" :options="roomOptions" filterable tag data-test="room" />
+        </NFormItem>
+        <NFormItem v-if="editing" :label="t('cameras.form.enabled')">
+          <NSwitch v-model:value="enabled" data-test="enabled" />
+          <span class="help inline">{{ t('cameras.form.enabledHelp') }}</span>
+        </NFormItem>
+        <NFormItem :label="t('cameras.form.record')">
+          <NSwitch v-model:value="recordEnabled" data-test="record" />
+          <span class="inline">{{ t('cameras.form.retention') }}</span>
+          <NInputNumber
+            v-model:value="retentionDays"
+            :min="1"
+            :max="365"
+            :precision="0"
+            class="days"
+            data-test="retention"
+          >
+            <template #suffix>{{ t('cameras.form.days', { n: '' }).trim() }}</template>
+          </NInputNumber>
+        </NFormItem>
+        <NFormItem :label="t('cameras.form.recordAudio')">
+          <div class="field">
+            <NSwitch v-model:value="recordAudio" data-test="record-audio" />
+            <div class="help">{{ t('cameras.form.recordAudioHelp') }}</div>
+          </div>
+        </NFormItem>
+        <NFormItem :label="t('cameras.form.motion')">
+          <div class="field">
+            <div class="row">
+              <NSwitch v-model:value="motionEnabled" data-test="motion" />
+              <span class="inline">{{ t('cameras.form.sensitivity') }}</span>
+              <NRadioGroup v-model:value="sensitivityLevel" size="small" :disabled="!motionEnabled">
+                <NRadioButton value="low">{{ t('cameras.form.low') }}</NRadioButton>
+                <NRadioButton value="medium">{{ t('cameras.form.medium') }}</NRadioButton>
+                <NRadioButton value="high">{{ t('cameras.form.high') }}</NRadioButton>
+              </NRadioGroup>
+            </div>
+            <div class="help">{{ t('cameras.form.motionHelp') }}</div>
+          </div>
+        </NFormItem>
+        <NAlert
+          v-if="estimate"
+          :type="estimate.tight ? 'warning' : 'info'"
+          :show-icon="false"
+          class="estimate"
+        >
+          {{ estimate.text }}
+          <template v-if="estimate.tight">{{ t('cameras.storage.tight') }}</template>
+        </NAlert>
+      </template>
+    </NForm>
+
+    <NAlert v-if="error" type="error" :show-icon="false" class="error" data-test="error">{{ error }}</NAlert>
+
+    <template #footer>
+      <div class="footer">
+        <NButton @click="emit('update:show', false)">{{ t('common.cancel') }}</NButton>
+        <template v-if="!editing && step === 1">
+          <NButton type="primary" :loading="probing" data-test="next" @click="next">
+            {{ t('cameras.probe.run') }}
+          </NButton>
+        </template>
+        <template v-else-if="!editing">
+          <NButton data-test="prev" @click="step = 1">{{ t('common.back') }}</NButton>
+          <NButton type="primary" :loading="busy" data-test="submit" @click="submit">
+            {{ t('cameras.done') }}
+          </NButton>
+        </template>
+        <NButton v-else type="primary" :loading="busy" data-test="submit" @click="submit">
+          {{ t('cameras.saveChanges') }}
+        </NButton>
+      </div>
+    </template>
+  </NModal>
+</template>
+
+<style scoped>
+.steps {
+  margin-bottom: 20px;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+}
+.field > :deep(.n-input) {
+  align-self: stretch;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.help {
+  font-size: 12px;
+  color: var(--ee-text-2);
+}
+.inline {
+  margin-left: 12px;
+  margin-right: 8px;
+}
+.days {
+  width: 120px;
+}
+.probing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ee-text-2);
+}
+.probe.stale {
+  opacity: 0.5;
+}
+.error {
+  margin-top: 16px;
+}
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+</style>
+
+<style>
+.camera-dialog {
+  width: min(720px, calc(100vw - 32px));
+}
+</style>

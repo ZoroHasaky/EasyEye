@@ -19,6 +19,16 @@ export function errorMessage(e: ApiError, t: Translate, te: HasKey): string {
       const key = `errors.weak_password.${String(details.reason)}`
       return te(key) ? t(key) : t('errors.weak_password.common')
     }
+    case 'invalid_stream_url': {
+      const key = `errors.invalid_stream_url.${String(details.reason)}`
+      return te(key) ? t(key) : t('errors.invalid_stream_url.common')
+    }
+    case 'camera_no_video': {
+      const codecs = Array.isArray(details.codecs) ? details.codecs.join('、') : ''
+      return t('errors.camera_no_video', { codecs: codecs || '-' })
+    }
+    case 'camera_rtsp_error':
+      return t('errors.camera_rtsp_error', { status: String(details.status ?? '') })
     case 'bad_request':
       if (details.field === 'timezone') return t('errors.timezone')
       return t('errors.bad_request')
