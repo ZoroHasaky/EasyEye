@@ -481,6 +481,18 @@ export interface components {
             motionEnabled: boolean;
             motionSensitivity: number;
             streamInfo: components["schemas"]["CameraStreamInfo"];
+            status?: components["schemas"]["CameraStatus"];
+        };
+        /** @description 实时状态，每 5 秒更新一次（docs/03 §2.5）。摄像头已停用、或者媒体引擎刚启动还没有采集到时不返回 */
+        CameraStatus: {
+            /** @description 主码流已拉到 */
+            online: boolean;
+            subOnline: boolean;
+            recording: boolean;
+            /** @description 从摄像头收到的主码流码率 */
+            bitrateKbps: number;
+            /** @description 正在观看主码流和子码流的客户端数 */
+            viewers: number;
         };
         /** @description 新建时 name 和 mainUrl 必填；修改时只修改出现的字段 */
         CameraInput: {

@@ -11,7 +11,7 @@ import (
 )
 
 // toCamera 转换为接口格式。地址和账号只返回给管理员（docs/04 §5）。
-func toCamera(c store.Camera, admin bool) Camera {
+func (s *Server) toCamera(c store.Camera, admin bool) Camera {
 	out := Camera{
 		Id: c.ID, Name: c.Name, RoomId: c.RoomID.Int64, Sort: int(c.Sort), Enabled: c.Enabled == 1,
 		RecordEnabled: c.RecordEnabled == 1, RecordAudio: c.RecordAudio == 1, RetentionDays: int(c.RetentionDays),
@@ -21,6 +21,12 @@ func toCamera(c store.Camera, admin bool) Camera {
 	if admin {
 		hasPassword := len(c.PasswordEnc) > 0
 		out.MainUrl, out.SubUrl, out.Username, out.HasPassword = &c.MainUrl, &c.SubUrl, &c.Username, &hasPassword
+	}
+	if s.engine != nil {
+		if st, ok := s.engine.CameraStatus(c.ID); ok {
+			out.Status = &CameraStatus{Online: st.Online, SubOnline: st.SubOnline, Recording: st.Recording,
+				BitrateKbps: st.BitrateKbps, Viewers: st.Viewers}
+		}
 	}
 	return out
 }
@@ -76,7 +82,7 @@ func (s *Server) ListCameras(ctx context.Context, _ ListCamerasRequestObject) (L
 	out := ListCameras200JSONResponse{}
 	for _, c := range list {
 		if authz.Can(u, authz.View, c.ID) {
-			out = append(out, toCamera(c, authz.IsAdmin(u)))
+			out = append(out, s.toCamera(c, authz.IsAdmin(u)))
 		}
 	}
 	return out, nil
@@ -92,7 +98,7 @@ func (s *Server) GetCamera(ctx context.Context, req GetCameraRequestObject) (Get
 	if err != nil {
 		return nil, err
 	}
-	return GetCamera200JSONResponse(toCamera(c, authz.IsAdmin(u))), nil
+	return GetCamera200JSONResponse(s.toCamera(c, authz.IsAdmin(u))), nil
 }
 
 func (s *Server) CreateCamera(ctx context.Context, req CreateCameraRequestObject) (CreateCameraResponseObject, error) {
@@ -101,7 +107,7 @@ func (s *Server) CreateCamera(ctx context.Context, req CreateCameraRequestObject
 		return nil, err
 	}
 	s.log.Info("camera added", "camera", c.ID, "name", c.Name, "by", principal(ctx).User.Username)
-	return CreateCamera201JSONResponse(toCamera(c, true)), nil
+	return CreateCamera201JSONResponse(s.toCamera(c, true)), nil
 }
 
 func (s *Server) UpdateCamera(ctx context.Context, req UpdateCameraRequestObject) (UpdateCameraResponseObject, error) {
@@ -109,7 +115,7 @@ func (s *Server) UpdateCamera(ctx context.Context, req UpdateCameraRequestObject
 	if err != nil {
 		return nil, err
 	}
-	return UpdateCamera200JSONResponse(toCamera(c, true)), nil
+	return UpdateCamera200JSONResponse(s.toCamera(c, true)), nil
 }
 
 func (s *Server) DeleteCamera(ctx context.Context, req DeleteCameraRequestObject) (DeleteCameraResponseObject, error) {

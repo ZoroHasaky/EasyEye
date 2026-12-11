@@ -28,6 +28,18 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      # 集成测试启动真实的 MediaMTX（docs/07 §5），版本与镜像一致，校验 SHA-256
+      - name: 下载 MediaMTX
+        working-directory: ${{ runner.temp }}
+        run: |
+          v=v1.22.1
+          f=mediamtx_${v}_linux_amd64.tar.gz
+          base=https://github.com/bluenviron/mediamtx/releases/download/$v
+          curl -fsSLO "$base/$f"
+          curl -fsSLO "$base/checksums.sha256"
+          grep -E " \*?$f\$" checksums.sha256 | sha256sum -c -
+          tar -xzf "$f" mediamtx
+          echo "EASYEYE_TEST_MEDIAMTX=$RUNNER_TEMP/mediamtx" >> "$GITHUB_ENV"
       - run: go test -race ./...
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

@@ -3,14 +3,18 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +26,7 @@ import (
 	"easyeye/internal/camera"
 	"easyeye/internal/config"
 	"easyeye/internal/db"
+	"easyeye/internal/engine"
 	"easyeye/internal/httpapi"
 	"easyeye/internal/identity"
 	"easyeye/internal/logging"
@@ -36,6 +41,7 @@ commands:
   serve                     启动服务（默认）
   healthcheck               供 Docker HEALTHCHECK 调用
   setup-code                显示初始化码
+  hook <事件>               供 MediaMTX 钩子调用
   reset-password <用户名>   重置密码，并注销该用户的全部会话
   version                   显示版本号`
 
@@ -50,6 +56,8 @@ func main() {
 		err = serve()
 	case "healthcheck":
 		err = healthcheck()
+	case "hook":
+		err = hook(os.Args[2:])
 	case "setup-code":
 		err = setupCode()
 	case "reset-password":
@@ -124,8 +132,24 @@ func serve() error {
 	ports := mtx.PortsFromBase(cfg.MTXPortBase, cfg.WebRTCPort)
 	cameras := camera.NewService(database, box, camera.Validator{InternalPorts: ports.LoopbackOnly()})
 
+	eng, err := engine.New(engine.Options{
+		MediaMTX: cfg.MediaMTX, FFmpeg: cfg.FFmpeg, Ports: ports, RunDir: runDir(cfg.RunDir, log),
+		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, ICEInterfaces: iceInterfaces(),
+		AdditionalHosts: externalHosts(ctx, database), Debug: cfg.LogLevel <= slog.LevelDebug, Log: log,
+	})
+	if err != nil {
+		return err
+	}
+	// MediaMTX 在 ctx 结束后才停止；无论启动是否成功，都等它和中继退出
+	defer eng.Wait()
+	if err := eng.Start(ctx); err != nil {
+		stop()
+		return err
+	}
+	cameras.OnChange = eng.Trigger
+
 	server := httpapi.NewServer(httpapi.Deps{
-		DB: database, Auth: authSvc, Cameras: cameras, Identity: ident, Log: log,
+		DB: database, Auth: authSvc, Cameras: cameras, Engine: eng, Identity: ident, Log: log,
 		RecordingsDir: cfg.RecordingsDir, DefaultTimezone: os.Getenv("TZ"),
 	})
 	srv := &http.Server{
@@ -148,11 +172,83 @@ func serve() error {
 	case <-ctx.Done():
 	}
 
+	// 先停止接受请求，再停中继和 MediaMTX（由 ctx 触发，defer eng.Wait 等它们退出，docs/03 §1.3）
 	log.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	return nil
+}
+
+// runDir 返回存放 mediamtx.yml 的目录。compose 中 /run/easyeye 是 tmpfs；直接 docker run 时没有挂载，
+// 改用 /tmp 下的目录。
+func runDir(dir string, log *slog.Logger) string {
+	if err := os.MkdirAll(dir, 0o700); err == nil {
+		if f, err := os.CreateTemp(dir, ".probe"); err == nil {
+			f.Close()
+			os.Remove(f.Name())
+			return dir
+		}
+	}
+	fallback := filepath.Join(os.TempDir(), "easyeye-run")
+	log.Warn("run dir is not writable, using fallback", "dir", dir, "fallback", fallback)
+	return fallback
+}
+
+// iceInterfaces 默认只用默认路由所在的网卡做 WebRTC 候选地址（docs/03 §2.3）。找不到时用全部网卡。
+func iceInterfaces() []string {
+	if iface := engine.DefaultRouteInterface(); iface != "" {
+		return []string{iface}
+	}
+	return nil
+}
+
+// externalHosts 读取外网访问设置中的地址，去掉端口后作为 WebRTC 的附加候选地址（docs/02 §3.1）。
+func externalHosts(ctx context.Context, d *db.DB) []string {
+	var hosts []string
+	if err := d.GetSetting(ctx, "network.external_hosts", &hosts); err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		if host, _, err := net.SplitHostPort(h); err == nil {
+			h = host
+		}
+		if h = strings.Trim(h, "[]"); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// hook 由 MediaMTX 调用（runOnAvailable 等），把事件转给服务进程的内部接口。地址和令牌来自 MediaMTX 继承给
+// 钩子进程的环境变量，不出现在命令行中（docs/03 §1.4）。
+func hook(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: easyeye hook <event>")
+	}
+	body, _ := json.Marshal(map[string]string{
+		"event":           args[0],
+		"path":            os.Getenv("MTX_PATH"),
+		"segmentPath":     os.Getenv("MTX_SEGMENT_PATH"),
+		"segmentDuration": os.Getenv("MTX_SEGMENT_DURATION"),
+		"sourceType":      os.Getenv("MTX_SOURCE_TYPE"),
+	})
+	req, err := http.NewRequest(http.MethodPost, os.Getenv("EASYEYE_HOOK_URL"), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hook-Token", os.Getenv("EASYEYE_HOOK_TOKEN"))
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("hook rejected: HTTP %d", resp.StatusCode)
 	}
 	return nil
 }
@@ -164,7 +260,7 @@ func printSetupBanner(w io.Writer, code string, port int) {
 		"找不到这段日志时，执行 docker exec easyeye easyeye setup-code 查看。\n%s\n", line, port, code[:4], code[4:], line)
 }
 
-// healthcheck 供 Docker HEALTHCHECK 调用，由服务进程的 /healthz 检查数据库是否可写（M1-S4 起还检查 MediaMTX）。
+// healthcheck 供 Docker HEALTHCHECK 调用，由服务进程的 /healthz 检查数据库是否可写、MediaMTX 控制 API 是否可用。
 func healthcheck() error {
 	cfg, err := config.FromEnv()
 	if err != nil {

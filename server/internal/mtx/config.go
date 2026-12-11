@@ -139,13 +139,21 @@ func NewConfig(o Options) Config {
 			RecordPartDuration:         "1s",
 			RecordSegmentDuration:      fmt.Sprintf("%dm", o.SegmentMinutes),
 			RecordDeleteAfter:          "0s",
-			RunOnRecordSegmentCreate:   o.HookCommand + " segment-create",
-			RunOnRecordSegmentComplete: o.HookCommand + " segment-complete",
-			RunOnAvailable:             o.HookCommand + " path-available",
-			RunOnUnavailable:           o.HookCommand + " path-unavailable",
+			RunOnRecordSegmentCreate:   hook(o.HookCommand, "segment-create"),
+			RunOnRecordSegmentComplete: hook(o.HookCommand, "segment-complete"),
+			RunOnAvailable:             hook(o.HookCommand, "path-available"),
+			RunOnUnavailable:           hook(o.HookCommand, "path-unavailable"),
 		},
 		Paths: map[string]Path{},
 	}
+}
+
+// hook 返回钩子命令。HookCommand 为空时不设置钩子（测试中可执行文件是测试程序本身，不能被当作钩子运行）。
+func hook(prefix, event string) string {
+	if prefix == "" {
+		return ""
+	}
+	return prefix + " " + event
 }
 
 // Marshal 序列化为 YAML。不拼接字符串，避免注入（docs/04 §2）。
