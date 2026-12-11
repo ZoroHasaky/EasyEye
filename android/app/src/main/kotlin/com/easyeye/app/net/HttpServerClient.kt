@@ -29,7 +29,7 @@ import kotlin.coroutines.resumeWithException
  * [http] 是不带令牌、不带 Authenticator 的基础客户端。
  */
 class HttpServerClient(
-    private val http: OkHttpClient,
+    val http: OkHttpClient,
     private val json: Json,
 ) : InfoProbe,
     TokenRefresher {

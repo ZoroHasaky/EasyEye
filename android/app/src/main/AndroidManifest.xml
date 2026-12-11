@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 扫描登录和邀请二维码。没有相机的设备也能安装，手动输入地址 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- 令牌等数据不参与系统备份和设备迁移（docs/04 §4.3、docs/05 §3.2） -->
     <application

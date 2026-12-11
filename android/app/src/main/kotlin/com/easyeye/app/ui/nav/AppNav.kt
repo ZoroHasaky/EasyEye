@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,22 +22,38 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.easyeye.app.BuildConfig
 import com.easyeye.app.R
 import com.easyeye.app.lab.LabScreen
 import com.easyeye.app.server.Connection
 import com.easyeye.app.server.ConnectionManager
-import com.easyeye.app.server.ServerIdentity
+import com.easyeye.app.ui.onboarding.AddServerScreen
+import com.easyeye.app.ui.onboarding.LoginScreen
+import com.easyeye.app.ui.onboarding.OnboardingViewModel
+import com.easyeye.app.ui.onboarding.RegisterScreen
+import com.easyeye.app.ui.onboarding.ScanScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
-// 页面路由（docs/05 §3.4）。各页面在 M3-A2 起逐个替换占位内容。
+// 页面路由（docs/05 §3.4）
 @Serializable
 object Splash
 
 @Serializable
 object AddServer
 
+@Serializable
+object Scan
+
+/** 添加服务器时的登录（服务器还没有保存） */
+@Serializable
+object NewLogin
+
+@Serializable
+object Register
+
+/** 已保存的服务器会话失效后重新登录 */
 @Serializable
 object Login
 
@@ -61,19 +76,68 @@ class AppViewModel
 fun AppNav(vm: AppViewModel = hiltViewModel()) {
     val nav = rememberNavController()
     val conn by vm.connection.collectAsStateWithLifecycle()
+    // 添加流程（AddServer、Scan、NewLogin、Register）共用一个 ViewModel，跟随 Activity
+    val onboarding: OnboardingViewModel = hiltViewModel()
+    val ob by onboarding.state.collectAsStateWithLifecycle()
+
     // 没有服务器 → 添加服务器；没有令牌（含会话被注销）→ 登录；否则进入摄像头列表
-    val target: Any =
+    val root: Any =
         when {
             conn.status == Connection.Status.LOADING -> Splash
             conn.server == null -> AddServer
             !conn.loggedIn -> Login
             else -> Cameras
         }
-    LaunchedEffect(target) { if (target != Splash) nav.navigateRoot(target) }
+    LaunchedEffect(root) { if (root != Splash) nav.navigateRoot(root) }
+    // 核对完服务器后进入登录或注册
+    LaunchedEffect(ob.proceed) {
+        if (ob.proceed > 0) {
+            nav.navigate(if (ob.candidate?.inviteCode != null && ob.invite != null) Register else NewLogin) {
+                popUpTo(AddServer)
+            }
+        }
+    }
+
     NavHost(nav, startDestination = Splash) {
-        composable<Splash> { Centered { CircularProgressIndicator() } }
-        composable<AddServer> { Placeholder(stringResource(R.string.welcome_subtitle), conn, onLab = { nav.navigate(Lab) }) }
-        composable<Login> { Placeholder(stringResource(R.string.login_title), conn) }
+        composable<Splash> { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+        composable<AddServer> {
+            AddServerScreen(
+                state = ob,
+                onAddress = onboarding::setAddress,
+                onConnect = onboarding::connect,
+                onScan = {
+                    onboarding.clearError()
+                    nav.navigate(Scan)
+                },
+                onConfirmFingerprint = onboarding::confirmFingerprint,
+                onConfirmInsecure = onboarding::confirmInsecure,
+                onLab = if (BuildConfig.DEBUG) ({ nav.navigate(Lab) }) else null,
+            )
+        }
+        composable<Scan> {
+            ScanScreen { text ->
+                nav.popBackStack()
+                onboarding.onScanned(text)
+            }
+        }
+        composable<NewLogin> {
+            LoginScreen(ob, conn = null, onLogin = onboarding::login, onChangeServer = { nav.popBackStack() }, onRetry = {})
+        }
+        composable<Register> {
+            RegisterScreen(ob, onRegister = onboarding::register, onHaveAccount = {
+                onboarding.skipInvite()
+                nav.navigate(NewLogin) { popUpTo(AddServer) }
+            })
+        }
+        composable<Login> {
+            LoginScreen(
+                ob,
+                conn = conn,
+                onLogin = { u, p -> if (ob.candidate != null || onboarding.useSavedServer()) onboarding.login(u, p) },
+                onChangeServer = onboarding::changeServer,
+                onRetry = onboarding::retryConnection,
+            )
+        }
         composable<Cameras> { Placeholder(stringResource(R.string.cameras_title), conn) }
         composable<Lab> { LabScreen() }
     }
@@ -86,16 +150,11 @@ private fun NavHostController.navigateRoot(route: Any) {
     }
 }
 
-@Composable
-private fun Centered(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
-}
-
+// M3-A3 起替换为摄像头列表
 @Composable
 private fun Placeholder(
     title: String,
     conn: Connection,
-    onLab: (() -> Unit)? = null,
 ) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
@@ -103,13 +162,7 @@ private fun Placeholder(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge)
-        conn.server?.let {
-            Text(it.name)
-            Text(ServerIdentity.displayFingerprint(ServerIdentity.fingerprint(it.publicKey)))
-        }
+        conn.server?.let { Text(it.name) }
         Text(conn.address ?: conn.status.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (onLab != null) {
-            TextButton(onClick = onLab) { Text(stringResource(R.string.lab_entry)) }
-        }
     }
 }

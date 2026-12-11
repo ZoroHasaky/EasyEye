@@ -4,10 +4,7 @@ import com.easyeye.app.server.ServerRecord
 import com.easyeye.app.server.Tokens
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import mockwebserver3.Dispatcher
-import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.After
@@ -18,13 +15,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.security.KeyPair
-import java.security.KeyPairGenerator
-import java.security.Signature
 import java.util.Base64
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 
 private class FakeCurrent(
     override var address: String?,
@@ -45,74 +38,6 @@ private class FakeCurrent(
         tokens = null
         revoked = true
     }
-}
-
-/** 模拟 EasyEye 服务器：/system/info 带签名，/auth/refresh 轮换令牌，其他接口只接受当前访问令牌。 */
-private class FakeServer(
-    val serverId: String = "6f1c2a9e-3b7d-4e58-9a10-2c4d6e8f0a1b",
-    val keys: KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair(),
-) : Dispatcher() {
-    val publicKey: String = Base64.getEncoder().encodeToString(keys.public.encoded)
-    var validAccess = "access-1"
-    var validRefresh = "refresh-1"
-    val refreshCalls = AtomicInteger()
-
-    override fun dispatch(request: RecordedRequest): MockResponse {
-        val url = request.url
-        return when (url.encodedPath) {
-            "/api/v1/system/info" -> {
-                val nonce = url.queryParameter("nonce")!!
-                val sig =
-                    Signature.getInstance("SHA256withECDSA").run {
-                        initSign(keys.private)
-                        update("easyeye-info-v1|$nonce|$serverId".toByteArray())
-                        Base64.getEncoder().encodeToString(sign())
-                    }
-                json(
-                    """{"name":"我的家","version":"1.0.0","apiVersion":1,"setupRequired":false,"serverId":"$serverId",
-                    "publicKey":"$publicKey","fingerprint":"x","signature":"$sig","connection":{"external":false,"secure":false}}""",
-                )
-            }
-
-            "/api/v1/auth/refresh" -> {
-                refreshCalls.incrementAndGet()
-                Thread.sleep(100)
-                if (request.body!!.utf8().contains("\"$validRefresh\"")) {
-                    val n = refreshCalls.get() + 1
-                    validAccess = "access-$n"
-                    validRefresh = "refresh-$n"
-                    json(
-                        """{"accessToken":"$validAccess","accessTokenExpiresAt":"2026-12-11T00:00:00Z",
-                        "refreshToken":"$validRefresh","sessionExpiresAt":"2027-03-11T00:00:00Z"}""",
-                    )
-                } else {
-                    MockResponse
-                        .Builder()
-                        .code(401)
-                        .body("""{"error":{"code":"unauthorized","message":"x"}}""")
-                        .build()
-                }
-            }
-
-            else -> {
-                if (request.headers["Authorization"] ==
-                    "Bearer $validAccess"
-                ) {
-                    json("""{"ok":true}""")
-                } else {
-                    MockResponse.Builder().code(401).build()
-                }
-            }
-        }
-    }
-
-    private fun json(body: String) =
-        MockResponse
-            .Builder()
-            .code(200)
-            .addHeader("Content-Type", "application/json")
-            .body(body)
-            .build()
 }
 
 class NetworkTest {
