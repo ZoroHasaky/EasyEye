@@ -223,6 +223,7 @@ defineExpose({ screenshot, state, method, playingStream })
 <style scoped>
 .player {
   position: relative;
+  container-type: inline-size;
   aspect-ratio: 16 / 9;
   background: #000;
   border-radius: 6px;
@@ -289,6 +290,7 @@ defineExpose({ screenshot, state, method, playingStream })
   background: linear-gradient(transparent, rgb(0 0 0 / 65%));
 }
 .label {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -315,12 +317,19 @@ defineExpose({ screenshot, state, method, playingStream })
   border-radius: 3px;
 }
 .controls {
-  margin-left: auto;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
 }
 .grid .cam-name {
   font-size: 13px;
+}
+/* 格子太窄时（手机上的宫格）只留名称和必要的按钮 */
+@container (max-width: 360px) {
+  .tag,
+  .controls :deep(.wide-only) {
+    display: none;
+  }
 }
 </style>

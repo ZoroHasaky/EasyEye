@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
             @dblclick="open(c)"
           >
             <template #controls>
-              <NButton size="tiny" quaternary @click="screenshot(tiles[c.id])">
+              <NButton size="tiny" quaternary class="wide-only" @click="screenshot(tiles[c.id])">
                 {{ t('player.screenshot') }}
               </NButton>
               <NButton size="tiny" quaternary :data-test="`enlarge-${c.id}`" @click="open(c)">
