@@ -194,6 +194,119 @@ func (q *Queries) LastRecordingBefore(ctx context.Context, arg LastRecordingBefo
 	return i, err
 }
 
+const listDeletingRecordings = `-- name: ListDeletingRecordings :many
+SELECT id, path FROM recording_segments WHERE status = 'deleting'
+`
+
+type ListDeletingRecordingsRow struct {
+	ID   int64
+	Path string
+}
+
+func (q *Queries) ListDeletingRecordings(ctx context.Context) ([]ListDeletingRecordingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeletingRecordings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeletingRecordingsRow{}
+	for rows.Next() {
+		var i ListDeletingRecordingsRow
+		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExpiredRecordings = `-- name: ListExpiredRecordings :many
+SELECT r.id, r.path FROM recording_segments r JOIN cameras c ON c.id = r.camera_id
+WHERE r.status IN ('complete', 'damaged') AND r.end_ms < ?1 - c.retention_days * 86400000
+ORDER BY r.start_ms LIMIT ?2
+`
+
+type ListExpiredRecordingsParams struct {
+	NowMs   int64
+	MaxRows int64
+}
+
+type ListExpiredRecordingsRow struct {
+	ID   int64
+	Path string
+}
+
+// Finished files older than their camera's retention (docs/03 section 6.1). Deleted cameras keep their last setting.
+func (q *Queries) ListExpiredRecordings(ctx context.Context, arg ListExpiredRecordingsParams) ([]ListExpiredRecordingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredRecordings, arg.NowMs, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExpiredRecordingsRow{}
+	for rows.Next() {
+		var i ListExpiredRecordingsRow
+		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOldestRecordings = `-- name: ListOldestRecordings :many
+SELECT id, path, size_bytes, start_ms FROM recording_segments
+WHERE status IN ('complete', 'damaged') ORDER BY start_ms LIMIT ?1
+`
+
+type ListOldestRecordingsRow struct {
+	ID        int64
+	Path      string
+	SizeBytes int64
+	StartMs   int64
+}
+
+// Oldest finished files across all cameras (disk watermark, docs/03 section 6.2).
+func (q *Queries) ListOldestRecordings(ctx context.Context, maxRows int64) ([]ListOldestRecordingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOldestRecordings, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOldestRecordingsRow{}
+	for rows.Next() {
+		var i ListOldestRecordingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.SizeBytes,
+			&i.StartMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecordingFiles = `-- name: ListRecordingFiles :many
 SELECT id, path, status FROM recording_segments
 `
@@ -316,6 +429,81 @@ func (q *Queries) ListRecordingsFrom(ctx context.Context, arg ListRecordingsFrom
 		return nil, err
 	}
 	return items, nil
+}
+
+const markRecordingDeleting = `-- name: MarkRecordingDeleting :execrows
+UPDATE recording_segments SET status = 'deleting', updated_at = ? WHERE id = ? AND status IN ('complete', 'damaged')
+`
+
+type MarkRecordingDeletingParams struct {
+	UpdatedAt int64
+	ID        int64
+}
+
+func (q *Queries) MarkRecordingDeleting(ctx context.Context, arg MarkRecordingDeletingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markRecordingDeleting, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordingUsage = `-- name: RecordingUsage :many
+SELECT camera_id, CAST(SUM(size_bytes) AS INTEGER) AS bytes, CAST(MIN(start_ms) AS INTEGER) AS oldest_ms,
+       CAST(SUM(CASE WHEN start_ms >= ?1 THEN size_bytes ELSE 0 END) AS INTEGER) AS recent_bytes,
+       CAST(SUM(CASE WHEN start_ms >= ?1 THEN end_ms - start_ms ELSE 0 END) AS INTEGER) AS recent_ms
+FROM recording_segments WHERE status != 'deleting' GROUP BY camera_id
+`
+
+type RecordingUsageRow struct {
+	CameraID    int64
+	Bytes       int64
+	OldestMs    int64
+	RecentBytes int64
+	RecentMs    int64
+}
+
+func (q *Queries) RecordingUsage(ctx context.Context, sinceMs int64) ([]RecordingUsageRow, error) {
+	rows, err := q.db.QueryContext(ctx, recordingUsage, sinceMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RecordingUsageRow{}
+	for rows.Next() {
+		var i RecordingUsageRow
+		if err := rows.Scan(
+			&i.CameraID,
+			&i.Bytes,
+			&i.OldestMs,
+			&i.RecentBytes,
+			&i.RecentMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reopenRecording = `-- name: ReopenRecording :exec
+UPDATE recording_segments SET status = 'recording', cut_index = NULL, updated_at = ? WHERE id = ?
+`
+
+type ReopenRecordingParams struct {
+	UpdatedAt int64
+	ID        int64
+}
+
+func (q *Queries) ReopenRecording(ctx context.Context, arg ReopenRecordingParams) error {
+	_, err := q.db.ExecContext(ctx, reopenRecording, arg.UpdatedAt, arg.ID)
+	return err
 }
 
 const updateRecordingProgress = `-- name: UpdateRecordingProgress :exec

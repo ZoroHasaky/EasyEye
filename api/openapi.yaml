@@ -62,6 +62,23 @@ paths:
                 $ref: "#/components/schemas/SystemInfo"
         default:
           $ref: "#/components/responses/Error"
+  /system/status:
+    get:
+      tags: [system]
+      operationId: getSystemStatus
+      summary: 系统状态
+      description: |
+        系统状态页的数据（D-03）。CPU 和内存是宿主机的数值，只在 Linux 上提供；CPU 是最近 5 秒的平均值。
+        成员只能看到有权限的摄像头；存储用量和录像目录只返回给管理员。
+      responses:
+        "200":
+          description: 系统状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatus"
+        default:
+          $ref: "#/components/responses/Error"
   /setup/status:
     get:
       tags: [setup]
@@ -608,6 +625,23 @@ paths:
           description: 跳转到带 cookieCheck 参数的同一地址
         default:
           $ref: "#/components/responses/Error"
+  /ws:
+    get:
+      tags: [media]
+      operationId: openEvents
+      summary: 实时推送（WebSocket）
+      description: |
+        WebSocket 连接（docs/03 §9.3）。Web 握手时自动带 Cookie，浏览器的 Origin 必须同源；Android 在握手中带
+        Authorization 头。消息为 JSON：{"type": "...", "data": {...}}。
+        - camera.status：data 为 {id, status}，状态变化时推送；连接建立后先推送一次所有有权限的摄像头
+        - system.alert：data 为 StorageAlert，或 {level: null} 表示提示已解除
+        - session.revoked：当前会话已注销，之后服务端关闭连接
+        服务端每 30 秒发一次 ping，60 秒收不到 pong 就断开。客户端重连后应重新拉取完整状态。
+      responses:
+        "101":
+          description: 切换为 WebSocket
+        default:
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     Id:
@@ -640,6 +674,110 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    SystemStatus:
+      type: object
+      required: [version, uptimeSeconds, mediaEngine, recordingPaused, cameras]
+      properties:
+        version:
+          type: string
+        uptimeSeconds:
+          type: integer
+          format: int64
+        cpuPercent:
+          type: number
+          format: double
+        memory:
+          $ref: "#/components/schemas/MemoryUsage"
+        storage:
+          $ref: "#/components/schemas/StorageStatus"
+        mediaEngine:
+          type: string
+          enum: [ok, unavailable]
+        recordingPaused:
+          type: boolean
+          description: 存储空间不足，所有摄像头已暂停录像（docs/03 §6.2）
+        alert:
+          $ref: "#/components/schemas/StorageAlert"
+        cameras:
+          type: array
+          items:
+            $ref: "#/components/schemas/CameraSystemStatus"
+    MemoryUsage:
+      type: object
+      required: [totalBytes, availableBytes]
+      properties:
+        totalBytes:
+          type: integer
+          format: int64
+        availableBytes:
+          type: integer
+          format: int64
+    StorageStatus:
+      type: object
+      description: 录像卷的空间（管理员可见）
+      required: [dir, totalBytes, freeBytes, recordingsBytes, thresholdBytes]
+      properties:
+        dir:
+          type: string
+          examples: [/recordings]
+        totalBytes:
+          type: integer
+          format: int64
+        freeBytes:
+          type: integer
+          format: int64
+        recordingsBytes:
+          type: integer
+          format: int64
+          description: EasyEye 录像占用的空间
+        thresholdBytes:
+          type: integer
+          format: int64
+          description: 可用空间低于这个值时开始提前删除最旧的录像
+    StorageAlert:
+      type: object
+      required: [level, at]
+      properties:
+        level:
+          type: string
+          enum: [warning, critical]
+          description: warning：空间不足，已提前删除旧录像；critical：没有可删的录像，已暂停录像
+        deletedBefore:
+          type: string
+          format: date-time
+          description: 已提前删除这个时间之前的录像（warning）
+        at:
+          type: string
+          format: date-time
+    CameraSystemStatus:
+      type: object
+      required: [id, name, enabled, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        enabled:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/CameraStatus"
+        recordingsBytes:
+          type: integer
+          format: int64
+          description: 已用空间（管理员可见）
+        oldestRecording:
+          type: string
+          format: date-time
+        averageBitrateKbps:
+          type: integer
+          description: 近 24 小时录像的平均码率（管理员可见）
+        estimatedDays:
+          type: number
+          format: double
+          description: |
+            按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
+            录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。
     SystemInfo:
       type: object
       required: [name, version, apiVersion, setupRequired, serverId, publicKey, fingerprint, connection]

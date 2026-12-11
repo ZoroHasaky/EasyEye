@@ -24,6 +24,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 系统状态
+         * @description 系统状态页的数据（D-03）。CPU 和内存是宿主机的数值，只在 Linux 上提供；CPU 是最近 5 秒的平均值。
+         *     成员只能看到有权限的摄像头；存储用量和录像目录只返回给管理员。
+         */
+        get: operations["getSystemStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/setup/status": {
         parameters: {
             query?: never;
@@ -487,10 +508,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ws": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 实时推送（WebSocket）
+         * @description WebSocket 连接（docs/03 §9.3）。Web 握手时自动带 Cookie，浏览器的 Origin 必须同源；Android 在握手中带
+         *     Authorization 头。消息为 JSON：{"type": "...", "data": {...}}。
+         *     - camera.status：data 为 {id, status}，状态变化时推送；连接建立后先推送一次所有有权限的摄像头
+         *     - system.alert：data 为 StorageAlert，或 {level: null} 表示提示已解除
+         *     - session.revoked：当前会话已注销，之后服务端关闭连接
+         *     服务端每 30 秒发一次 ping，60 秒收不到 pong 就断开。客户端重连后应重新拉取完整状态。
+         */
+        get: operations["openEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SystemStatus: {
+            version: string;
+            /** Format: int64 */
+            uptimeSeconds: number;
+            /** Format: double */
+            cpuPercent?: number;
+            memory?: components["schemas"]["MemoryUsage"];
+            storage?: components["schemas"]["StorageStatus"];
+            /** @enum {string} */
+            mediaEngine: "ok" | "unavailable";
+            /** @description 存储空间不足，所有摄像头已暂停录像（docs/03 §6.2） */
+            recordingPaused: boolean;
+            alert?: components["schemas"]["StorageAlert"];
+            cameras: components["schemas"]["CameraSystemStatus"][];
+        };
+        MemoryUsage: {
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            availableBytes: number;
+        };
+        /** @description 录像卷的空间（管理员可见） */
+        StorageStatus: {
+            /** @example /recordings */
+            dir: string;
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            freeBytes: number;
+            /**
+             * Format: int64
+             * @description EasyEye 录像占用的空间
+             */
+            recordingsBytes: number;
+            /**
+             * Format: int64
+             * @description 可用空间低于这个值时开始提前删除最旧的录像
+             */
+            thresholdBytes: number;
+        };
+        StorageAlert: {
+            /**
+             * @description warning：空间不足，已提前删除旧录像；critical：没有可删的录像，已暂停录像
+             * @enum {string}
+             */
+            level: "warning" | "critical";
+            /**
+             * Format: date-time
+             * @description 已提前删除这个时间之前的录像（warning）
+             */
+            deletedBefore?: string;
+            /** Format: date-time */
+            at: string;
+        };
+        CameraSystemStatus: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            enabled: boolean;
+            status: components["schemas"]["CameraStatus"];
+            /**
+             * Format: int64
+             * @description 已用空间（管理员可见）
+             */
+            recordingsBytes?: number;
+            /** Format: date-time */
+            oldestRecording?: string;
+            /** @description 近 24 小时录像的平均码率（管理员可见） */
+            averageBitrateKbps?: number;
+            /**
+             * Format: double
+             * @description 按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
+             *     录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。
+             */
+            estimatedDays?: number;
+        };
         SystemInfo: {
             /**
              * @description 服务器名称，例如“我的家”
@@ -883,6 +1005,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 系统状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
                 };
             };
             default: components["responses"]["Error"];
@@ -1530,6 +1673,25 @@ export interface operations {
             };
             /** @description 跳转到带 cookieCheck 参数的同一地址 */
             302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    openEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 切换为 WebSocket */
+            101: {
                 headers: {
                     [name: string]: unknown;
                 };
