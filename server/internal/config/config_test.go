@@ -83,3 +83,19 @@ func TestInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestWebRTCHosts(t *testing.T) {
+	c, err := parse(env(map[string]string{"EASYEYE_WEBRTC_HOSTS": " 192.168.1.20, nas.example.com ,[fd00::5],"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.WebRTCHosts) != 3 || c.WebRTCHosts[0] != "192.168.1.20" || c.WebRTCHosts[1] != "nas.example.com" || c.WebRTCHosts[2] != "fd00::5" {
+		t.Fatalf("hosts: %q", c.WebRTCHosts)
+	}
+	// 带端口或网址的写法是常见的填错
+	for _, bad := range []string{"192.168.1.20:8189", "http://nas.example.com", "[::1]:8189", "nas example"} {
+		if _, err := parse(env(map[string]string{"EASYEYE_WEBRTC_HOSTS": bad})); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

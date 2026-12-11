@@ -93,6 +93,18 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// 目录不可写是 NAS 上最常见的部署问题（目录属主与 PUID/PGID 不一致）：启动时就说清楚，
+	// 否则数据库报错难懂，录像则是静默失败
+	for _, d := range []struct{ name, path, env string }{
+		{"data", cfg.DataDir, "DATA_DIR"}, {"recordings", cfg.RecordingsDir, "RECORDINGS_DIR"},
+	} {
+		if err := checkWritable(d.path); err != nil {
+			return fmt.Errorf("%s directory %s is not writable by uid %d gid %d (%w): make the host directory set as %s "+
+				"in .env owned by PUID:PGID, e.g. chown -R %d:%d <dir>", d.name, d.path, os.Getuid(), os.Getgid(), err, d.env,
+				os.Getuid(), os.Getgid())
+		}
+	}
+
 	database, err := db.Open(ctx, cfg.DBPath(), log)
 	if err != nil {
 		return err
@@ -149,7 +161,7 @@ func serve() error {
 	eng, err := engine.New(engine.Options{
 		MediaMTX: cfg.MediaMTX, FFmpeg: cfg.FFmpeg, Ports: ports, RunDir: runDir(cfg.RunDir, log),
 		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, Segments: indexer, RecordingPaused: storage.Paused, ICEInterfaces: iceInterfaces(),
-		AdditionalHosts: externalHosts(ctx, database), Debug: cfg.LogLevel <= slog.LevelDebug, Log: log,
+		AdditionalHosts: append(externalHosts(ctx, database), cfg.WebRTCHosts...), Debug: cfg.LogLevel <= slog.LevelDebug, Log: log,
 	})
 	if err != nil {
 		return err
@@ -196,6 +208,19 @@ func serve() error {
 		return err
 	}
 	return nil
+}
+
+// checkWritable 在目录中创建再删除一个临时文件。目录不存在时创建它。
+func checkWritable(dir string) error {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".easyeye-write-check-")
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return os.Remove(f.Name())
 }
 
 // runDir 返回存放 mediamtx.yml 的目录。compose 中 /run/easyeye 是 tmpfs；直接 docker run 时没有挂载，
@@ -323,6 +348,18 @@ func resetPassword(username string) error {
 	}
 	log := logging.New(os.Stderr, slog.LevelWarn)
 	ctx := context.Background()
+	// 目录不可写是 NAS 上最常见的部署问题（目录属主与 PUID/PGID 不一致）：启动时就说清楚，
+	// 否则数据库报错难懂，录像则是静默失败
+	for _, d := range []struct{ name, path, env string }{
+		{"data", cfg.DataDir, "DATA_DIR"}, {"recordings", cfg.RecordingsDir, "RECORDINGS_DIR"},
+	} {
+		if err := checkWritable(d.path); err != nil {
+			return fmt.Errorf("%s directory %s is not writable by uid %d gid %d (%w): make the host directory set as %s "+
+				"in .env owned by PUID:PGID, e.g. chown -R %d:%d <dir>", d.name, d.path, os.Getuid(), os.Getgid(), err, d.env,
+				os.Getuid(), os.Getgid())
+		}
+	}
+
 	database, err := db.Open(ctx, cfg.DBPath(), log)
 	if err != nil {
 		return err
