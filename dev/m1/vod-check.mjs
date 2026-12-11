@@ -84,6 +84,8 @@ const result = await evaluate(`(async () => {
   const hls = new Hls({ startPosition: win.offset })
   const errors = []
   hls.on(Hls.Events.ERROR, (_, d) => errors.push(d.details + (d.fatal ? ' (fatal)' : '')))
+  const tracks = []
+  hls.on(Hls.Events.BUFFER_CODECS, (_, d) => Object.entries(d).forEach(([k, v]) => tracks.push(k + ':' + v.codec)))
   hls.loadSource(win.playlist)
   hls.attachMedia(video)
   const t1 = performance.now()
@@ -103,7 +105,7 @@ const result = await evaluate(`(async () => {
   const q = video.getVideoPlaybackQuality()
   step('end', { currentTime: video.currentTime, ended: video.ended, windowLength: end, decoded: q.totalVideoFrames, dropped: q.droppedVideoFrames, real: real() })
   out.errors = errors
-  out.levels = hls.levels.map((l) => l.codecSet + ' ' + l.width + 'x' + l.height)
+  out.levels = tracks
   return out
 })()`)
 
