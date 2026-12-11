@@ -23,6 +23,7 @@ import com.easyeye.app.server.Onboarding
 import com.easyeye.app.server.ServerList
 import dagger.Module
 import dagger.Provides
+import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
@@ -51,6 +52,14 @@ annotation class ServerHttp
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class AppScope
+
+/** 不经过构造函数注入的地方（Compose 中创建的播放器）取服务器客户端。 */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface ServerHttpEntryPoint {
+    @ServerHttp
+    fun serverHttp(): OkHttpClient
+}
 
 @Module
 @InstallIn(SingletonComponent::class)

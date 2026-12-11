@@ -3,6 +3,7 @@ package com.easyeye.app.net
 import com.easyeye.app.server.Tokens
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 
@@ -60,15 +61,37 @@ class ServerInterceptor(
             request = request.newBuilder().header(AUTHORIZATION, "Bearer $token").build()
         }
         return try {
-            chain.proceed(request)
+            followSameOrigin(chain, request, address)
         } catch (e: IOException) {
             current.onRequestFailed(address)
             throw e
         }
     }
 
+    /**
+     * 客户端不跟随重定向（重定向可能把令牌带到别的主机）。唯一合法的重定向是 LL-HLS 的播放列表：
+     * MediaMTX 第一次请求时 302 到带 cookieCheck 参数的同一地址（docs/03 §8.2），这里只跟随同一服务器内的重定向。
+     */
+    private fun followSameOrigin(
+        chain: Interceptor.Chain,
+        first: Request,
+        address: String,
+    ): Response {
+        var request = first
+        repeat(MAX_REDIRECTS) {
+            val resp = chain.proceed(request)
+            if (!resp.isRedirect) return resp
+            val next = resp.header("Location")?.let { request.url.resolve(it) }
+            if (next == null || origin(next.toString()) != address) return resp
+            resp.close()
+            request = request.newBuilder().url(next).build()
+        }
+        return chain.proceed(request)
+    }
+
     companion object {
         const val AUTHORIZATION = "Authorization"
+        private const val MAX_REDIRECTS = 3
 
         fun origin(url: String): String {
             val u = url.toHttpUrl()

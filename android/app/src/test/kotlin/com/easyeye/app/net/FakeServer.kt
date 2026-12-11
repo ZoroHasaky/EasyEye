@@ -88,6 +88,24 @@ internal class FakeServer(
                 }
             }
 
+            // LL-HLS 播放列表：第一次请求 302 到带 cookieCheck 的同一地址（与 MediaMTX 相同）
+            "/api/v1/media/cameras/1/sub/hls/index.m3u8" -> {
+                when {
+                    request.headers["Authorization"] != "Bearer $validAccess" -> MockResponse.Builder().code(401).build()
+                    url.queryParameter("cookieCheck") == null -> redirect("/api/v1/media/cameras/1/sub/hls/index.m3u8?cookieCheck=1")
+                    else ->
+                        MockResponse
+                            .Builder()
+                            .code(200)
+                            .body("#EXTM3U")
+                            .build()
+                }
+            }
+
+            "/api/v1/elsewhere" -> {
+                redirect(redirectElsewhere)
+            }
+
             else -> {
                 if (request.headers["Authorization"] ==
                     "Bearer $validAccess"
@@ -99,6 +117,16 @@ internal class FakeServer(
             }
         }
     }
+
+    /** /api/v1/elsewhere 重定向的目标（其他主机） */
+    var redirectElsewhere = "http://192.0.2.1/steal"
+
+    private fun redirect(location: String) =
+        MockResponse
+            .Builder()
+            .code(302)
+            .addHeader("Location", location)
+            .build()
 
     private fun tokens() =
         json(

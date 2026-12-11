@@ -55,7 +55,6 @@ fun AddServerScreen(
     onScan: () -> Unit,
     onConfirmFingerprint: (Boolean) -> Unit,
     onConfirmInsecure: (Boolean) -> Unit,
-    onLab: (() -> Unit)?,
 ) {
     Column(
         Modifier
@@ -146,9 +145,6 @@ fun AddServerScreen(
             fontSize = 13.sp,
             textAlign = TextAlign.Center,
         )
-        if (onLab != null) {
-            TextButton(onClick = onLab) { Text(stringResource(R.string.lab_entry), fontSize = 12.sp) }
-        }
     }
 
     state.verifying?.let { FingerprintDialog(it, onConfirmFingerprint) }

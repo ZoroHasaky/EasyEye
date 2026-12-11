@@ -15,11 +15,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.easyeye.app.BuildConfig
-import com.easyeye.app.lab.LabScreen
 import com.easyeye.app.server.Connection
 import com.easyeye.app.server.ConnectionManager
 import com.easyeye.app.ui.cameras.HomeScreen
+import com.easyeye.app.ui.live.LiveScreen
 import com.easyeye.app.ui.onboarding.AddServerScreen
 import com.easyeye.app.ui.onboarding.LoginScreen
 import com.easyeye.app.ui.onboarding.OnboardingViewModel
@@ -53,8 +52,11 @@ object Login
 @Serializable
 object Cameras
 
+/** 实时预览 */
 @Serializable
-object Lab
+data class Live(
+    val cameraId: Long,
+)
 
 @HiltViewModel
 class AppViewModel
@@ -104,7 +106,6 @@ fun AppNav(vm: AppViewModel = hiltViewModel()) {
                 },
                 onConfirmFingerprint = onboarding::confirmFingerprint,
                 onConfirmInsecure = onboarding::confirmInsecure,
-                onLab = if (BuildConfig.DEBUG) ({ nav.navigate(Lab) }) else null,
             )
         }
         composable<Scan> {
@@ -131,9 +132,16 @@ fun AppNav(vm: AppViewModel = hiltViewModel()) {
                 onRetry = onboarding::retryConnection,
             )
         }
-        // 实时预览在 M3-A4 加入
-        composable<Cameras> { HomeScreen(onOpenCamera = {}) }
-        composable<Lab> { LabScreen() }
+        composable<Cameras> { HomeScreen(onOpenCamera = { nav.navigate(Live(it.id)) }) }
+        composable<Live> {
+            LiveScreen(
+                onBack = { nav.popBackStack() },
+                // 切换摄像头：替换当前页，返回时回到列表
+                onSwitch = { id -> nav.navigate(Live(id)) { popUpTo<Live> { inclusive = true } } },
+                // 回放在 M3-A5 加入
+                onPlayback = {},
+            )
+        }
     }
 }
 

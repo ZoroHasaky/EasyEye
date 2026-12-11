@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">易家看</string>
     <string name="login_title">登录</string>
-    <string name="lab_entry">播放验证（开发用）</string>
 
     <string name="back">返回</string>
     <string name="cancel">取消</string>
@@ -81,6 +80,38 @@
     <string name="tab_playback">回放</string>
     <string name="tab_me">我的</string>
     <string name="coming_soon">即将推出</string>
+
+    <!-- 实时预览（docs/05 §3.4，design/mockups app-a2、app-a6） -->
+    <string name="live_snapshot">截图</string>
+    <string name="live_muted">已静音</string>
+    <string name="live_sound_on">声音</string>
+    <string name="live_main">高清</string>
+    <string name="live_sub">流畅</string>
+    <string name="live_playback">回放</string>
+    <string name="live_fullscreen">全屏</string>
+    <string name="live_exit_fullscreen">退出全屏</string>
+    <string name="live_connecting">正在连接…</string>
+    <string name="live_reconnecting">重新连接中…</string>
+    <string name="live_offline">摄像头离线，正在等待重新上线</string>
+    <string name="live_disabled">摄像头已停用</string>
+    <string name="live_error">无法播放</string>
+    <string name="live_unsupported">这台手机不支持该摄像头的视频编码</string>
+    <string name="live_h265_fallback">这台手机不支持 H.265，已切换为流畅画质</string>
+    <string name="live_hls_fallback">WebRTC 连接不上，已改用 LL-HLS，延迟会高一些</string>
+    <string name="live_hls_unavailable">这台手机无法使用 WebRTC，已改用 LL-HLS，延迟会高一些</string>
+    <string name="live_sub_no_sound">流畅画质无声音，切换到高清可听声音</string>
+    <string name="live_saved">已保存到相册“易家看”</string>
+    <string name="live_save_failed">截图保存失败</string>
+    <string name="live_no_frame">还没有画面，稍后再截图</string>
+    <string name="live_storage_denied">没有存储权限，无法保存截图</string>
+    <string name="live_settings">摄像头设置</string>
+    <string name="live_admin">管理员</string>
+    <string name="live_record">7×24 录像</string>
+    <string name="live_record_sub">保留 %1$d 天</string>
+    <string name="live_motion">移动侦测</string>
+    <string name="live_motion_sub">灵敏度 %1$d · 屏蔽区域 %2$d 个</string>
+    <string name="live_switch">切换摄像头</string>
+    <string name="live_gone">摄像头不存在或已被删除</string>
 
     <!-- 错误（与 web/src/i18n 中的 errors 一致） -->
     <string name="err_unknown">出错了，请稍后重试</string>
