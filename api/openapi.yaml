@@ -436,6 +436,31 @@ paths:
           description: 已删除
         default:
           $ref: "#/components/responses/Error"
+  /cameras/{id}/motion-masks:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [cameras]
+      operationId: setMotionMasks
+      summary: 设置屏蔽区域（管理员）
+      description: |
+        整体替换摄像头的屏蔽区域（docs/03 §7.2）。屏蔽区域内的变化不算移动。最多 16 个多边形，每个 3～32 个顶点，
+        坐标是 0～1 的比例，原点在画面左上角。空数组表示不屏蔽。保存后移动侦测在几秒内按新区域重新开始。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MotionMasksInput"
+      responses:
+        "200":
+          description: 修改后的摄像头
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Camera"
+        default:
+          $ref: "#/components/responses/Error"
   /cameras/{id}/timeline:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -671,6 +696,7 @@ paths:
         Authorization 头。消息为 JSON：{"type": "...", "data": {...}}。
         - camera.status：data 为 {id, status}，状态变化时推送；连接建立后先推送一次所有有权限的摄像头
         - system.alert：data 为 StorageAlert，或 {level: null} 表示提示已解除
+        - motion.start、motion.end：data 为 MotionNotice，移动片段开始和结束时推送给有回放权限的连接
         - session.revoked：当前会话已注销，之后服务端关闭连接
         服务端每 30 秒发一次 ping，60 秒收不到 pong 就断开。客户端重连后应重新拉取完整状态。
       responses:
@@ -1053,7 +1079,7 @@ components:
     Camera:
       type: object
       required:
-        [id, name, roomId, sort, enabled, recordEnabled, recordAudio, retentionDays, motionEnabled, motionSensitivity, streamInfo]
+        [id, name, roomId, sort, enabled, recordEnabled, recordAudio, retentionDays, motionEnabled, motionSensitivity, motionMasks, streamInfo]
       properties:
         id:
           type: integer
@@ -1098,10 +1124,61 @@ components:
           type: integer
           minimum: 1
           maximum: 10
+        motionMasks:
+          type: array
+          description: 屏蔽区域，见 setMotionMasks
+          items:
+            $ref: "#/components/schemas/MotionMask"
         streamInfo:
           $ref: "#/components/schemas/CameraStreamInfo"
         status:
           $ref: "#/components/schemas/CameraStatus"
+    MotionMask:
+      type: array
+      description: 多边形的顶点，按顺序连接
+      minItems: 3
+      maxItems: 32
+      items:
+        $ref: "#/components/schemas/MaskPoint"
+    MaskPoint:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: number
+          minimum: 0
+          maximum: 1
+        y:
+          type: number
+          minimum: 0
+          maximum: 1
+    MotionMasksInput:
+      type: object
+      required: [masks]
+      properties:
+        masks:
+          type: array
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/MotionMask"
+    MotionNotice:
+      type: object
+      description: 移动片段开始（motion.start）或结束（motion.end）的推送
+      required: [cameraId, eventId, start]
+      properties:
+        cameraId:
+          type: integer
+          format: int64
+        eventId:
+          type: integer
+          format: int64
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+          description: 只有 motion.end 才有
     CameraStatus:
       type: object
       description: 实时状态，每 5 秒更新一次（docs/03 §2.5）。摄像头已停用、或者媒体引擎刚启动还没有采集到时不返回

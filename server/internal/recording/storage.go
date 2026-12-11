@@ -172,6 +172,12 @@ func (s *Storage) ApplyRetention(ctx context.Context) int {
 	if total > 0 {
 		s.log.Info("retention: recordings deleted", "files", total)
 	}
+	// 移动片段按同样的天数清理（docs/03 §6.1）
+	if n, err := s.db.Queries().DeleteExpiredMotionEvents(ctx, s.now().UnixMilli()); err != nil {
+		s.log.Warn("retention: motion events", "err", err)
+	} else if n > 0 {
+		s.log.Info("retention: motion events deleted", "events", n)
+	}
 	return total
 }
 

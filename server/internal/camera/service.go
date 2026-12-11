@@ -16,6 +16,7 @@ import (
 	"easyeye/internal/apierr"
 	"easyeye/internal/db"
 	"easyeye/internal/db/store"
+	"easyeye/internal/motion"
 	"easyeye/internal/secrets"
 )
 
@@ -362,6 +363,29 @@ func (s *Service) Update(ctx context.Context, id int64, in Input) (store.Camera,
 	})
 	if err != nil {
 		return store.Camera{}, err
+	}
+	s.changed()
+	return s.Get(ctx, id)
+}
+
+// SetMotionMasks 整体替换屏蔽区域（docs/03 §7.2）。
+func (s *Service) SetMotionMasks(ctx context.Context, id int64, masks []motion.Polygon) (store.Camera, error) {
+	if err := motion.ValidateMasks(masks); err != nil {
+		return store.Camera{}, fieldError("masks", err.Error())
+	}
+	if masks == nil {
+		masks = []motion.Polygon{}
+	}
+	raw, err := json.Marshal(masks)
+	if err != nil {
+		return store.Camera{}, err
+	}
+	n, err := s.q.SetCameraMotionMasks(ctx, store.SetCameraMotionMasksParams{MotionMasks: string(raw), UpdatedAt: s.now().UnixMilli(), ID: id})
+	if err != nil {
+		return store.Camera{}, err
+	}
+	if n == 0 {
+		return store.Camera{}, ErrNotFound
 	}
 	s.changed()
 	return s.Get(ctx, id)

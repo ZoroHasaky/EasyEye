@@ -57,6 +57,7 @@ var operationAccess = map[string]access{
 
 	"CreateCamera":          accessAdmin,
 	"UpdateCamera":          accessAdmin,
+	"SetMotionMasks":        accessAdmin,
 	"GetStorageSettings":    accessAdmin,
 	"UpdateStorageSettings": accessAdmin,
 	"DeleteCamera":          accessAdmin,

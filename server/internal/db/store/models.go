@@ -33,6 +33,14 @@ type Camera struct {
 	DeletedAt         sql.NullInt64
 }
 
+type MotionEvent struct {
+	ID        int64
+	CameraID  int64
+	StartMs   int64
+	EndMs     sql.NullInt64
+	PeakScore float64
+}
+
 type RecordingSegment struct {
 	ID        int64
 	CameraID  int64

@@ -175,6 +175,24 @@ func (q *Queries) MaxCameraSort(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
+const setCameraMotionMasks = `-- name: SetCameraMotionMasks :execrows
+UPDATE cameras SET motion_masks = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL
+`
+
+type SetCameraMotionMasksParams struct {
+	MotionMasks string
+	UpdatedAt   int64
+	ID          int64
+}
+
+func (q *Queries) SetCameraMotionMasks(ctx context.Context, arg SetCameraMotionMasksParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCameraMotionMasks, arg.MotionMasks, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setCameraPassword = `-- name: SetCameraPassword :exec
 UPDATE cameras SET password_enc = ?, updated_at = ? WHERE id = ?
 `

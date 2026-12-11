@@ -24,6 +24,8 @@ type Spec struct {
 	Dir        string
 	MaxBackoff time.Duration // 默认 30 秒
 	Log        *slog.Logger
+	// Stdout 接收标准输出（例如移动侦测的原始帧），为空时和标准错误一起逐行写入日志
+	Stdout io.Writer
 }
 
 const stableAfter = 60 * time.Second
@@ -70,6 +72,9 @@ func runOnce(ctx context.Context, s Spec) error {
 	cmd.WaitDelay = 5 * time.Second
 	out := newLineLogger(s.Log, s.Name)
 	cmd.Stdout = out
+	if s.Stdout != nil {
+		cmd.Stdout = s.Stdout
+	}
 	cmd.Stderr = out
 	s.Log.Debug("process starting", "proc", s.Name)
 	if err := cmd.Start(); err != nil {

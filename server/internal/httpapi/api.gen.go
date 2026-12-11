@@ -202,9 +202,12 @@ type Camera struct {
 	// MainUrl 主码流地址，不含账号密码。只返回给管理员
 	//
 	// Examples: rtsp://192.168.1.64:554/Streaming/Channels/101
-	MainUrl           *string `json:"mainUrl,omitempty"`
-	MotionEnabled     bool    `json:"motionEnabled"`
-	MotionSensitivity int     `json:"motionSensitivity"`
+	MainUrl       *string `json:"mainUrl,omitempty"`
+	MotionEnabled bool    `json:"motionEnabled"`
+
+	// MotionMasks 屏蔽区域，见 setMotionMasks
+	MotionMasks       []MotionMask `json:"motionMasks"`
+	MotionSensitivity int          `json:"motionSensitivity"`
 
 	// Name Examples: 门口
 	Name string `json:"name"`
@@ -362,10 +365,34 @@ type LoginResponse struct {
 	User   User       `json:"user"`
 }
 
+// MaskPoint defines model for MaskPoint.
+type MaskPoint struct {
+	X float32 `json:"x"`
+	Y float32 `json:"y"`
+}
+
 // MemoryUsage defines model for MemoryUsage.
 type MemoryUsage struct {
 	AvailableBytes int64 `json:"availableBytes"`
 	TotalBytes     int64 `json:"totalBytes"`
+}
+
+// MotionMask 多边形的顶点，按顺序连接
+type MotionMask = []MaskPoint
+
+// MotionMasksInput defines model for MotionMasksInput.
+type MotionMasksInput struct {
+	Masks []MotionMask `json:"masks"`
+}
+
+// MotionNotice 移动片段开始（motion.start）或结束（motion.end）的推送
+type MotionNotice struct {
+	CameraId int64 `json:"cameraId"`
+
+	// End 只有 motion.end 才有
+	End     *time.Time `json:"end,omitempty"`
+	EventId int64      `json:"eventId"`
+	Start   time.Time  `json:"start"`
 }
 
 // PlaybackWindow defines model for PlaybackWindow.
@@ -734,6 +761,9 @@ type ProbeCameraJSONRequestBody = ProbeRequest
 // UpdateCameraJSONRequestBody defines body for UpdateCamera for application/json ContentType.
 type UpdateCameraJSONRequestBody = CameraInput
 
+// SetMotionMasksJSONRequestBody defines body for SetMotionMasks for application/json ContentType.
+type SetMotionMasksJSONRequestBody = MotionMasksInput
+
 // CreateRoomJSONRequestBody defines body for CreateRoom for application/json ContentType.
 type CreateRoomJSONRequestBody = RoomInput
 
@@ -784,6 +814,9 @@ type ServerInterface interface {
 	// GetCalendar 有录像的日期（需要 playback 权限）
 	// (GET /cameras/{id}/calendar)
 	GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams)
+	// SetMotionMasks 设置屏蔽区域（管理员）
+	// (PUT /cameras/{id}/motion-masks)
+	SetMotionMasks(w http.ResponseWriter, r *http.Request, id Id)
 	// GetPlayback 开始回放（需要 playback 权限）
 	// (GET /cameras/{id}/playback)
 	GetPlayback(w http.ResponseWriter, r *http.Request, id Id, params GetPlaybackParams)
@@ -897,6 +930,12 @@ func (_ Unimplemented) UpdateCamera(w http.ResponseWriter, r *http.Request, id I
 // GetCalendar 有录像的日期（需要 playback 权限）
 // (GET /cameras/{id}/calendar)
 func (_ Unimplemented) GetCalendar(w http.ResponseWriter, r *http.Request, id Id, params GetCalendarParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetMotionMasks 设置屏蔽区域（管理员）
+// (PUT /cameras/{id}/motion-masks)
+func (_ Unimplemented) SetMotionMasks(w http.ResponseWriter, r *http.Request, id Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1208,6 +1247,32 @@ func (siw *ServerInterfaceWrapper) GetCalendar(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCalendar(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMotionMasks operation middleware
+func (siw *ServerInterfaceWrapper) SetMotionMasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMotionMasks(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1761,6 +1826,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Patch(options.BaseURL+"/cameras/{id}", wrapper.UpdateCamera)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/cameras/{id}/motion-masks", wrapper.SetMotionMasks)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/cameras/{id}/timeline", wrapper.GetTimeline)
 	})
 	r.Group(func(r chi.Router) {
@@ -2178,6 +2246,46 @@ type GetCalendardefaultJSONResponse struct {
 }
 
 func (response GetCalendardefaultJSONResponse) VisitGetCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMotionMasksRequestObject struct {
+	Id   Id `json:"id"`
+	Body *SetMotionMasksJSONRequestBody
+}
+
+type SetMotionMasksResponseObject interface {
+	VisitSetMotionMasksResponse(w http.ResponseWriter) error
+}
+
+type SetMotionMasks200JSONResponse Camera
+
+func (response SetMotionMasks200JSONResponse) VisitSetMotionMasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMotionMasksdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response SetMotionMasksdefaultJSONResponse) VisitSetMotionMasksResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2796,6 +2904,9 @@ type StrictServerInterface interface {
 	// GetCalendar 有录像的日期（需要 playback 权限）
 	// (GET /cameras/{id}/calendar)
 	GetCalendar(ctx context.Context, request GetCalendarRequestObject) (GetCalendarResponseObject, error)
+	// SetMotionMasks 设置屏蔽区域（管理员）
+	// (PUT /cameras/{id}/motion-masks)
+	SetMotionMasks(ctx context.Context, request SetMotionMasksRequestObject) (SetMotionMasksResponseObject, error)
 	// GetPlayback 开始回放（需要 playback 权限）
 	// (GET /cameras/{id}/playback)
 	GetPlayback(ctx context.Context, request GetPlaybackRequestObject) (GetPlaybackResponseObject, error)
@@ -3193,6 +3304,39 @@ func (sh *strictHandler) GetCalendar(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCalendarResponseObject); ok {
 		if err := validResponse.VisitGetCalendarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetMotionMasks operation middleware
+func (sh *strictHandler) SetMotionMasks(w http.ResponseWriter, r *http.Request, id Id) {
+	var request SetMotionMasksRequestObject
+
+	request.Id = id
+
+	var body SetMotionMasksJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetMotionMasks(ctx, request.(SetMotionMasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMotionMasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMotionMasksResponseObject); ok {
+		if err := validResponse.VisitSetMotionMasksResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

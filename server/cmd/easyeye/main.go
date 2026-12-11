@@ -30,6 +30,7 @@ import (
 	"easyeye/internal/httpapi"
 	"easyeye/internal/identity"
 	"easyeye/internal/logging"
+	"easyeye/internal/motion"
 	"easyeye/internal/mtx"
 	"easyeye/internal/recording"
 	"easyeye/internal/secrets"
@@ -158,9 +159,15 @@ func serve() error {
 		return err
 	}
 
+	// 移动片段：上次意外退出时没有结束的片段先结束掉（docs/03 §7.3）
+	motions := motion.NewRecorder(database, log)
+	if err := motions.CloseOpen(ctx); err != nil {
+		log.Warn("motion: close unfinished events", "err", err)
+	}
+
 	eng, err := engine.New(engine.Options{
 		MediaMTX: cfg.MediaMTX, FFmpeg: cfg.FFmpeg, Ports: ports, RunDir: runDir(cfg.RunDir, log),
-		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, Segments: indexer, RecordingPaused: storage.Paused, ICEInterfaces: iceInterfaces(),
+		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, Segments: indexer, Motion: motions, RecordingPaused: storage.Paused, ICEInterfaces: iceInterfaces(),
 		AdditionalHosts: append(externalHosts(ctx, database), cfg.WebRTCHosts...), Debug: cfg.LogLevel <= slog.LevelDebug, Log: log,
 	})
 	if err != nil {
@@ -180,6 +187,7 @@ func serve() error {
 		DB: database, Auth: authSvc, Cameras: cameras, Engine: eng, Identity: ident, Log: log,
 		RecordingsDir: cfg.RecordingsDir, LiveRecordings: indexer, Storage: storage, DefaultTimezone: os.Getenv("TZ"),
 	})
+	motions.OnChange(server.NotifyMotion)
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr(),
 		Handler:           httpapi.NewRouter(server, cfg.TrustedProxies),

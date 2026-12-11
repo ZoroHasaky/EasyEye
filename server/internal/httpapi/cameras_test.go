@@ -71,6 +71,23 @@ func TestCameraAPI(t *testing.T) {
 		t.Fatalf("probe closed port: %d %s", rec.Code, rec.Body)
 	}
 
+	// 屏蔽区域
+	if c.MotionMasks == nil || len(c.MotionMasks) != 0 {
+		t.Fatalf("new camera masks %+v", c.MotionMasks)
+	}
+	stamp := MotionMask{{X: 0, Y: 0}, {X: 0.3, Y: 0}, {X: 0.3, Y: 0.1}, {X: 0, Y: 0.1}}
+	rec = ts.do(t, req{method: http.MethodPut, path: fmt.Sprintf("/api/v1/cameras/%d/motion-masks", c.Id), header: admin,
+		body: MotionMasksInput{Masks: []MotionMask{stamp}}})
+	if c2 := decode[Camera](t, rec); rec.Code != http.StatusOK || len(c2.MotionMasks) != 1 || c2.MotionMasks[0][1].X != 0.3 {
+		t.Fatalf("set masks: %d %s", rec.Code, rec.Body)
+	}
+	if status, body := api(http.MethodPut, fmt.Sprintf("/cameras/%d/motion-masks", c.Id), MotionMasksInput{Masks: []MotionMask{stamp[:2]}}); status != http.StatusBadRequest || !strings.Contains(body, "masks") {
+		t.Fatalf("mask with 2 points: %d %s", status, body)
+	}
+	if status, _ := api(http.MethodPut, "/cameras/999/motion-masks", MotionMasksInput{Masks: []MotionMask{}}); status != http.StatusNotFound {
+		t.Fatalf("masks of a missing camera: %d", status)
+	}
+
 	if status, body := api(http.MethodPut, "/cameras/order", IdList{Ids: []int64{c.Id}}); status != http.StatusNoContent {
 		t.Fatalf("reorder: %d %s", status, body)
 	}

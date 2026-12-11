@@ -20,6 +20,7 @@ function cam(over: Partial<Camera> = {}): Camera {
     retentionDays: 7,
     motionEnabled: true,
     motionSensitivity: 5,
+    motionMasks: [],
     streamInfo: { main: video('H264'), sub: video('H264') },
     status: { online: true, subOnline: true, recording: true, bitrateKbps: 2000, viewers: 0 },
     ...over,

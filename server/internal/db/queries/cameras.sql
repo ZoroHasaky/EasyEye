@@ -31,3 +31,6 @@ UPDATE cameras SET sort = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;
 
 -- name: DeleteCamera :execrows
 UPDATE cameras SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;
+
+-- name: SetCameraMotionMasks :execrows
+UPDATE cameras SET motion_masks = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;

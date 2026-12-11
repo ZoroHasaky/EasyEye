@@ -2,6 +2,7 @@ package recording
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -99,6 +100,33 @@ func TestRetention(t *testing.T) {
 	}
 	if _, err := e.db.Queries().GetRecordingByPath(ctx, old); err == nil {
 		t.Fatal("index row of a deleted file kept")
+	}
+}
+
+func TestRetentionDeletesMotionEvents(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	q := e.db.Queries()
+	add := func(ageHours int, open bool) {
+		start := e.now.Add(-time.Duration(ageHours) * time.Hour).UnixMilli()
+		id, err := q.CreateMotionEvent(ctx, store.CreateMotionEventParams{CameraID: 1, StartMs: start, PeakScore: 0.1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !open {
+			_ = q.FinishMotionEvent(ctx, store.FinishMotionEventParams{EndMs: sql.NullInt64{Int64: start + 5000, Valid: true}, PeakScore: 0.1, ID: id})
+		}
+	}
+	add(8*24, false) // 超过 7 天，删除
+	add(9*24, true)  // 还没结束的不删
+	add(6*24, false)
+	e.storage(&fakeDisk{total: 1000 * gb, free: 1000 * gb, root: e.root}).ApplyRetention(ctx)
+	left, err := q.ListMotionEvents(ctx, store.ListMotionEventsParams{CameraID: 1, FromMs: 0, ToMs: e.now.UnixMilli()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 2 {
+		t.Fatalf("%d events left, want 2", len(left))
 	}
 }
 
