@@ -137,7 +137,7 @@ func (h *hub) run() {
 			last[id] = pushed{st, now}
 			e := event{Type: "camera.status", Data: map[string]any{"id": id, "status": st}}
 			h.each(func(c *wsConn) {
-				if authz.Can(c.p.User, authz.View, id) {
+				if h.s.authz.Can(c.p.User, authz.View, id) {
 					c.push(e)
 				}
 			})
@@ -166,7 +166,7 @@ func (s *Server) NotifyMotion(n motion.Notice) {
 	}
 	e := event{Type: n.Type, Data: data}
 	s.hub.each(func(c *wsConn) {
-		if authz.Can(c.p.User, authz.Playback, n.CameraID) {
+		if s.authz.Can(c.p.User, authz.Playback, n.CameraID) {
 			c.push(e)
 		}
 	})
@@ -242,7 +242,7 @@ func (s *Server) wsRoutes(route func(method, pattern, operationID string, h http
 
 		// 连接建立后先推送一次完整状态
 		for id, st := range s.cameraStatuses() {
-			if authz.Can(p.User, authz.View, id) {
+			if s.authz.Can(p.User, authz.View, id) {
 				c.push(event{Type: "camera.status", Data: map[string]any{"id": id, "status": st}})
 			}
 		}

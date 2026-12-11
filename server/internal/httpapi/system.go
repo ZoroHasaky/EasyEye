@@ -104,7 +104,7 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 		totalUsed += u.Bytes
 	}
 	for _, c := range cams {
-		if !authz.Can(u, authz.View, c.ID) {
+		if !s.authz.Can(u, authz.View, c.ID) {
 			continue
 		}
 		cs := CameraSystemStatus{Id: c.ID, Name: c.Name, Enabled: c.Enabled == 1}

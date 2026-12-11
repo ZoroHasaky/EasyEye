@@ -173,6 +173,10 @@ func AccessLog(log *slog.Logger) func(http.Handler) http.Handler {
 			if rc := chi.RouteContext(r.Context()); rc != nil && rc.RoutePattern() != "" {
 				route = rc.RoutePattern()
 			}
+			// 邀请链接页 /invite/<邀请码> 由前端路由处理，日志中去掉邀请码（docs/05 §4）
+			if strings.HasPrefix(route, "/invite/") {
+				route = "/invite/***"
+			}
 			log.Log(r.Context(), level, "http", "method", r.Method, "route", route, "status", status,
 				"ms", time.Since(start).Milliseconds(), "bytes", ww.BytesWritten(), "ip", ClientIP(r.Context()))
 		})

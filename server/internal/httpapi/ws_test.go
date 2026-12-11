@@ -113,7 +113,7 @@ func TestWebSocket(t *testing.T) {
 	}
 
 	// Web：Cookie，必须带同源的 Origin
-	login := ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login", body: LoginRequest{Username: "admin", Password: password, Client: Web}})
+	login := ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login", body: LoginRequest{Username: "admin", Password: password, Client: LoginRequestClientWeb}})
 	sess, csrf := cookie(login, sessionCookie), cookie(login, csrfCookie)
 	ch := http.Header{"Cookie": {sess.Name + "=" + sess.Value}}
 	if _, resp, err := wsDial(t, srv, ch); err == nil || resp.StatusCode != http.StatusForbidden {

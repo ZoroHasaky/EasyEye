@@ -22,7 +22,7 @@ const maxTimelineSpan = 48 * time.Hour
 // canPlayback 检查 playback 权限。没有权限按摄像头不存在处理（docs/04 §5）。
 // 已删除的摄像头的录像在“已删除的摄像头”中回放，接口在 M1-S7 加入，这里只查现有的摄像头。
 func (s *Server) canPlayback(ctx context.Context, id int64) error {
-	if !authz.Can(principal(ctx).User, authz.Playback, id) {
+	if !s.authz.Can(principal(ctx).User, authz.Playback, id) {
 		return camera.ErrNotFound
 	}
 	_, err := s.cameras.Get(ctx, id)

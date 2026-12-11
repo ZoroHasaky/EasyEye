@@ -39,8 +39,20 @@ func (s *Server) mediaRoutes(r chi.Router, writeErr func(http.ResponseWriter, *h
 	// 回放只读录像文件，不需要媒体引擎
 	s.vodRoutes(route, writeErr)
 	s.wsRoutes(route, writeErr)
+	// 先检查权限再检查媒体引擎：没有权限的请求一律 404，不透露摄像头是否存在（docs/04 §5）
 	handle := func(method, pattern, operationID string, h http.HandlerFunc) {
 		route(method, pattern, operationID, func(w http.ResponseWriter, r *http.Request) {
+			if chi.URLParam(r, "id") != "" {
+				id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+				if err != nil {
+					writeErr(w, r, apierr.BadRequest("invalid camera id"))
+					return
+				}
+				if err := s.canLive(r.Context(), id); err != nil {
+					writeErr(w, r, err)
+					return
+				}
+			}
 			if s.engine == nil {
 				writeErr(w, r, errMediaUnavailable)
 				return
@@ -111,7 +123,7 @@ func (s *Server) livePath(r *http.Request) (string, error) {
 }
 
 func (s *Server) canLive(ctx context.Context, id int64) error {
-	if !authz.Can(principal(ctx).User, authz.Live, id) {
+	if !s.authz.Can(principal(ctx).User, authz.Live, id) {
 		return camera.ErrNotFound
 	}
 	_, err := s.cameras.Get(ctx, id)
@@ -119,9 +131,9 @@ func (s *Server) canLive(ctx context.Context, id int64) error {
 }
 
 // mediaOwner 是 WHEP 会话的所属方。按登录会话区分：注销一台设备只关闭这台设备的预览。
-func mediaOwner(p *auth.Principal) string {
-	return "session:" + strconv.FormatInt(p.Session.ID, 10)
-}
+func mediaOwner(p *auth.Principal) string { return sessionOwner(p.Session.ID) }
+
+func sessionOwner(sessionID int64) string { return "session:" + strconv.FormatInt(sessionID, 10) }
 
 // closeMediaSessions 在注销时关闭该会话的 WebRTC 预览（docs/03 §8.1）。
 func (s *Server) closeMediaSessions(p *auth.Principal) {

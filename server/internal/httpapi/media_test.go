@@ -106,7 +106,7 @@ func (ts *testServer) sdp(t *testing.T, method, path, body string, header map[st
 func TestWHEPViaCookie(t *testing.T) {
 	ts, e := newMediaTestServer(t)
 	login := ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login",
-		body: LoginRequest{Username: "admin", Password: password, Client: Web}})
+		body: LoginRequest{Username: "admin", Password: password, Client: LoginRequestClientWeb}})
 	sess, csrf := cookie(login, sessionCookie), cookie(login, csrfCookie)
 	if sess == nil || csrf == nil {
 		t.Fatalf("login: %d %s", login.Code, login.Body)
