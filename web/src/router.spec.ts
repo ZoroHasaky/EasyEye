@@ -6,7 +6,7 @@ import { guard, safeRedirect } from './router'
 const to = (name: string, opts: { query?: Record<string, unknown>; public?: boolean } = {}) => ({
   name,
   fullPath: `/${name}`,
-  meta: { public: opts.public ?? (name === 'login' || name === 'setup') },
+  meta: { public: opts.public ?? (name === 'login' || name === 'setup'), admin: name === 'cameras' },
   query: opts.query ?? {},
 })
 
@@ -39,6 +39,15 @@ describe('route guard', () => {
     expect(await guard(to('live'))).toBe(true)
     expect(await guard(to('login', { query: { redirect: '/live?grid=4' } }))).toBe('/live?grid=4')
     expect(await guard(to('setup'))).toEqual({ name: 'live' })
+  })
+
+  it('keeps members out of admin pages', async () => {
+    mockApi({
+      'GET /system/info': () => json(200, systemInfo()),
+      'GET /me': () => json(200, { ...adminUser, role: 'member' }),
+    })
+    expect(await guard(to('cameras'))).toEqual({ name: 'live' })
+    expect(await guard(to('live'))).toBe(true)
   })
 
   it('lets the page show the error when the server is unreachable', async () => {

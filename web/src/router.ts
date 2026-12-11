@@ -5,6 +5,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** 不需要登录 */
     public?: boolean
+    /** 只有管理员能进入 */
+    admin?: boolean
   }
 }
 
@@ -31,6 +33,12 @@ export function createAppRouter(): Router {
         children: [
           { path: '', redirect: { name: 'live' } },
           { path: 'live', name: 'live', component: () => import('./views/LiveView.vue') },
+          {
+            path: 'cameras',
+            name: 'cameras',
+            component: () => import('./views/CamerasView.vue'),
+            meta: { admin: true },
+          },
         ],
       },
       { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -47,7 +55,7 @@ export function createAppRouter(): Router {
 export async function guard(to: {
   name?: unknown
   fullPath: string
-  meta: { public?: boolean }
+  meta: { public?: boolean; admin?: boolean }
   query: Record<string, unknown>
 }): Promise<true | RouteLocationRaw> {
   const session = useSessionStore()
@@ -65,6 +73,7 @@ export async function guard(to: {
     return true
   }
   if (!session.user) return { name: 'login', query: { redirect: to.fullPath } }
+  if (to.meta.admin && session.user.role !== 'admin') return { name: 'live' }
   return true
 }
 

@@ -51,6 +51,31 @@ export const systemInfo = (over: Record<string, unknown> = {}) => ({
 
 export const adminUser = { id: 1, username: 'admin', displayName: '爸爸', role: 'admin' }
 
+const h264 = (width: number, height: number) => ({
+  video: { codec: 'H264', width, height, fps: 15, keyframeInterval: 2, bFrames: false },
+})
+
+/** 接口返回的摄像头（管理员视角） */
+export const camera = (id: number, over: Record<string, unknown> = {}) => ({
+  id,
+  name: `摄像头${id}`,
+  roomId: 0,
+  sort: id,
+  enabled: true,
+  mainUrl: `rtsp://192.168.1.${60 + id}/main`,
+  subUrl: `rtsp://192.168.1.${60 + id}/sub`,
+  username: 'admin',
+  hasPassword: true,
+  recordEnabled: true,
+  recordAudio: true,
+  retentionDays: 7,
+  motionEnabled: true,
+  motionSensitivity: 5,
+  streamInfo: { main: h264(2560, 1440), sub: h264(640, 360) },
+  status: { online: true, subOnline: true, recording: true, bitrateKbps: 2000, viewers: 0 },
+  ...over,
+})
+
 // 测试工具里的占位组件不是正式组件，不受“一个文件一个组件”的限制
 /* eslint-disable vue/one-component-per-file */
 const Dummy = defineComponent({ render: () => h('div') })
@@ -70,6 +95,7 @@ export async function mountView(component: Component, path = '/'): Promise<Mount
     routes: [
       { path: '/', component: Dummy },
       { path: '/live', name: 'live', component: Dummy },
+      { path: '/cameras', name: 'cameras', component: Dummy },
       { path: '/login', name: 'login', component: Dummy },
       { path: '/setup', name: 'setup', component: Dummy },
     ],

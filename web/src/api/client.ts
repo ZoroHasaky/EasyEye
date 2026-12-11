@@ -31,12 +31,20 @@ export function setUnauthorizedHandler(fn: (() => void) | undefined) {
   onUnauthorized = fn
 }
 
+/** 会话在别处失效时调用，例如 WebSocket 收到 session.revoked。 */
+export function notifyUnauthorized() {
+  onUnauthorized?.()
+}
+
 const sessionExpiry: Middleware = {
   onResponse({ response, schemaPath }) {
     if (response.status === 401 && schemaPath !== '/auth/login') onUnauthorized?.()
     return undefined
   },
 }
+
+/** 接口地址前缀。hls.js、WebSocket 和 <img> 自己发请求，只能把地址交给它们。 */
+export const API_BASE = '/api/v1'
 
 // 只通过生成的类型调用接口，不手写请求路径（docs/05 §1.3）。
 // 使用绝对地址：fetch 的 Request 构造在测试环境（Node）中不接受相对路径。
