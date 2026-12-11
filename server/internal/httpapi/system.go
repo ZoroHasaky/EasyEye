@@ -1,0 +1,135 @@
+package httpapi
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"easyeye/internal/authz"
+	"easyeye/internal/recording"
+	"easyeye/internal/sysinfo"
+	"easyeye/internal/version"
+)
+
+// StorageManager 是存储管理（*recording.Storage）提供给接口的部分。测试中可以为空。
+type StorageManager interface {
+	Paused() bool
+	Alert() recording.Alert
+	Usage(ctx context.Context) (map[int64]recording.Usage, error)
+}
+
+// cpuSampler 每 5 秒采样一次 CPU 使用率，接口直接返回最近一次的值。
+type cpuSampler struct {
+	once sync.Once
+	mu   sync.Mutex
+	pct  float64
+	ok   bool
+	cpu  sysinfo.CPU
+}
+
+func (c *cpuSampler) start() {
+	c.once.Do(func() {
+		c.cpu.Percent()
+		go func() {
+			for range time.Tick(5 * time.Second) {
+				p, ok := c.cpu.Percent()
+				c.mu.Lock()
+				c.pct, c.ok = p, ok
+				c.mu.Unlock()
+			}
+		}()
+	})
+}
+
+func (c *cpuSampler) get() (float64, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pct, c.ok
+}
+
+var startedAt = time.Now()
+
+func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error) {
+	u := principal(ctx).User
+	admin := authz.IsAdmin(u)
+	out := SystemStatus{
+		Version: version.Version, UptimeSeconds: int64(time.Since(startedAt).Seconds()),
+		MediaEngine: Unavailable, Cameras: []CameraSystemStatus{},
+	}
+	if s.engine != nil && s.engine.Healthy(ctx) == nil {
+		out.MediaEngine = Ok
+	}
+	s.cpu.start()
+	if p, ok := s.cpu.get(); ok {
+		out.CpuPercent = &p
+	}
+	if total, avail, ok := sysinfo.Memory(); ok {
+		out.Memory = &MemoryUsage{TotalBytes: int64(total), AvailableBytes: int64(avail)} //nolint:gosec // 内存不会超过 int64
+	}
+
+	var usage map[int64]recording.Usage
+	if s.storage != nil {
+		out.RecordingPaused = s.storage.Paused()
+		if a := s.storage.Alert(); a.Level != "" {
+			sa := &StorageAlert{Level: StorageAlertLevel(a.Level), At: a.At}
+			if !a.DeletedBefore.IsZero() {
+				sa.DeletedBefore = &a.DeletedBefore
+			}
+			out.Alert = sa
+		}
+		if admin {
+			var err error
+			if usage, err = s.storage.Usage(ctx); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	cams, err := s.cameras.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var totalUsed int64
+	var totalKbps int
+	for _, u := range usage {
+		totalUsed += u.Bytes
+	}
+	for _, c := range cams {
+		if !authz.Can(u, authz.View, c.ID) {
+			continue
+		}
+		cs := CameraSystemStatus{Id: c.ID, Name: c.Name, Enabled: c.Enabled == 1}
+		if s.engine != nil {
+			if st, ok := s.engine.CameraStatus(c.ID); ok {
+				cs.Status = CameraStatus{Online: st.Online, SubOnline: st.SubOnline, Recording: st.Recording,
+					BitrateKbps: st.BitrateKbps, Viewers: st.Viewers}
+			}
+		}
+		if us, ok := usage[c.ID]; ok {
+			cs.RecordingsBytes, cs.OldestRecording, cs.AverageBitrateKbps = &us.Bytes, &us.Oldest, &us.BitrateKbps
+			if c.Enabled == 1 && c.RecordEnabled == 1 {
+				totalKbps += us.BitrateKbps
+			}
+		}
+		out.Cameras = append(out.Cameras, cs)
+	}
+
+	if admin {
+		if total, free, err := sysinfo.DiskSpace(s.recordingsDir); err == nil {
+			low, _ := recording.Thresholds(total)
+			out.Storage = &StorageStatus{Dir: s.recordingsDir, TotalBytes: int64(total), FreeBytes: int64(free), //nolint:gosec // 磁盘容量不会超过 int64
+				RecordingsBytes: totalUsed, ThresholdBytes: int64(low)} //nolint:gosec // 同上
+			// 录像可用的空间 = 已用 + 可用 - 阈值；按所有录像摄像头的码率之和估算天数（docs/03 §6.3）
+			if totalKbps > 0 {
+				avail := float64(totalUsed) + float64(free) - float64(low)
+				days := max(0, avail) / (float64(totalKbps) * 1000 / 8 * 86400)
+				for i := range out.Cameras {
+					if out.Cameras[i].AverageBitrateKbps != nil {
+						out.Cameras[i].EstimatedDays = &days
+					}
+				}
+			}
+		}
+	}
+	return GetSystemStatus200JSONResponse(out), nil
+}

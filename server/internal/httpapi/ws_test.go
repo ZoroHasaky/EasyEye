@@ -1,0 +1,145 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"easyeye/internal/recording"
+)
+
+type fakeStorage struct {
+	paused bool
+	alert  recording.Alert
+	usage  map[int64]recording.Usage
+}
+
+func (f *fakeStorage) Paused() bool           { return f.paused }
+func (f *fakeStorage) Alert() recording.Alert { return f.alert }
+func (f *fakeStorage) Usage(context.Context) (map[int64]recording.Usage, error) {
+	return f.usage, nil
+}
+
+func TestSystemStatus(t *testing.T) {
+	ts, _ := newMediaTestServer(t)
+	at := time.Date(2026, 12, 11, 3, 0, 0, 0, time.UTC)
+	ts.s.storage = &fakeStorage{
+		alert: recording.Alert{Level: "warning", DeletedBefore: at.Add(-time.Hour), At: at},
+		usage: map[int64]recording.Usage{1: {CameraID: 1, Bytes: 5 << 30, Oldest: at.Add(-48 * time.Hour), BitrateKbps: 4000}},
+	}
+	rec := ts.do(t, req{method: http.MethodGet, path: "/api/v1/system/status", header: ts.bearer(t, "admin")})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: %d %s", rec.Code, rec.Body)
+	}
+	st := decode[SystemStatus](t, rec)
+	if st.MediaEngine != Ok || st.Alert == nil || st.Alert.Level != Warning || len(st.Cameras) != 2 || st.Storage == nil {
+		t.Fatalf("status %+v", st)
+	}
+	c := st.Cameras[0]
+	if c.RecordingsBytes == nil || *c.RecordingsBytes != 5<<30 || c.AverageBitrateKbps == nil || c.EstimatedDays == nil || *c.EstimatedDays < 0 {
+		t.Fatalf("camera %+v", c)
+	}
+	if st.Cameras[1].RecordingsBytes != nil {
+		t.Fatalf("camera without recordings: %+v", st.Cameras[1])
+	}
+}
+
+// wsURL 在真实的 HTTP 服务上测试 WebSocket（httptest.ResponseRecorder 不支持 Hijack）。
+func wsDial(t *testing.T, srv *httptest.Server, header http.Header) (*websocket.Conn, *http.Response, error) {
+	t.Helper()
+	return websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/api/v1/ws", header)
+}
+
+func readEvent(t *testing.T, c *websocket.Conn) event {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var e event
+	if err := c.ReadJSON(&e); err != nil {
+		t.Fatalf("read event: %v", err)
+	}
+	return e
+}
+
+func TestWebSocket(t *testing.T) {
+	ts, _ := newMediaTestServer(t)
+	ts.s.storage = &fakeStorage{alert: recording.Alert{Level: "critical", At: time.Now()}}
+	srv := httptest.NewServer(ts.h)
+	defer srv.Close()
+
+	// 未登录
+	if _, resp, err := wsDial(t, srv, nil); err == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %v %v", err, resp)
+	}
+
+	// Android：Bearer，不带 Origin
+	h := http.Header{}
+	for k, v := range ts.bearer(t, "admin") {
+		h.Set(k, v)
+	}
+	c, _, err := wsDial(t, srv, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	got := map[string]int{}
+	for range 3 { // 2 个摄像头的状态 + 1 个存储提示
+		got[readEvent(t, c).Type]++
+	}
+	if got["camera.status"] != 2 || got["system.alert"] != 1 {
+		t.Fatalf("initial events %v", got)
+	}
+
+	// Web：Cookie，必须带同源的 Origin
+	login := ts.do(t, req{method: http.MethodPost, path: "/api/v1/auth/login", body: LoginRequest{Username: "admin", Password: password, Client: Web}})
+	sess, csrf := cookie(login, sessionCookie), cookie(login, csrfCookie)
+	ch := http.Header{"Cookie": {sess.Name + "=" + sess.Value}}
+	if _, resp, err := wsDial(t, srv, ch); err == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cookie without origin: %v %v", err, resp)
+	}
+	ch.Set("Origin", "https://evil.example")
+	if _, resp, err := wsDial(t, srv, ch); err == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin: %v %v", err, resp)
+	}
+	ch.Set("Origin", srv.URL)
+	wc, _, err := wsDial(t, srv, ch)
+	if err != nil {
+		t.Fatalf("same-origin: %v", err)
+	}
+	defer wc.Close()
+	for range 3 {
+		readEvent(t, wc)
+	}
+
+	// 注销这个 Web 会话：收到 session.revoked，连接关闭；Android 的连接不受影响
+	lr := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	lr.AddCookie(sess)
+	lr.Header.Set(csrfHeader, csrf.Value)
+	rec := httptest.NewRecorder()
+	ts.h.ServeHTTP(rec, lr)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout: %d %s", rec.Code, rec.Body)
+	}
+	if e := readEvent(t, wc); e.Type != "session.revoked" {
+		t.Fatalf("got %+v", e)
+	}
+	_ = wc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, _, err := wc.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+		t.Fatalf("connection not closed after revoke: %v", err)
+	}
+	if err := c.WriteMessage(websocket.PingMessage, nil); err != nil {
+		t.Fatalf("android connection affected: %v", err)
+	}
+}
+
+func TestAlertJSON(t *testing.T) {
+	b, _ := json.Marshal(toAlert(recording.Alert{}))
+	if string(b) != `{"level":null}` {
+		t.Fatalf("cleared alert: %s", b)
+	}
+}

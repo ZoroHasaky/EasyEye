@@ -57,6 +57,8 @@ type Options struct {
 	Debug           bool
 	// Segments 接收录像文件的创建和完成事件（*recording.Indexer），可以为空
 	Segments SegmentHandler
+	// RecordingPaused 为 true 时所有摄像头都不录像（存储空间不足，docs/03 §6.2），可以为空
+	RecordingPaused func() bool
 	// NoHooks 不设置 MediaMTX 钩子。只用于测试：测试中 os.Executable 是测试程序本身
 	NoHooks bool
 	Log     *slog.Logger
@@ -271,6 +273,7 @@ func (e *Engine) cameraSpecs(ctx context.Context) ([]cameraSpec, error) {
 	if err != nil {
 		return nil, err
 	}
+	paused := e.o.RecordingPaused != nil && e.o.RecordingPaused()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []cameraSpec
@@ -284,7 +287,7 @@ func (e *Engine) cameraSpecs(ctx context.Context) ([]cameraSpec, error) {
 			continue
 		}
 		s := cameraSpec{
-			id: c.ID, record: c.RecordEnabled == 1, recordAudio: c.RecordAudio == 1,
+			id: c.ID, record: c.RecordEnabled == 1 && !paused, recordAudio: c.RecordAudio == 1,
 			mainSource: camera.MustParse(c.MainUrl).WithCredentials(user, pass),
 		}
 		if c.SubUrl != "" {

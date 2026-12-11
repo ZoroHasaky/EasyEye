@@ -37,11 +37,13 @@ var operationAccess = map[string]access{
 	"Login":          accessPublic,
 	"RefreshToken":   accessPublic,
 
-	"Logout":      accessLoggedIn,
-	"GetMe":       accessLoggedIn,
-	"ListCameras": accessLoggedIn,
-	"GetCamera":   accessLoggedIn,
-	"ListRooms":   accessLoggedIn,
+	"Logout":          accessLoggedIn,
+	"GetMe":           accessLoggedIn,
+	"GetSystemStatus": accessLoggedIn,
+	"OpenEvents":      accessLoggedIn,
+	"ListCameras":     accessLoggedIn,
+	"GetCamera":       accessLoggedIn,
+	"ListRooms":       accessLoggedIn,
 	// 以下接口涉及单个摄像头，handler 中再用 authz.Can 检查 live 或 playback 权限
 	"GetCameraSnapshot": accessLoggedIn,
 	"GetTimeline":       accessLoggedIn,

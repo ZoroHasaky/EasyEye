@@ -59,6 +59,8 @@ type Deps struct {
 	RecordingsDir string
 	// LiveRecordings 提供正在写入的录像的切分点（*recording.Indexer），可以为空
 	LiveRecordings playback.LiveSource
+	// Storage 是存储管理（*recording.Storage），可以为空
+	Storage StorageManager
 	// DefaultTimezone 是初始化向导中预填的家庭时区，取容器的 TZ
 	DefaultTimezone string
 }
@@ -73,6 +75,9 @@ type Server struct {
 	log             *slog.Logger
 	recordingsDir   string
 	liveRecordings  playback.LiveSource
+	storage         StorageManager
+	cpu             cpuSampler
+	hub             *hub
 	defaultTimezone string
 	local           sysinfo.LocalPrefixes
 }
@@ -82,8 +87,10 @@ func NewServer(d Deps) *Server {
 	if _, err := time.LoadLocation(tz); err != nil || tz == "" || tz == "Local" {
 		tz = "Asia/Shanghai"
 	}
-	return &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, engine: d.Engine, identity: d.Identity, log: d.Log,
-		recordingsDir: d.RecordingsDir, liveRecordings: d.LiveRecordings, defaultTimezone: tz}
+	s := &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, engine: d.Engine, identity: d.Identity, log: d.Log,
+		recordingsDir: d.RecordingsDir, liveRecordings: d.LiveRecordings, storage: d.Storage, defaultTimezone: tz}
+	s.hub = &hub{s: s, conns: map[*wsConn]struct{}{}}
+	return s
 }
 
 func (s *Server) GetSystemInfo(ctx context.Context, req GetSystemInfoRequestObject) (GetSystemInfoResponseObject, error) {
@@ -218,6 +225,7 @@ func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutRespo
 		return nil, err
 	}
 	s.closeMediaSessions(p)
+	s.hub.revokeSession(p.Session.ID)
 	if p.ViaCookie {
 		return logoutWebResponse{secure: httpx.IsSecure(ctx)}, nil
 	}

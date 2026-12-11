@@ -38,6 +38,7 @@ func (s *Server) mediaRoutes(r chi.Router, writeErr func(http.ResponseWriter, *h
 	}
 	// 回放只读录像文件，不需要媒体引擎
 	s.vodRoutes(route, writeErr)
+	s.wsRoutes(route, writeErr)
 	handle := func(method, pattern, operationID string, h http.HandlerFunc) {
 		route(method, pattern, operationID, func(w http.ResponseWriter, r *http.Request) {
 			if s.engine == nil {

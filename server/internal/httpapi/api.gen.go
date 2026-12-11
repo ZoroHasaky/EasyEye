@@ -59,6 +59,42 @@ func (e ProbeResultHints) Valid() bool {
 	}
 }
 
+// Defines values for StorageAlertLevel.
+const (
+	Critical StorageAlertLevel = "critical"
+	Warning  StorageAlertLevel = "warning"
+)
+
+// Valid indicates whether the value is a known member of the StorageAlertLevel enum.
+func (e StorageAlertLevel) Valid() bool {
+	switch e {
+	case Critical:
+		return true
+	case Warning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SystemStatusMediaEngine.
+const (
+	Ok          SystemStatusMediaEngine = "ok"
+	Unavailable SystemStatusMediaEngine = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the SystemStatusMediaEngine enum.
+func (e SystemStatusMediaEngine) Valid() bool {
+	switch e {
+	case Ok:
+		return true
+	case Unavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserRole.
 const (
 	Admin  UserRole = "admin"
@@ -246,6 +282,26 @@ type CameraStreamInfo struct {
 	Sub      *StreamInfo `json:"sub,omitempty"`
 }
 
+// CameraSystemStatus defines model for CameraSystemStatus.
+type CameraSystemStatus struct {
+	// AverageBitrateKbps 近 24 小时录像的平均码率（管理员可见）
+	AverageBitrateKbps *int `json:"averageBitrateKbps,omitempty"`
+	Enabled            bool `json:"enabled"`
+
+	// EstimatedDays 按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
+	// 录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。
+	EstimatedDays   *float64   `json:"estimatedDays,omitempty"`
+	Id              int64      `json:"id"`
+	Name            string     `json:"name"`
+	OldestRecording *time.Time `json:"oldestRecording,omitempty"`
+
+	// RecordingsBytes 已用空间（管理员可见）
+	RecordingsBytes *int64 `json:"recordingsBytes,omitempty"`
+
+	// Status 实时状态，每 5 秒更新一次（docs/03 §2.5）。摄像头已停用、或者媒体引擎刚启动还没有采集到时不返回
+	Status CameraStatus `json:"status"`
+}
+
 // ConnectionInfo 服务端对本次请求的判断。external 且不 secure 时，Web 显示明文传输警告（docs/04 §6.2）
 type ConnectionInfo struct {
 	// External 请求来自外网
@@ -304,6 +360,12 @@ type LoginRequestClient string
 type LoginResponse struct {
 	Tokens *TokenPair `json:"tokens,omitempty"`
 	User   User       `json:"user"`
+}
+
+// MemoryUsage defines model for MemoryUsage.
+type MemoryUsage struct {
+	AvailableBytes int64 `json:"availableBytes"`
+	TotalBytes     int64 `json:"totalBytes"`
 }
 
 // PlaybackWindow defines model for PlaybackWindow.
@@ -412,10 +474,38 @@ type SetupStatus struct {
 	Storage *StorageSpace `json:"storage,omitempty"`
 }
 
+// StorageAlert defines model for StorageAlert.
+type StorageAlert struct {
+	At time.Time `json:"at"`
+
+	// DeletedBefore 已提前删除这个时间之前的录像（warning）
+	DeletedBefore *time.Time `json:"deletedBefore,omitempty"`
+
+	// Level warning：空间不足，已提前删除旧录像；critical：没有可删的录像，已暂停录像
+	Level StorageAlertLevel `json:"level"`
+}
+
+// StorageAlertLevel warning：空间不足，已提前删除旧录像；critical：没有可删的录像，已暂停录像
+type StorageAlertLevel string
+
 // StorageSpace 录像目录所在卷的空间。读取失败时不返回
 type StorageSpace struct {
 	FreeBytes  int64 `json:"freeBytes"`
 	TotalBytes int64 `json:"totalBytes"`
+}
+
+// StorageStatus 录像卷的空间（管理员可见）
+type StorageStatus struct {
+	// Dir Examples: /recordings
+	Dir       string `json:"dir"`
+	FreeBytes int64  `json:"freeBytes"`
+
+	// RecordingsBytes EasyEye 录像占用的空间
+	RecordingsBytes int64 `json:"recordingsBytes"`
+
+	// ThresholdBytes 可用空间低于这个值时开始提前删除最旧的录像
+	ThresholdBytes int64 `json:"thresholdBytes"`
+	TotalBytes     int64 `json:"totalBytes"`
 }
 
 // StreamInfo defines model for StreamInfo.
@@ -473,6 +563,26 @@ type SystemInfo struct {
 	// Examples: 1.0.0
 	Version string `json:"version"`
 }
+
+// SystemStatus defines model for SystemStatus.
+type SystemStatus struct {
+	Alert       *StorageAlert           `json:"alert,omitempty"`
+	Cameras     []CameraSystemStatus    `json:"cameras"`
+	CpuPercent  *float64                `json:"cpuPercent,omitempty"`
+	MediaEngine SystemStatusMediaEngine `json:"mediaEngine"`
+	Memory      *MemoryUsage            `json:"memory,omitempty"`
+
+	// RecordingPaused 存储空间不足，所有摄像头已暂停录像（docs/03 §6.2）
+	RecordingPaused bool `json:"recordingPaused"`
+
+	// Storage 录像卷的空间（管理员可见）
+	Storage       *StorageStatus `json:"storage,omitempty"`
+	UptimeSeconds int64          `json:"uptimeSeconds"`
+	Version       string         `json:"version"`
+}
+
+// SystemStatusMediaEngine defines model for SystemStatus.MediaEngine.
+type SystemStatusMediaEngine string
 
 // TimeRange defines model for TimeRange.
 type TimeRange struct {
@@ -680,6 +790,9 @@ type ServerInterface interface {
 	// GetSystemInfo 服务器基本信息
 	// (GET /system/info)
 	GetSystemInfo(w http.ResponseWriter, r *http.Request, params GetSystemInfoParams)
+	// GetSystemStatus 系统状态
+	// (GET /system/status)
+	GetSystemStatus(w http.ResponseWriter, r *http.Request)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -820,6 +933,12 @@ func (_ Unimplemented) GetSetupStatus(w http.ResponseWriter, r *http.Request) {
 // GetSystemInfo 服务器基本信息
 // (GET /system/info)
 func (_ Unimplemented) GetSystemInfo(w http.ResponseWriter, r *http.Request, params GetSystemInfoParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetSystemStatus 系统状态
+// (GET /system/status)
+func (_ Unimplemented) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1371,6 +1490,20 @@ func (siw *ServerInterfaceWrapper) GetSystemInfo(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetSystemStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSystemStatus(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1487,6 +1620,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/system/info", wrapper.GetSystemInfo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/system/status", wrapper.GetSystemStatus)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/setup/status", wrapper.GetSetupStatus)
@@ -2428,6 +2564,44 @@ func (response GetSystemInfodefaultJSONResponse) VisitGetSystemInfoResponse(w ht
 	return err
 }
 
+type GetSystemStatusRequestObject struct {
+}
+
+type GetSystemStatusResponseObject interface {
+	VisitGetSystemStatusResponse(w http.ResponseWriter) error
+}
+
+type GetSystemStatus200JSONResponse SystemStatus
+
+func (response GetSystemStatus200JSONResponse) VisitGetSystemStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemStatusdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetSystemStatusdefaultJSONResponse) VisitGetSystemStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Login 登录
@@ -2499,6 +2673,9 @@ type StrictServerInterface interface {
 	// GetSystemInfo 服务器基本信息
 	// (GET /system/info)
 	GetSystemInfo(ctx context.Context, request GetSystemInfoRequestObject) (GetSystemInfoResponseObject, error)
+	// GetSystemStatus 系统状态
+	// (GET /system/status)
+	GetSystemStatus(ctx context.Context, request GetSystemStatusRequestObject) (GetSystemStatusResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -3182,6 +3359,30 @@ func (sh *strictHandler) GetSystemInfo(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSystemInfoResponseObject); ok {
 		if err := validResponse.VisitGetSystemInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSystemStatus operation middleware
+func (sh *strictHandler) GetSystemStatus(w http.ResponseWriter, r *http.Request) {
+	var request GetSystemStatusRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSystemStatus(ctx, request.(GetSystemStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSystemStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSystemStatusResponseObject); ok {
+		if err := validResponse.VisitGetSystemStatusResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

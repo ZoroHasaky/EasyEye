@@ -33,6 +33,7 @@ import (
 	"easyeye/internal/mtx"
 	"easyeye/internal/recording"
 	"easyeye/internal/secrets"
+	"easyeye/internal/sysinfo"
 	"easyeye/internal/version"
 )
 
@@ -139,10 +140,15 @@ func serve() error {
 		log.Warn("recording reconcile", "err", err)
 	}
 	go indexer.Run(ctx)
+	// 存储管理：先读取暂停状态，生成 MediaMTX 配置时用到（docs/03 §6）
+	storage := recording.NewStorage(database, cfg.RecordingsDir, sysinfo.DiskSpace, log)
+	if err := storage.Load(ctx); err != nil {
+		return err
+	}
 
 	eng, err := engine.New(engine.Options{
 		MediaMTX: cfg.MediaMTX, FFmpeg: cfg.FFmpeg, Ports: ports, RunDir: runDir(cfg.RunDir, log),
-		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, Segments: indexer, ICEInterfaces: iceInterfaces(),
+		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, Segments: indexer, RecordingPaused: storage.Paused, ICEInterfaces: iceInterfaces(),
 		AdditionalHosts: externalHosts(ctx, database), Debug: cfg.LogLevel <= slog.LevelDebug, Log: log,
 	})
 	if err != nil {
@@ -155,10 +161,12 @@ func serve() error {
 		return err
 	}
 	cameras.OnChange = eng.Trigger
+	storage.OnPausedChange = func(bool) { eng.Trigger() }
+	go storage.Run(ctx)
 
 	server := httpapi.NewServer(httpapi.Deps{
 		DB: database, Auth: authSvc, Cameras: cameras, Engine: eng, Identity: ident, Log: log,
-		RecordingsDir: cfg.RecordingsDir, LiveRecordings: indexer, DefaultTimezone: os.Getenv("TZ"),
+		RecordingsDir: cfg.RecordingsDir, LiveRecordings: indexer, Storage: storage, DefaultTimezone: os.Getenv("TZ"),
 	})
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr(),

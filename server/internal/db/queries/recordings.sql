@@ -50,3 +50,26 @@ SELECT * FROM recording_segments
 WHERE camera_id = sqlc.arg(camera_id) AND status IN ('recording', 'complete')
   AND start_ms >= sqlc.arg(from_ms) AND start_ms < sqlc.arg(to_ms)
 ORDER BY start_ms;
+
+-- Finished files older than their camera's retention (docs/03 section 6.1). Deleted cameras keep their last setting.
+-- name: ListExpiredRecordings :many
+SELECT r.id, r.path FROM recording_segments r JOIN cameras c ON c.id = r.camera_id
+WHERE r.status IN ('complete', 'damaged') AND r.end_ms < sqlc.arg(now_ms) - c.retention_days * 86400000
+ORDER BY r.start_ms LIMIT sqlc.arg(max_rows);
+
+-- Oldest finished files across all cameras (disk watermark, docs/03 section 6.2).
+-- name: ListOldestRecordings :many
+SELECT id, path, size_bytes, start_ms FROM recording_segments
+WHERE status IN ('complete', 'damaged') ORDER BY start_ms LIMIT sqlc.arg(max_rows);
+
+-- name: ListDeletingRecordings :many
+SELECT id, path FROM recording_segments WHERE status = 'deleting';
+
+-- name: MarkRecordingDeleting :execrows
+UPDATE recording_segments SET status = 'deleting', updated_at = ? WHERE id = ? AND status IN ('complete', 'damaged');
+
+-- name: RecordingUsage :many
+SELECT camera_id, CAST(SUM(size_bytes) AS INTEGER) AS bytes, CAST(MIN(start_ms) AS INTEGER) AS oldest_ms,
+       CAST(SUM(CASE WHEN start_ms >= sqlc.arg(since_ms) THEN size_bytes ELSE 0 END) AS INTEGER) AS recent_bytes,
+       CAST(SUM(CASE WHEN start_ms >= sqlc.arg(since_ms) THEN end_ms - start_ms ELSE 0 END) AS INTEGER) AS recent_ms
+FROM recording_segments WHERE status != 'deleting' GROUP BY camera_id;
