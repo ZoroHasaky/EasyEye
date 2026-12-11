@@ -17,8 +17,12 @@ const cams = useCamerasStore()
 
 // 导航项随页面逐步补齐（docs/05 §2.2）。摄像头管理只有管理员可见
 const nav = computed(() => {
-  const items = [{ name: 'live', label: t('nav.live') }]
+  const items = [
+    { name: 'live', label: t('nav.live') },
+    { name: 'playback', label: t('nav.playback') },
+  ]
   if (session.user?.role === 'admin') items.push({ name: 'cameras', label: t('nav.cameras') })
+  items.push({ name: 'system', label: t('nav.system') })
   return items
 })
 
@@ -166,13 +170,35 @@ async function onMenu(key: string) {
 }
 @media (max-width: 640px) {
   .top {
-    gap: 12px;
-    padding: 0 12px;
+    gap: 8px;
+    padding: 0 8px;
   }
+  .name,
   .en,
   .server,
   .user-name {
     display: none;
+  }
+  /* 导航项放不下时横向滚动，不换行 */
+  .nav {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-item {
+    flex: none;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+  .right {
+    margin-left: 0;
+  }
+  .user {
+    padding: 0 4px;
+  }
+  .avatar {
+    margin-right: 0;
   }
 }
 </style>

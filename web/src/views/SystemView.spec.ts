@@ -1,0 +1,95 @@
+import { flushPromises } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useSessionStore } from '@/stores/session'
+import { adminUser, camera, json, mockApi, mountView } from '@/test/utils'
+import SystemView from './SystemView.vue'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+const GB = 1024 ** 3
+const status = (over: Record<string, unknown> = {}) => ({
+  version: '1.0.0',
+  uptimeSeconds: 18 * 86400 + 6 * 3600,
+  timezone: 'Asia/Shanghai',
+  cpuPercent: 14.2,
+  memory: { totalBytes: 16 * GB, availableBytes: 12 * GB },
+  mediaEngine: 'ok',
+  recordingPaused: false,
+  storage: {
+    dir: '/recordings',
+    totalBytes: 1000 * GB,
+    freeBytes: 400 * GB,
+    recordingsBytes: 500 * GB,
+    thresholdBytes: 100 * GB,
+  },
+  cameras: [
+    {
+      id: 1,
+      name: '入户门',
+      enabled: true,
+      status: { online: true, subOnline: true, recording: true, bitrateKbps: 2048, viewers: 1 },
+      recordingsBytes: 300 * GB,
+      oldestRecording: '2026-11-10T16:00:00Z',
+      averageBitrateKbps: 2000,
+      estimatedDays: 12.6,
+    },
+    {
+      id: 2,
+      name: '阳台',
+      enabled: true,
+      status: { online: false, subOnline: false, recording: false, bitrateKbps: 0, viewers: 0 },
+    },
+  ],
+  ...over,
+})
+
+async function mountSystem(role = 'admin', body = status()) {
+  mockApi({
+    'GET /system/status': () => json(200, body),
+    'GET /cameras': () => json(200, [camera(1, { retentionDays: 30 }), camera(2)]),
+    'GET /rooms': () => json(200, []),
+  })
+  const m = await mountView(SystemView, '/system')
+  useSessionStore(m.pinia).user = { ...adminUser, role } as never
+  await flushPromises()
+  return m
+}
+
+describe('SystemView', () => {
+  it('shows storage, load and camera status to the admin', async () => {
+    const { wrapper } = await mountSystem()
+    expect(wrapper.get('[data-test="storage-card"]').text()).toContain('500 GB')
+    // 估算天数比摄像头 1 的保留天数（30 天）短：提示
+    expect(wrapper.get('[data-test="estimate"]').text()).toContain('只够保留约 12 天')
+    expect(wrapper.get('[data-test="cpu-card"]').text()).toContain('14')
+    expect(wrapper.get('[data-test="memory-card"]').text()).toContain('25')
+    expect(wrapper.get('[data-test="uptime-card"]').text()).toContain('18 天 6 小时')
+    const row = wrapper.get('[data-test="sys-row-1"]').text()
+    expect(row).toContain('录像中')
+    expect(row).toContain('2.0 Mbps')
+    expect(row).toContain('1 人')
+    expect(row).toContain('300 GB')
+    // 最早录像按家庭时区显示
+    expect(row).toContain('2026-11-11 00:00')
+    expect(wrapper.get('[data-test="sys-row-2"]').text()).toContain('离线')
+  })
+
+  it('hides storage details from members', async () => {
+    const body = status({ storage: undefined })
+    const { wrapper } = await mountSystem('member', body)
+    expect(wrapper.find('[data-test="storage-card"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('录像占用')
+  })
+
+  it('warns when recording is paused', async () => {
+    const { wrapper } = await mountSystem(
+      'admin',
+      status({ recordingPaused: true, mediaEngine: 'unavailable' }),
+    )
+    expect(wrapper.get('[data-test="paused"]').text()).toContain('已暂停录像')
+    expect(wrapper.get('[data-test="engine"]').text()).toBe('不可用')
+  })
+})

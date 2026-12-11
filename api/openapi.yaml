@@ -676,10 +676,14 @@ components:
   schemas:
     SystemStatus:
       type: object
-      required: [version, uptimeSeconds, mediaEngine, recordingPaused, cameras]
+      required: [version, uptimeSeconds, timezone, mediaEngine, recordingPaused, cameras]
       properties:
         version:
           type: string
+        timezone:
+          type: string
+          description: 家庭时区，界面按它显示时间（docs/05 §1.3）
+          examples: [Asia/Shanghai]
         uptimeSeconds:
           type: integer
           format: int64

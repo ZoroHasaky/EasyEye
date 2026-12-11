@@ -34,6 +34,12 @@ export function createAppRouter(): Router {
           { path: '', redirect: { name: 'live' } },
           { path: 'live', name: 'live', component: () => import('./views/LiveView.vue') },
           {
+            path: 'playback/:cameraId?',
+            name: 'playback',
+            component: () => import('./views/PlaybackView.vue'),
+          },
+          { path: 'system', name: 'system', component: () => import('./views/SystemView.vue') },
+          {
             path: 'cameras',
             name: 'cameras',
             component: () => import('./views/CamerasView.vue'),

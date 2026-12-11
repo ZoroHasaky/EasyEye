@@ -59,6 +59,11 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 	if s.engine != nil && s.engine.Healthy(ctx) == nil {
 		out.MediaEngine = Ok
 	}
+	tz, _, err := s.homeTimezone(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.Timezone = tz
 	s.cpu.start()
 	if p, ok := s.cpu.get(); ok {
 		out.CpuPercent = &p

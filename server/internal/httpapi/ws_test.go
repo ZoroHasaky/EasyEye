@@ -38,7 +38,7 @@ func TestSystemStatus(t *testing.T) {
 		t.Fatalf("status: %d %s", rec.Code, rec.Body)
 	}
 	st := decode[SystemStatus](t, rec)
-	if st.MediaEngine != Ok || st.Alert == nil || st.Alert.Level != Warning || len(st.Cameras) != 2 || st.Storage == nil {
+	if st.MediaEngine != Ok || st.Timezone == "" || st.Alert == nil || st.Alert.Level != Warning || len(st.Cameras) != 2 || st.Storage == nil {
 		t.Fatalf("status %+v", st)
 	}
 	c := st.Cameras[0]

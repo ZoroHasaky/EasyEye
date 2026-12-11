@@ -96,6 +96,8 @@ export async function mountView(component: Component, path = '/'): Promise<Mount
       { path: '/', component: Dummy },
       { path: '/live', name: 'live', component: Dummy },
       { path: '/cameras', name: 'cameras', component: Dummy },
+      { path: '/playback/:cameraId?', name: 'playback', component: Dummy },
+      { path: '/system', name: 'system', component: Dummy },
       { path: '/login', name: 'login', component: Dummy },
       { path: '/setup', name: 'setup', component: Dummy },
     ],

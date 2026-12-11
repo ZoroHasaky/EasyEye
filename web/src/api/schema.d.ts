@@ -539,6 +539,11 @@ export interface components {
     schemas: {
         SystemStatus: {
             version: string;
+            /**
+             * @description 家庭时区，界面按它显示时间（docs/05 §1.3）
+             * @example Asia/Shanghai
+             */
+            timezone: string;
             /** Format: int64 */
             uptimeSeconds: number;
             /** Format: double */
