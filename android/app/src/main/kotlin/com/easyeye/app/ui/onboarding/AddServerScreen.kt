@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -94,7 +95,7 @@ fun AddServerScreen(
                 Box(
                     Modifier.size(44.dp).background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center,
-                ) { Text("⌗", color = Color.White, fontSize = 22.sp) }
+                ) { Icon(painterResource(R.drawable.ic_qr_scan), contentDescription = null, tint = Color.White) }
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(stringResource(R.string.add_scan), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(stringResource(R.string.add_scan_help), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)

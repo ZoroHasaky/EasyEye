@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">易家看</string>
     <string name="login_title">登录</string>
-    <string name="cameras_title">摄像头</string>
     <string name="lab_entry">播放验证（开发用）</string>
 
     <string name="back">返回</string>
@@ -57,6 +56,31 @@
     <string name="invite_display_name_help">例如：奶奶（可选）</string>
     <string name="invite_submit">注册并登录</string>
     <string name="invite_have_account">已有账号，直接登录</string>
+
+    <!-- 摄像头列表（docs/05 §3.4，design/mockups app-a1） -->
+    <string name="cams_lan">局域网直连</string>
+    <string name="cams_wan">外网连接</string>
+    <string name="cams_connecting">正在连接</string>
+    <string name="cams_unreachable">连不上服务器</string>
+    <string name="cams_online">%1$d / %2$d 台在线</string>
+    <string name="cams_all">全部</string>
+    <string name="cams_recording">录像中</string>
+    <string name="cams_online_not_recording">在线</string>
+    <string name="cams_offline">离线</string>
+    <string name="cams_disabled">已停用</string>
+    <string name="cams_waiting">正在连接</string>
+    <string name="cams_offline_tile">摄像头离线</string>
+    <string name="cams_disabled_tile">摄像头已停用</string>
+    <string name="cams_empty">还没有可以查看的摄像头</string>
+    <string name="cams_empty_admin">在电脑浏览器中打开服务器添加摄像头，添加后会显示在这里</string>
+    <string name="cams_empty_member">请管理员为你开通摄像头的查看权限</string>
+    <string name="cams_menu">更多</string>
+    <string name="logout">退出登录</string>
+    <string name="logout_confirm">退出后需要重新输入用户名和密码才能查看画面。</string>
+    <string name="tab_live">实况</string>
+    <string name="tab_playback">回放</string>
+    <string name="tab_me">我的</string>
+    <string name="coming_soon">即将推出</string>
 
     <!-- 错误（与 web/src/i18n 中的 errors 一致） -->
     <string name="err_unknown">出错了，请稍后重试</string>

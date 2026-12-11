@@ -21,6 +21,8 @@ data class Connection(
     /** 通过身份校验的地址 */
     val address: String? = null,
     val probe: ProbeResult? = null,
+    /** 用户自己退出了登录（登录页不显示“会话已失效”） */
+    val loggedOut: Boolean = false,
 ) {
     enum class Status {
         /** 正在读取本地保存的服务器 */
@@ -113,9 +115,14 @@ class ConnectionManager(
         runBlocking { store.setTokens(id, tokens) }
     }
 
-    override fun onSessionRevoked() {
+    override fun onSessionRevoked() = clearTokens(loggedOut = false)
+
+    /** 退出登录：服务端的会话已由调用方注销。 */
+    fun onLoggedOut() = clearTokens(loggedOut = true)
+
+    private fun clearTokens(loggedOut: Boolean) {
         val id = _state.value.server?.serverId ?: return
-        _state.update { it.copy(server = it.server?.copy(tokens = null)) }
+        _state.update { it.copy(server = it.server?.copy(tokens = null), loggedOut = loggedOut) }
         scope.launch { store.setTokens(id, null) }
     }
 }
