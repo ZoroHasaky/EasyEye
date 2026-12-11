@@ -45,6 +45,9 @@ func TestIntegrationWithMediaMTX(t *testing.T) {
 	cams := &lockedCameras{list: []store.Camera{{
 		ID: 1, Enabled: 1, RecordEnabled: 1, RecordAudio: 1, MainUrl: src, MotionEnabled: 1, MotionSensitivity: 5, MotionMasks: "[]",
 		StreamInfo: `{"main":{"video":{"codec":"H264"}}}`, // 没有音频：直接拉流
+	}, {
+		// 连不上的摄像头：MediaMTX 一直重试拉流，状态必须是离线
+		ID: 2, Enabled: 1, MainUrl: "rtsp://127.0.0.1:1/none", MotionMasks: "[]", StreamInfo: `{"main":{"video":{"codec":"H264"}}}`,
 	}}}
 	base, webrtc := freePorts(t)
 	motionDB, err := db.Open(context.Background(), filepath.Join(dir, "easyeye.db"), testLog(t))
@@ -87,6 +90,9 @@ func TestIntegrationWithMediaMTX(t *testing.T) {
 		files, _ := filepath.Glob(filepath.Join(dir, "rec", "cam_1_main", "*", "*.mp4"))
 		return st.Online && st.Recording && len(files) > 0
 	})
+	if st, ok := e.CameraStatus(2); !ok || st.Online {
+		t.Fatalf("unreachable camera reported online: %+v %v", st, ok)
+	}
 
 	// 录像索引能增量解析 MediaMTX 正在写入的文件（docs/03 §4.2）：测试流每秒一个关键帧
 	waitFor(t, 20*time.Second, "recording long enough for a cut point", func() bool {
@@ -152,7 +158,7 @@ func TestIntegrationWithMediaMTX(t *testing.T) {
 			t.Fatalf("second snapshot should come from the cache: %v", err)
 		}
 		if _, err := e.Snapshot(ctx, 2, true); !errors.Is(err, ErrStreamUnavailable) {
-			t.Fatalf("unknown camera snapshot: %v", err)
+			t.Fatalf("unreachable camera snapshot: %v", err)
 		}
 	} else {
 		t.Log("ffmpeg not found; snapshot not tested")

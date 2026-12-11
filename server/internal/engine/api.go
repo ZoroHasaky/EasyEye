@@ -104,8 +104,10 @@ func (a *apiClient) deletePath(ctx context.Context, name string) error {
 
 // pathStatus 是 /v3/paths/list 中我们关心的字段（v1.22.1）。
 type pathStatus struct {
-	Name         string `json:"name"`
-	Online       bool   `json:"online"`
+	Name string `json:"name"`
+	// Online 表示已经拉到流，取 MediaMTX 的 available。不能用 MediaMTX 的 online：
+	// 配置了拉流地址的路径，拉流失败时 online 也一直是 true（MediaMTX internal/core/path.go 的 isOnline）
+	Online       bool   `json:"available"`
 	Recording    bool   `json:"recording"`
 	InboundBytes uint64 `json:"inboundBytes"`
 	ReaderCount  int    `json:"readerCount"`
