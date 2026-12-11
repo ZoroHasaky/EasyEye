@@ -1,18 +1,31 @@
-# bridge 网络部署：不能自动发现摄像头和服务器，WebRTC 需要手动填写宿主机局域网 IP（docs/02 §4.4）。
-# 用法：docker compose -f compose.bridge.yaml up -d
+# bridge 网络部署（docs/02 §4.4）：宿主机不能用 host 网络时使用（例如端口冲突、NAS 系统不允许）。
+# 限制：不能自动发现摄像头和服务器；容器拿不到宿主机的局域网 IP，必须在 .env 中填写 EASYEYE_WEBRTC_HOSTS，
+# 否则 WebRTC 连不通，只能用 LL-HLS。
+# 用法：docker compose -f compose.bridge.yaml up -d --build
 services:
   easyeye:
-    image: ${EASYEYE_IMAGE:-ghcr.io/easyeye/easyeye:1}
+    image: ${EASYEYE_IMAGE:-easyeye:local}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        VERSION: ${EASYEYE_VERSION:-0.0.0-dev}
     container_name: easyeye
     user: "${PUID:-1000}:${PGID:-1000}"
     restart: unless-stopped
     stop_grace_period: 20s
+    # 容器内的端口固定，宿主机端口按 .env 映射。WebRTC 的宿主机端口必须与容器内相同（8189），
+    # 因为 ICE 候选地址中的端口是容器内的端口
     ports:
       - "${EASYEYE_HTTP_PORT:-8800}:8800/tcp"
-      - "${EASYEYE_WEBRTC_PORT:-8189}:8189/udp"
-      - "${EASYEYE_WEBRTC_PORT:-8189}:8189/tcp"
+      - "8189:8189/udp"
+      - "8189:8189/tcp"
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      EASYEYE_WEBRTC_HOSTS: ${EASYEYE_WEBRTC_HOSTS:?bridge 网络需要在 .env 中填写 EASYEYE_WEBRTC_HOSTS（宿主机的局域网 IP）}
+      EASYEYE_TRUSTED_PROXIES: ${EASYEYE_TRUSTED_PROXIES:-}
+      EASYEYE_LOG_LEVEL: ${EASYEYE_LOG_LEVEL:-info}
     volumes:
       - ${DATA_DIR:-./data}:/data
       - ${RECORDINGS_DIR:?请在 .env 中设置 RECORDINGS_DIR}:/recordings

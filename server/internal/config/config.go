@@ -7,9 +7,12 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+var hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$`)
 
 // maxPortOffset 是内部端口相对基准值的最大偏移（mtx.PortsFromBase 中的控制 API 端口）。
 const maxPortOffset = 1997
@@ -23,6 +26,9 @@ type Config struct {
 	LogLevel      slog.Level
 	// TrustedProxies 中的地址发来的 X-Forwarded-For 才被采信（docs/04 §4.2）。
 	TrustedProxies []netip.Prefix
+	// WebRTCHosts 是额外的 WebRTC 候选地址（IP 或域名）。bridge 网络下容器拿不到宿主机的局域网 IP，
+	// 必须在这里填写（docs/02 §4.4）
+	WebRTCHosts []string
 	// MediaMTX、FFmpeg 是可执行文件，默认在 PATH 中查找
 	MediaMTX string
 	FFmpeg   string
@@ -71,6 +77,19 @@ func parse(getenv func(string) string) (Config, error) {
 	if v := getenv("EASYEYE_LOG_LEVEL"); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(strings.ToUpper(v))); err != nil {
 			return Config{}, fmt.Errorf("EASYEYE_LOG_LEVEL: %w", err)
+		}
+	}
+	for _, h := range strings.Split(getenv("EASYEYE_WEBRTC_HOSTS"), ",") {
+		if h = strings.TrimSpace(h); h == "" {
+			continue
+		}
+		if a, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")); err == nil {
+			c.WebRTCHosts = append(c.WebRTCHosts, a.String())
+		} else if hostName.MatchString(h) {
+			c.WebRTCHosts = append(c.WebRTCHosts, h)
+		} else {
+			// 常见的填错是带了端口或 http://
+			return Config{}, fmt.Errorf("EASYEYE_WEBRTC_HOSTS: %q is not an IP address or host name (no port, no scheme)", h)
 		}
 	}
 	if v := getenv("EASYEYE_TRUSTED_PROXIES"); v != "" {
