@@ -27,6 +27,13 @@ export function createAppRouter(): Router {
         component: () => import('./views/LoginView.vue'),
         meta: { public: true },
       },
+      // 邀请链接页（docs/05 §4）：已登录也能打开，不跳走
+      {
+        path: '/invite/:code',
+        name: 'invite',
+        component: () => import('./views/InviteView.vue'),
+        meta: { public: true },
+      },
       {
         path: '/',
         component: () => import('./layouts/AppLayout.vue'),
@@ -45,6 +52,13 @@ export function createAppRouter(): Router {
             component: () => import('./views/CamerasView.vue'),
             meta: { admin: true },
           },
+          {
+            path: 'members',
+            name: 'members',
+            component: () => import('./views/MembersView.vue'),
+            meta: { admin: true },
+          },
+          { path: 'account', name: 'account', component: () => import('./views/AccountView.vue') },
         ],
       },
       { path: '/:pathMatch(.*)*', redirect: '/' },

@@ -115,8 +115,51 @@ func principal(ctx context.Context) *auth.Principal {
 	return p
 }
 
+// userAgent 返回“浏览器 · 系统”形式的设备名称，例如“Edge · Windows”，用于“我的设备”列表。认不出时返回截断的原文。
 func userAgent(ctx context.Context) string {
 	ua, _ := ctx.Value(userAgentKey).(string)
+	return deviceName(ua)
+}
+
+func deviceName(ua string) string {
+	has := func(s string) bool { return strings.Contains(ua, s) }
+	browser := ""
+	switch {
+	case has("Edg/"):
+		browser = "Edge"
+	case has("MicroMessenger"):
+		browser = "微信"
+	case has("Firefox/"):
+		browser = "Firefox"
+	case has("Chrome/") || has("CriOS/"):
+		browser = "Chrome"
+	case has("Safari/"):
+		browser = "Safari"
+	}
+	system := ""
+	switch {
+	case has("iPhone"):
+		system = "iPhone"
+	case has("iPad"):
+		system = "iPad"
+	case has("Android"):
+		system = "Android"
+	case has("Windows"):
+		system = "Windows"
+	case has("Mac OS X"):
+		system = "macOS"
+	case has("Linux"):
+		system = "Linux"
+	}
+	switch {
+	case browser != "" && system != "":
+		return browser + " · " + system
+	case browser != "" || system != "":
+		return browser + system
+	}
+	if r := []rune(ua); len(r) > 64 {
+		return string(r[:64])
+	}
 	return ua
 }
 

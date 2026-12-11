@@ -6,7 +6,10 @@ import { guard, safeRedirect } from './router'
 const to = (name: string, opts: { query?: Record<string, unknown>; public?: boolean } = {}) => ({
   name,
   fullPath: `/${name}`,
-  meta: { public: opts.public ?? (name === 'login' || name === 'setup'), admin: name === 'cameras' },
+  meta: {
+    public: opts.public ?? (name === 'login' || name === 'setup'),
+    admin: name === 'cameras' || name === 'members',
+  },
   query: opts.query ?? {},
 })
 
@@ -48,6 +51,7 @@ describe('route guard', () => {
     })
     expect(await guard(to('cameras'))).toEqual({ name: 'live' })
     expect(await guard(to('live'))).toBe(true)
+    expect(await guard(to('members'))).toEqual({ name: 'live' })
   })
 
   it('lets the page show the error when the server is unreachable', async () => {
