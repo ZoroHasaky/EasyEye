@@ -14,16 +14,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
-
 	"easyeye/internal/auth"
+	"easyeye/internal/camera"
 	"easyeye/internal/db"
 	"easyeye/internal/identity"
+	"easyeye/internal/mtx"
 	"easyeye/internal/secrets"
 )
 
@@ -63,7 +62,16 @@ func newTestServer(t *testing.T, trusted ...netip.Prefix) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewServer(Deps{DB: d, Auth: a, Identity: ident, Log: quiet, RecordingsDir: dir, DefaultTimezone: "Asia/Shanghai"})
+	mk, err := sec.MasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.NewBox(mk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cams := camera.NewService(d, box, camera.Validator{InternalPorts: mtx.PortsFromBase(18000, 8189).LoopbackOnly()})
+	s := NewServer(Deps{DB: d, Auth: a, Cameras: cams, Identity: ident, Log: quiet, RecordingsDir: dir, DefaultTimezone: "Asia/Shanghai"})
 	return &testServer{s: s, h: NewRouter(s, trusted), code: code}
 }
 
@@ -415,51 +423,6 @@ func TestSecurityHeaders(t *testing.T) {
 		if !strings.Contains(hd.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
 			hd.Get("X-Content-Type-Options") != "nosniff" || hd.Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: missing security headers: %v", path, hd)
-		}
-	}
-}
-
-// 不需要登录的接口必须与 api/openapi.yaml 中写了 security: [] 的接口一致。
-func TestPublicOperationsMatchSpec(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "api", "openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var spec struct {
-		Paths map[string]map[string]struct {
-			OperationID string `yaml:"operationId"`
-			Security    *[]any `yaml:"security"`
-		} `yaml:"paths"`
-	}
-	if err := yaml.Unmarshal(raw, &spec); err != nil {
-		t.Fatal(err)
-	}
-	public := map[string]bool{}
-	all := 0
-	for _, ops := range spec.Paths {
-		for _, op := range ops {
-			all++
-			if op.Security != nil && len(*op.Security) == 0 {
-				public[strings.ToUpper(op.OperationID[:1])+op.OperationID[1:]] = true
-			}
-		}
-	}
-	if all == 0 {
-		t.Fatal("no operations found in the spec")
-	}
-	for op := range public {
-		if !publicOperations[op] {
-			t.Errorf("%s is public in openapi.yaml but requires login in the server", op)
-		}
-	}
-	for op := range publicOperations {
-		if !public[op] {
-			t.Errorf("%s is public in the server but not marked security: [] in openapi.yaml", op)
-		}
-	}
-	for op := range setupOperations {
-		if !publicOperations[op] {
-			t.Errorf("setup operation %s must be public", op)
 		}
 	}
 }

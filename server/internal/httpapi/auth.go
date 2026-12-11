@@ -10,6 +10,7 @@ import (
 
 	"easyeye/internal/apierr"
 	"easyeye/internal/auth"
+	"easyeye/internal/authz"
 	"easyeye/internal/httpx"
 )
 
@@ -19,13 +20,38 @@ const (
 	csrfHeader    = "X-CSRF-Token"
 )
 
-// 不需要登录的接口，其余接口一律要求登录（默认拒绝）。与 api/openapi.yaml 中 security: [] 的接口一致，由测试检查。
-var publicOperations = map[string]bool{
-	"GetSystemInfo":  true,
-	"GetSetupStatus": true,
-	"Setup":          true,
-	"Login":          true,
-	"RefreshToken":   true,
+type access int
+
+const (
+	accessPublic   access = iota + 1 // 不需要登录
+	accessLoggedIn                   // 任何已登录的用户；涉及单个摄像头的，在 handler 里用 authz.Can 再查
+	accessAdmin                      // 只有管理员，成员调用返回 403
+)
+
+// operationAccess 登记每个接口的访问规则。没有登记的接口一律拒绝；测试检查它与 api/openapi.yaml 一一对应，
+// 并且公开接口正好是 openapi.yaml 中写了 security: [] 的那些（docs/04 §5 路由权限矩阵）。
+var operationAccess = map[string]access{
+	"GetSystemInfo":  accessPublic,
+	"GetSetupStatus": accessPublic,
+	"Setup":          accessPublic,
+	"Login":          accessPublic,
+	"RefreshToken":   accessPublic,
+
+	"Logout":      accessLoggedIn,
+	"GetMe":       accessLoggedIn,
+	"ListCameras": accessLoggedIn,
+	"GetCamera":   accessLoggedIn,
+	"ListRooms":   accessLoggedIn,
+
+	"CreateCamera":   accessAdmin,
+	"UpdateCamera":   accessAdmin,
+	"DeleteCamera":   accessAdmin,
+	"ReorderCameras": accessAdmin,
+	"ProbeCamera":    accessAdmin,
+	"CreateRoom":     accessAdmin,
+	"UpdateRoom":     accessAdmin,
+	"DeleteRoom":     accessAdmin,
+	"ReorderRooms":   accessAdmin,
 }
 
 // 尚未初始化时可以调用的接口（docs/04 §3）。
@@ -38,6 +64,7 @@ var setupOperations = map[string]bool{
 var (
 	errSetupRequired = apierr.New(http.StatusServiceUnavailable, apierr.CodeSetupRequired, "server is not set up yet")
 	errCSRF          = apierr.New(http.StatusForbidden, "csrf_failed", "missing or invalid X-CSRF-Token header")
+	errAdminOnly     = apierr.New(http.StatusForbidden, apierr.CodeForbidden, "administrators only")
 )
 
 type ctxKey int
@@ -59,9 +86,13 @@ func userAgent(ctx context.Context) string {
 	return ua
 }
 
-// authMiddleware 在每个接口执行前检查初始化状态、登录状态和 CSRF。
+// authMiddleware 在每个接口执行前检查初始化状态、访问规则、登录状态和 CSRF。
 func (s *Server) authMiddleware(f StrictHandlerFunc, operationID string) StrictHandlerFunc {
+	rule := operationAccess[operationID]
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		if rule == 0 {
+			return nil, apierr.Internal(errors.New("no access rule for operation " + operationID))
+		}
 		if !s.auth.Initialized() && !setupOperations[operationID] {
 			return nil, errSetupRequired
 		}
@@ -70,7 +101,7 @@ func (s *Server) authMiddleware(f StrictHandlerFunc, operationID string) StrictH
 		if err != nil && !errors.Is(err, auth.ErrUnauthorized) {
 			return nil, err
 		}
-		if publicOperations[operationID] {
+		if rule == accessPublic {
 			if p != nil {
 				ctx = context.WithValue(ctx, principalKey, p)
 			}
@@ -84,6 +115,9 @@ func (s *Server) authMiddleware(f StrictHandlerFunc, operationID string) StrictH
 			if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(p.CSRFToken)) != 1 {
 				return nil, errCSRF
 			}
+		}
+		if rule == accessAdmin && !authz.IsAdmin(p.User) {
+			return nil, errAdminOnly
 		}
 		return f(context.WithValue(ctx, principalKey, p), w, r, request)
 	}

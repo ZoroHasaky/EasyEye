@@ -19,11 +19,13 @@ import (
 	"golang.org/x/term"
 
 	"easyeye/internal/auth"
+	"easyeye/internal/camera"
 	"easyeye/internal/config"
 	"easyeye/internal/db"
 	"easyeye/internal/httpapi"
 	"easyeye/internal/identity"
 	"easyeye/internal/logging"
+	"easyeye/internal/mtx"
 	"easyeye/internal/secrets"
 	"easyeye/internal/version"
 )
@@ -91,8 +93,13 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	if _, err := sec.MasterKey(); err != nil {
+	masterKey, err := sec.MasterKey()
+	if err != nil {
 		return fmt.Errorf("master key: %w", err)
+	}
+	box, err := secrets.NewBox(masterKey)
+	if err != nil {
+		return err
 	}
 	key, err := sec.IdentityKey()
 	if err != nil {
@@ -114,8 +121,11 @@ func serve() error {
 	}
 	go authSvc.RunCleanup(ctx)
 
+	ports := mtx.PortsFromBase(cfg.MTXPortBase, cfg.WebRTCPort)
+	cameras := camera.NewService(database, box, camera.Validator{InternalPorts: ports.LoopbackOnly()})
+
 	server := httpapi.NewServer(httpapi.Deps{
-		DB: database, Auth: authSvc, Identity: ident, Log: log,
+		DB: database, Auth: authSvc, Cameras: cameras, Identity: ident, Log: log,
 		RecordingsDir: cfg.RecordingsDir, DefaultTimezone: os.Getenv("TZ"),
 	})
 	srv := &http.Server{

@@ -8,6 +8,39 @@ import (
 	"database/sql"
 )
 
+type Camera struct {
+	ID                int64
+	Name              string
+	RoomID            sql.NullInt64
+	Sort              int64
+	Enabled           int64
+	MainUrl           string
+	SubUrl            string
+	Username          string
+	PasswordEnc       []byte
+	OnvifPort         sql.NullInt64
+	Brand             string
+	Model             string
+	RecordEnabled     int64
+	RecordAudio       int64
+	RetentionDays     int64
+	MotionEnabled     int64
+	MotionSensitivity int64
+	MotionMasks       string
+	StreamInfo        string
+	CreatedAt         int64
+	UpdatedAt         int64
+	DeletedAt         sql.NullInt64
+}
+
+type Room struct {
+	ID        int64
+	Name      string
+	Sort      int64
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type Session struct {
 	ID              int64
 	UserID          int64

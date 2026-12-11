@@ -10,6 +10,8 @@ info:
     - Android 使用 `Authorization: Bearer <访问令牌>`，访问令牌过期后用刷新令牌换新。
 
     尚未初始化时，除 `GET /system/info`、`GET /setup/status`、`POST /setup` 外的接口都返回 503 `setup_required`。
+
+    权限（docs/04 §5）：标注“管理员”的接口，成员调用时返回 403 `forbidden`。成员没有权限的单个摄像头按不存在处理，返回 404。
   license:
     name: MIT
     identifier: MIT
@@ -22,6 +24,8 @@ tags:
     description: 初始化
   - name: auth
     description: 登录与会话
+  - name: cameras
+    description: 摄像头与房间
 security:
   - cookieAuth: []
   - bearerAuth: []
@@ -162,7 +166,226 @@ paths:
                 $ref: "#/components/schemas/User"
         default:
           $ref: "#/components/responses/Error"
+  /rooms:
+    get:
+      tags: [cameras]
+      operationId: listRooms
+      summary: 房间列表
+      responses:
+        "200":
+          description: 按排序返回
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Room"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [cameras]
+      operationId: createRoom
+      summary: 新建房间（管理员）
+      description: 业务错误码：room_name_taken（409）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomInput"
+      responses:
+        "201":
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Room"
+        default:
+          $ref: "#/components/responses/Error"
+  /rooms/order:
+    put:
+      tags: [cameras]
+      operationId: reorderRooms
+      summary: 调整房间顺序（管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdList"
+      responses:
+        "204":
+          description: 已保存
+        default:
+          $ref: "#/components/responses/Error"
+  /rooms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [cameras]
+      operationId: updateRoom
+      summary: 重命名房间（管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomInput"
+      responses:
+        "200":
+          description: 修改后的房间
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Room"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [cameras]
+      operationId: deleteRoom
+      summary: 删除房间（管理员）
+      description: 房间里的摄像头变为不属于任何房间。
+      responses:
+        "204":
+          description: 已删除
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras:
+    get:
+      tags: [cameras]
+      operationId: listCameras
+      summary: 摄像头列表
+      description: 按排序返回当前用户有权限的摄像头，包括已停用的。
+      responses:
+        "200":
+          description: 摄像头列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Camera"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [cameras]
+      operationId: createCamera
+      summary: 添加摄像头（管理员）
+      description: |
+        地址中带的账号密码会被拆出来单独保存。先调用 POST /cameras/probe 测试连接，10 分钟内添加时测试结果会一并保存。
+        业务错误码：invalid_stream_url（400，details.field 和 details.reason）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraInput"
+      responses:
+        "201":
+          description: 已添加
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Camera"
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/order:
+    put:
+      tags: [cameras]
+      operationId: reorderCameras
+      summary: 调整摄像头顺序（管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdList"
+      responses:
+        "204":
+          description: 已保存
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/probe:
+    post:
+      tags: [cameras]
+      operationId: probeCamera
+      summary: 测试摄像头连接（管理员）
+      description: |
+        连接摄像头，最多读取 10 秒或 2 个关键帧，返回编码、分辨率、帧率、关键帧间隔、是否有 B 帧和音频编码（docs/03 §3.2）。
+        地址不合规时整个请求返回 400；摄像头连不上等结果放在各码流的 error 中，请求本身返回 200。
+        修改已有摄像头时传 cameraId，没有填写的账号密码取已保存的。新地址换到了别的主机时必须重新填写密码，
+        否则返回 camera_password_required（400）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProbeRequest"
+      responses:
+        "200":
+          description: 测试结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProbeResult"
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [cameras]
+      operationId: getCamera
+      summary: 摄像头详情
+      responses:
+        "200":
+          description: 摄像头
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Camera"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      tags: [cameras]
+      operationId: updateCamera
+      summary: 修改摄像头（管理员）
+      description: |
+        只修改请求中出现的字段。地址换到了别的主机时必须重新填写密码，否则返回 camera_password_required（400）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraInput"
+      responses:
+        "200":
+          description: 修改后的摄像头
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Camera"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [cameras]
+      operationId: deleteCamera
+      summary: 删除摄像头（管理员）
+      description: 已有的录像保留，在回放中归入“已删除的摄像头”。
+      responses:
+        "204":
+          description: 已删除
+        default:
+          $ref: "#/components/responses/Error"
 components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
   securitySchemes:
     cookieAuth:
       type: apiKey
@@ -351,6 +574,231 @@ components:
         role:
           type: string
           enum: [admin, member]
+    IdList:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          description: 按新顺序列出全部 ID，每个恰好出现一次
+          items:
+            type: integer
+            format: int64
+    Room:
+      type: object
+      required: [id, name, sort]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          examples: [客厅]
+        sort:
+          type: integer
+    RoomInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 16
+    Camera:
+      type: object
+      required:
+        [id, name, roomId, sort, enabled, recordEnabled, recordAudio, retentionDays, motionEnabled, motionSensitivity, streamInfo]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          examples: [门口]
+        roomId:
+          type: integer
+          format: int64
+          description: 0 表示不属于任何房间
+        sort:
+          type: integer
+        enabled:
+          type: boolean
+          description: 停用后不拉流、不录像
+        mainUrl:
+          type: string
+          description: 主码流地址，不含账号密码。只返回给管理员
+          examples: [rtsp://192.168.1.64:554/Streaming/Channels/101]
+        subUrl:
+          type: string
+          description: 子码流地址，没有子码流时为空字符串。只返回给管理员
+        username:
+          type: string
+          description: 只返回给管理员
+        hasPassword:
+          type: boolean
+          description: 是否保存了密码。密码本身从不返回。只返回给管理员
+        recordEnabled:
+          type: boolean
+        recordAudio:
+          type: boolean
+          description: 录像时是否录制声音
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+        motionEnabled:
+          type: boolean
+        motionSensitivity:
+          type: integer
+          minimum: 1
+          maximum: 10
+        streamInfo:
+          $ref: "#/components/schemas/CameraStreamInfo"
+    CameraInput:
+      type: object
+      description: 新建时 name 和 mainUrl 必填；修改时只修改出现的字段
+      properties:
+        name:
+          type: string
+          maxLength: 32
+        roomId:
+          type: integer
+          format: int64
+          description: 0 表示不属于任何房间
+        mainUrl:
+          type: string
+          description: rtsp:// 或 rtsps:// 地址，可以带账号密码
+          maxLength: 1024
+        subUrl:
+          type: string
+          description: 空字符串表示没有子码流
+          maxLength: 1024
+        username:
+          type: string
+          description: 填写时优先于地址中的用户名
+        password:
+          type: string
+          format: password
+          description: 修改时不传表示不改，传空字符串表示清除
+        enabled:
+          type: boolean
+        recordEnabled:
+          type: boolean
+        recordAudio:
+          type: boolean
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          description: 新建时默认 7
+        motionEnabled:
+          type: boolean
+        motionSensitivity:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: 新建时默认 5
+    CameraStreamInfo:
+      type: object
+      description: 最近一次连接测试的结果。添加时没有测试过则为空对象
+      properties:
+        main:
+          $ref: "#/components/schemas/StreamInfo"
+        sub:
+          $ref: "#/components/schemas/StreamInfo"
+        probedAt:
+          type: string
+          format: date-time
+    StreamInfo:
+      type: object
+      properties:
+        video:
+          $ref: "#/components/schemas/VideoInfo"
+        audio:
+          $ref: "#/components/schemas/AudioInfo"
+    VideoInfo:
+      type: object
+      required: [codec, width, height, fps, keyframeInterval, bFrames]
+      properties:
+        codec:
+          type: string
+          enum: [H264, H265]
+        width:
+          type: integer
+        height:
+          type: integer
+        fps:
+          type: number
+          description: 0 表示读不出
+        keyframeInterval:
+          type: number
+          description: 关键帧间隔（秒）
+        keyframeIntervalIsMin:
+          type: boolean
+          description: 为 true 时测试期间只收到一个关键帧，实际间隔至少是 keyframeInterval
+        bFrames:
+          type: boolean
+          description: 可能含 B 帧
+    AudioInfo:
+      type: object
+      required: [codec, sampleRate, channels]
+      properties:
+        codec:
+          type: string
+          description: AAC、G711A、G711U、Opus、LPCM、MP3 等
+        sampleRate:
+          type: integer
+        channels:
+          type: integer
+    ProbeRequest:
+      type: object
+      required: [mainUrl]
+      properties:
+        mainUrl:
+          type: string
+          maxLength: 1024
+        subUrl:
+          type: string
+          maxLength: 1024
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        cameraId:
+          type: integer
+          format: int64
+          description: 修改已有摄像头时传入，没有填写的账号密码取已保存的
+    ProbeResult:
+      type: object
+      required: [main, hints]
+      properties:
+        main:
+          $ref: "#/components/schemas/StreamProbe"
+        sub:
+          $ref: "#/components/schemas/StreamProbe"
+        hints:
+          type: array
+          description: |
+            设置建议：keyframe_interval_long（关键帧间隔超过 4 秒）、b_frames（可能含 B 帧，浏览器 WebRTC 可能无法播放）、
+            no_h264（主码流和子码流都不是 H.264）、sub_resolution_high（子码流高于 720p，移动侦测占用 CPU 较多）
+          items:
+            type: string
+            enum: [keyframe_interval_long, b_frames, no_h264, sub_resolution_high]
+    StreamProbe:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        info:
+          $ref: "#/components/schemas/StreamInfo"
+        error:
+          description: |
+            ok 为 false 时的原因：camera_unauthorized（账号或密码错误）、camera_path_not_found（路径错误）、
+            camera_unreachable（地址或端口不可达）、camera_connection_closed（摄像头断开了连接，常见原因是同时连接数已满）、
+            camera_no_video（没有 H.264 或 H.265 视频，details.codecs 列出实际编码）、camera_no_data（10 秒内没有收到关键帧）、
+            camera_rtsp_error（其他 RTSP 状态码，details.status）、camera_protocol_error
+          $ref: "#/components/schemas/ErrorBody"
     ErrorResponse:
       type: object
       required: [error]

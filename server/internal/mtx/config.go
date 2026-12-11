@@ -6,15 +6,22 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Ports 是 MediaMTX 的端口。除 WebRTC 媒体端口外都只监听 127.0.0.1（docs/03 §2.1）。
+// Ports 是 MediaMTX 和 easyeye-server 内部接口的端口。除 WebRTC 媒体端口外都只监听 127.0.0.1（docs/03 §2.1）。
 type Ports struct {
 	RTSP, HLS, WebRTC, API int
-	WebRTCMedia            int // UDP 和 TCP，对外
+	// Internal 是 easyeye-server 给 MediaMTX 调用的内部接口（鉴权、钩子）
+	Internal    int
+	WebRTCMedia int // UDP 和 TCP，对外
 }
 
-// PortsFromBase 按基准值计算内部端口，默认基准 18000 对应 18554、18888、18889、19997。
+// PortsFromBase 按基准值计算内部端口，默认基准 18000 对应 18554、18888、18889、19997 和 18080。
 func PortsFromBase(base, webrtcMedia int) Ports {
-	return Ports{RTSP: base + 554, HLS: base + 888, WebRTC: base + 889, API: base + 1997, WebRTCMedia: webrtcMedia}
+	return Ports{RTSP: base + 554, HLS: base + 888, WebRTC: base + 889, API: base + 1997, Internal: base + 80, WebRTCMedia: webrtcMedia}
+}
+
+// LoopbackOnly 返回只监听 127.0.0.1 的端口。摄像头地址不能指向这些端口（docs/03 §3.1）。
+func (p Ports) LoopbackOnly() []int {
+	return []int{p.RTSP, p.HLS, p.WebRTC, p.API, p.Internal}
 }
 
 // Config 是生成的 mediamtx.yml。只列出需要显式设置的项，其余使用 MediaMTX 默认值。

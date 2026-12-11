@@ -34,6 +34,30 @@ func (e LoginRequestClient) Valid() bool {
 	}
 }
 
+// Defines values for ProbeResultHints.
+const (
+	BFrames              ProbeResultHints = "b_frames"
+	KeyframeIntervalLong ProbeResultHints = "keyframe_interval_long"
+	NoH264               ProbeResultHints = "no_h264"
+	SubResolutionHigh    ProbeResultHints = "sub_resolution_high"
+)
+
+// Valid indicates whether the value is a known member of the ProbeResultHints enum.
+func (e ProbeResultHints) Valid() bool {
+	switch e {
+	case BFrames:
+		return true
+	case KeyframeIntervalLong:
+		return true
+	case NoH264:
+		return true
+	case SubResolutionHigh:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserRole.
 const (
 	Admin  UserRole = "admin"
@@ -50,6 +74,108 @@ func (e UserRole) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Defines values for VideoInfoCodec.
+const (
+	H264 VideoInfoCodec = "H264"
+	H265 VideoInfoCodec = "H265"
+)
+
+// Valid indicates whether the value is a known member of the VideoInfoCodec enum.
+func (e VideoInfoCodec) Valid() bool {
+	switch e {
+	case H264:
+		return true
+	case H265:
+		return true
+	default:
+		return false
+	}
+}
+
+// AudioInfo defines model for AudioInfo.
+type AudioInfo struct {
+	Channels int `json:"channels"`
+
+	// Codec AAC、G711A、G711U、Opus、LPCM、MP3 等
+	Codec      string `json:"codec"`
+	SampleRate int    `json:"sampleRate"`
+}
+
+// Camera defines model for Camera.
+type Camera struct {
+	// Enabled 停用后不拉流、不录像
+	Enabled bool `json:"enabled"`
+
+	// HasPassword 是否保存了密码。密码本身从不返回。只返回给管理员
+	HasPassword *bool `json:"hasPassword,omitempty"`
+	Id          int64 `json:"id"`
+
+	// MainUrl 主码流地址，不含账号密码。只返回给管理员
+	//
+	// Examples: rtsp://192.168.1.64:554/Streaming/Channels/101
+	MainUrl           *string `json:"mainUrl,omitempty"`
+	MotionEnabled     bool    `json:"motionEnabled"`
+	MotionSensitivity int     `json:"motionSensitivity"`
+
+	// Name Examples: 门口
+	Name string `json:"name"`
+
+	// RecordAudio 录像时是否录制声音
+	RecordAudio   bool `json:"recordAudio"`
+	RecordEnabled bool `json:"recordEnabled"`
+	RetentionDays int  `json:"retentionDays"`
+
+	// RoomId 0 表示不属于任何房间
+	RoomId int64 `json:"roomId"`
+	Sort   int   `json:"sort"`
+
+	// StreamInfo 最近一次连接测试的结果。添加时没有测试过则为空对象
+	StreamInfo CameraStreamInfo `json:"streamInfo"`
+
+	// SubUrl 子码流地址，没有子码流时为空字符串。只返回给管理员
+	SubUrl *string `json:"subUrl,omitempty"`
+
+	// Username 只返回给管理员
+	Username *string `json:"username,omitempty"`
+}
+
+// CameraInput 新建时 name 和 mainUrl 必填；修改时只修改出现的字段
+type CameraInput struct {
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// MainUrl rtsp:// 或 rtsps:// 地址，可以带账号密码
+	MainUrl       *string `json:"mainUrl,omitempty"`
+	MotionEnabled *bool   `json:"motionEnabled,omitempty"`
+
+	// MotionSensitivity 新建时默认 5
+	MotionSensitivity *int    `json:"motionSensitivity,omitempty"`
+	Name              *string `json:"name,omitempty"`
+
+	// Password 修改时不传表示不改，传空字符串表示清除
+	Password      *string `json:"password,omitempty"`
+	RecordAudio   *bool   `json:"recordAudio,omitempty"`
+	RecordEnabled *bool   `json:"recordEnabled,omitempty"`
+
+	// RetentionDays 新建时默认 7
+	RetentionDays *int `json:"retentionDays,omitempty"`
+
+	// RoomId 0 表示不属于任何房间
+	RoomId *int64 `json:"roomId,omitempty"`
+
+	// SubUrl 空字符串表示没有子码流
+	SubUrl *string `json:"subUrl,omitempty"`
+
+	// Username 填写时优先于地址中的用户名
+	Username *string `json:"username,omitempty"`
+}
+
+// CameraStreamInfo 最近一次连接测试的结果。添加时没有测试过则为空对象
+type CameraStreamInfo struct {
+	Main     *StreamInfo `json:"main,omitempty"`
+	ProbedAt *time.Time  `json:"probedAt,omitempty"`
+	Sub      *StreamInfo `json:"sub,omitempty"`
 }
 
 // ConnectionInfo 服务端对本次请求的判断。external 且不 secure 时，Web 显示明文传输警告（docs/04 §6.2）
@@ -82,6 +208,12 @@ type ErrorResponse struct {
 	Error ErrorBody `json:"error"`
 }
 
+// IdList defines model for IdList.
+type IdList struct {
+	// Ids 按新顺序列出全部 ID，每个恰好出现一次
+	Ids []int64 `json:"ids"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Client LoginRequestClient `json:"client"`
@@ -106,9 +238,45 @@ type LoginResponse struct {
 	User   User       `json:"user"`
 }
 
+// ProbeRequest defines model for ProbeRequest.
+type ProbeRequest struct {
+	// CameraId 修改已有摄像头时传入，没有填写的账号密码取已保存的
+	CameraId *int64  `json:"cameraId,omitempty"`
+	MainUrl  string  `json:"mainUrl"`
+	Password *string `json:"password,omitempty"`
+	SubUrl   *string `json:"subUrl,omitempty"`
+	Username *string `json:"username,omitempty"`
+}
+
+// ProbeResult defines model for ProbeResult.
+type ProbeResult struct {
+	// Hints 设置建议：keyframe_interval_long（关键帧间隔超过 4 秒）、b_frames（可能含 B 帧，浏览器 WebRTC 可能无法播放）、
+	// no_h264（主码流和子码流都不是 H.264）、sub_resolution_high（子码流高于 720p，移动侦测占用 CPU 较多）
+	Hints []ProbeResultHints `json:"hints"`
+	Main  StreamProbe        `json:"main"`
+	Sub   *StreamProbe       `json:"sub,omitempty"`
+}
+
+// ProbeResultHints defines model for ProbeResult.Hints.
+type ProbeResultHints string
+
 // RefreshRequest defines model for RefreshRequest.
 type RefreshRequest struct {
 	RefreshToken string `json:"refreshToken"`
+}
+
+// Room defines model for Room.
+type Room struct {
+	Id int64 `json:"id"`
+
+	// Name Examples: 客厅
+	Name string `json:"name"`
+	Sort int    `json:"sort"`
+}
+
+// RoomInput defines model for RoomInput.
+type RoomInput struct {
+	Name string `json:"name"`
 }
 
 // SetupRequest defines model for SetupRequest.
@@ -162,6 +330,23 @@ type SetupStatus struct {
 type StorageSpace struct {
 	FreeBytes  int64 `json:"freeBytes"`
 	TotalBytes int64 `json:"totalBytes"`
+}
+
+// StreamInfo defines model for StreamInfo.
+type StreamInfo struct {
+	Audio *AudioInfo `json:"audio,omitempty"`
+	Video *VideoInfo `json:"video,omitempty"`
+}
+
+// StreamProbe defines model for StreamProbe.
+type StreamProbe struct {
+	// Error ok 为 false 时的原因：camera_unauthorized（账号或密码错误）、camera_path_not_found（路径错误）、
+	// camera_unreachable（地址或端口不可达）、camera_connection_closed（摄像头断开了连接，常见原因是同时连接数已满）、
+	// camera_no_video（没有 H.264 或 H.265 视频，details.codecs 列出实际编码）、camera_no_data（10 秒内没有收到关键帧）、
+	// camera_rtsp_error（其他 RTSP 状态码，details.status）、camera_protocol_error
+	Error *ErrorBody  `json:"error,omitempty"`
+	Info  *StreamInfo `json:"info,omitempty"`
+	Ok    bool        `json:"ok"`
 }
 
 // SystemInfo defines model for SystemInfo.
@@ -227,6 +412,30 @@ type User struct {
 // UserRole defines model for User.Role.
 type UserRole string
 
+// VideoInfo defines model for VideoInfo.
+type VideoInfo struct {
+	// BFrames 可能含 B 帧
+	BFrames bool           `json:"bFrames"`
+	Codec   VideoInfoCodec `json:"codec"`
+
+	// Fps 0 表示读不出
+	Fps    float32 `json:"fps"`
+	Height int     `json:"height"`
+
+	// KeyframeInterval 关键帧间隔（秒）
+	KeyframeInterval float32 `json:"keyframeInterval"`
+
+	// KeyframeIntervalIsMin 为 true 时测试期间只收到一个关键帧，实际间隔至少是 keyframeInterval
+	KeyframeIntervalIsMin *bool `json:"keyframeIntervalIsMin,omitempty"`
+	Width                 int   `json:"width"`
+}
+
+// VideoInfoCodec defines model for VideoInfo.Codec.
+type VideoInfoCodec string
+
+// Id defines model for Id.
+type Id = int64
+
 // Error defines model for Error.
 type Error = ErrorResponse
 
@@ -242,6 +451,27 @@ type LoginJSONRequestBody = LoginRequest
 // RefreshTokenJSONRequestBody defines body for RefreshToken for application/json ContentType.
 type RefreshTokenJSONRequestBody = RefreshRequest
 
+// CreateCameraJSONRequestBody defines body for CreateCamera for application/json ContentType.
+type CreateCameraJSONRequestBody = CameraInput
+
+// ReorderCamerasJSONRequestBody defines body for ReorderCameras for application/json ContentType.
+type ReorderCamerasJSONRequestBody = IdList
+
+// ProbeCameraJSONRequestBody defines body for ProbeCamera for application/json ContentType.
+type ProbeCameraJSONRequestBody = ProbeRequest
+
+// UpdateCameraJSONRequestBody defines body for UpdateCamera for application/json ContentType.
+type UpdateCameraJSONRequestBody = CameraInput
+
+// CreateRoomJSONRequestBody defines body for CreateRoom for application/json ContentType.
+type CreateRoomJSONRequestBody = RoomInput
+
+// ReorderRoomsJSONRequestBody defines body for ReorderRooms for application/json ContentType.
+type ReorderRoomsJSONRequestBody = IdList
+
+// UpdateRoomJSONRequestBody defines body for UpdateRoom for application/json ContentType.
+type UpdateRoomJSONRequestBody = RoomInput
+
 // SetupJSONRequestBody defines body for Setup for application/json ContentType.
 type SetupJSONRequestBody = SetupRequest
 
@@ -256,9 +486,45 @@ type ServerInterface interface {
 	// RefreshToken 用刷新令牌换取新令牌（Android）
 	// (POST /auth/refresh)
 	RefreshToken(w http.ResponseWriter, r *http.Request)
+	// ListCameras 摄像头列表
+	// (GET /cameras)
+	ListCameras(w http.ResponseWriter, r *http.Request)
+	// CreateCamera 添加摄像头（管理员）
+	// (POST /cameras)
+	CreateCamera(w http.ResponseWriter, r *http.Request)
+	// ReorderCameras 调整摄像头顺序（管理员）
+	// (PUT /cameras/order)
+	ReorderCameras(w http.ResponseWriter, r *http.Request)
+	// ProbeCamera 测试摄像头连接（管理员）
+	// (POST /cameras/probe)
+	ProbeCamera(w http.ResponseWriter, r *http.Request)
+	// DeleteCamera 删除摄像头（管理员）
+	// (DELETE /cameras/{id})
+	DeleteCamera(w http.ResponseWriter, r *http.Request, id Id)
+	// GetCamera 摄像头详情
+	// (GET /cameras/{id})
+	GetCamera(w http.ResponseWriter, r *http.Request, id Id)
+	// UpdateCamera 修改摄像头（管理员）
+	// (PATCH /cameras/{id})
+	UpdateCamera(w http.ResponseWriter, r *http.Request, id Id)
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListRooms 房间列表
+	// (GET /rooms)
+	ListRooms(w http.ResponseWriter, r *http.Request)
+	// CreateRoom 新建房间（管理员）
+	// (POST /rooms)
+	CreateRoom(w http.ResponseWriter, r *http.Request)
+	// ReorderRooms 调整房间顺序（管理员）
+	// (PUT /rooms/order)
+	ReorderRooms(w http.ResponseWriter, r *http.Request)
+	// DeleteRoom 删除房间（管理员）
+	// (DELETE /rooms/{id})
+	DeleteRoom(w http.ResponseWriter, r *http.Request, id Id)
+	// UpdateRoom 重命名房间（管理员）
+	// (PATCH /rooms/{id})
+	UpdateRoom(w http.ResponseWriter, r *http.Request, id Id)
 	// Setup 初始化：创建管理员
 	// (POST /setup)
 	Setup(w http.ResponseWriter, r *http.Request)
@@ -291,9 +557,81 @@ func (_ Unimplemented) RefreshToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListCameras 摄像头列表
+// (GET /cameras)
+func (_ Unimplemented) ListCameras(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateCamera 添加摄像头（管理员）
+// (POST /cameras)
+func (_ Unimplemented) CreateCamera(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReorderCameras 调整摄像头顺序（管理员）
+// (PUT /cameras/order)
+func (_ Unimplemented) ReorderCameras(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ProbeCamera 测试摄像头连接（管理员）
+// (POST /cameras/probe)
+func (_ Unimplemented) ProbeCamera(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteCamera 删除摄像头（管理员）
+// (DELETE /cameras/{id})
+func (_ Unimplemented) DeleteCamera(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetCamera 摄像头详情
+// (GET /cameras/{id})
+func (_ Unimplemented) GetCamera(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateCamera 修改摄像头（管理员）
+// (PATCH /cameras/{id})
+func (_ Unimplemented) UpdateCamera(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetMe 当前用户
 // (GET /me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRooms 房间列表
+// (GET /rooms)
+func (_ Unimplemented) ListRooms(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateRoom 新建房间（管理员）
+// (POST /rooms)
+func (_ Unimplemented) CreateRoom(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReorderRooms 调整房间顺序（管理员）
+// (PUT /rooms/order)
+func (_ Unimplemented) ReorderRooms(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteRoom 删除房间（管理员）
+// (DELETE /rooms/{id})
+func (_ Unimplemented) DeleteRoom(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateRoom 重命名房间（管理员）
+// (PATCH /rooms/{id})
+func (_ Unimplemented) UpdateRoom(w http.ResponseWriter, r *http.Request, id Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -366,11 +704,239 @@ func (siw *ServerInterfaceWrapper) RefreshToken(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListCameras operation middleware
+func (siw *ServerInterfaceWrapper) ListCameras(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCameras(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCamera operation middleware
+func (siw *ServerInterfaceWrapper) CreateCamera(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCamera(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReorderCameras operation middleware
+func (siw *ServerInterfaceWrapper) ReorderCameras(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReorderCameras(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProbeCamera operation middleware
+func (siw *ServerInterfaceWrapper) ProbeCamera(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProbeCamera(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCamera operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCamera(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCamera(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCamera operation middleware
+func (siw *ServerInterfaceWrapper) GetCamera(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCamera(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateCamera operation middleware
+func (siw *ServerInterfaceWrapper) UpdateCamera(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateCamera(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRooms operation middleware
+func (siw *ServerInterfaceWrapper) ListRooms(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRooms(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRoom operation middleware
+func (siw *ServerInterfaceWrapper) CreateRoom(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRoom(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReorderRooms operation middleware
+func (siw *ServerInterfaceWrapper) ReorderRooms(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReorderRooms(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRoom operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRoom(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRoom(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRoom operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRoom(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRoom(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -576,6 +1142,42 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me", wrapper.GetMe)
 	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/rooms", wrapper.ListRooms)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/rooms", wrapper.CreateRoom)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/rooms/order", wrapper.ReorderRooms)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/rooms/{id}", wrapper.DeleteRoom)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/rooms/{id}", wrapper.UpdateRoom)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras", wrapper.ListCameras)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/cameras", wrapper.CreateCamera)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/cameras/order", wrapper.ReorderCameras)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/cameras/probe", wrapper.ProbeCamera)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/cameras/{id}", wrapper.DeleteCamera)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras/{id}", wrapper.GetCamera)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/cameras/{id}", wrapper.UpdateCamera)
+	})
 
 	return r
 }
@@ -692,6 +1294,267 @@ func (response RefreshTokendefaultJSONResponse) VisitRefreshTokenResponse(w http
 	return err
 }
 
+type ListCamerasRequestObject struct {
+}
+
+type ListCamerasResponseObject interface {
+	VisitListCamerasResponse(w http.ResponseWriter) error
+}
+
+type ListCameras200JSONResponse []Camera
+
+func (response ListCameras200JSONResponse) VisitListCamerasResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCamerasdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ListCamerasdefaultJSONResponse) VisitListCamerasResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCameraRequestObject struct {
+	Body *CreateCameraJSONRequestBody
+}
+
+type CreateCameraResponseObject interface {
+	VisitCreateCameraResponse(w http.ResponseWriter) error
+}
+
+type CreateCamera201JSONResponse Camera
+
+func (response CreateCamera201JSONResponse) VisitCreateCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCameradefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response CreateCameradefaultJSONResponse) VisitCreateCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderCamerasRequestObject struct {
+	Body *ReorderCamerasJSONRequestBody
+}
+
+type ReorderCamerasResponseObject interface {
+	VisitReorderCamerasResponse(w http.ResponseWriter) error
+}
+
+type ReorderCameras204Response struct {
+}
+
+func (response ReorderCameras204Response) VisitReorderCamerasResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReorderCamerasdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ReorderCamerasdefaultJSONResponse) VisitReorderCamerasResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProbeCameraRequestObject struct {
+	Body *ProbeCameraJSONRequestBody
+}
+
+type ProbeCameraResponseObject interface {
+	VisitProbeCameraResponse(w http.ResponseWriter) error
+}
+
+type ProbeCamera200JSONResponse ProbeResult
+
+func (response ProbeCamera200JSONResponse) VisitProbeCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProbeCameradefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ProbeCameradefaultJSONResponse) VisitProbeCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCameraRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type DeleteCameraResponseObject interface {
+	VisitDeleteCameraResponse(w http.ResponseWriter) error
+}
+
+type DeleteCamera204Response struct {
+}
+
+func (response DeleteCamera204Response) VisitDeleteCameraResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCameradefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response DeleteCameradefaultJSONResponse) VisitDeleteCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCameraRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetCameraResponseObject interface {
+	VisitGetCameraResponse(w http.ResponseWriter) error
+}
+
+type GetCamera200JSONResponse Camera
+
+func (response GetCamera200JSONResponse) VisitGetCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCameradefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetCameradefaultJSONResponse) VisitGetCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateCameraRequestObject struct {
+	Id   Id `json:"id"`
+	Body *UpdateCameraJSONRequestBody
+}
+
+type UpdateCameraResponseObject interface {
+	VisitUpdateCameraResponse(w http.ResponseWriter) error
+}
+
+type UpdateCamera200JSONResponse Camera
+
+func (response UpdateCamera200JSONResponse) VisitUpdateCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateCameradefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response UpdateCameradefaultJSONResponse) VisitUpdateCameraResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMeRequestObject struct {
 }
 
@@ -719,6 +1582,189 @@ type GetMedefaultJSONResponse struct {
 }
 
 func (response GetMedefaultJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRoomsRequestObject struct {
+}
+
+type ListRoomsResponseObject interface {
+	VisitListRoomsResponse(w http.ResponseWriter) error
+}
+
+type ListRooms200JSONResponse []Room
+
+func (response ListRooms200JSONResponse) VisitListRoomsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRoomsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ListRoomsdefaultJSONResponse) VisitListRoomsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRoomRequestObject struct {
+	Body *CreateRoomJSONRequestBody
+}
+
+type CreateRoomResponseObject interface {
+	VisitCreateRoomResponse(w http.ResponseWriter) error
+}
+
+type CreateRoom201JSONResponse Room
+
+func (response CreateRoom201JSONResponse) VisitCreateRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRoomdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response CreateRoomdefaultJSONResponse) VisitCreateRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReorderRoomsRequestObject struct {
+	Body *ReorderRoomsJSONRequestBody
+}
+
+type ReorderRoomsResponseObject interface {
+	VisitReorderRoomsResponse(w http.ResponseWriter) error
+}
+
+type ReorderRooms204Response struct {
+}
+
+func (response ReorderRooms204Response) VisitReorderRoomsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReorderRoomsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ReorderRoomsdefaultJSONResponse) VisitReorderRoomsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRoomRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type DeleteRoomResponseObject interface {
+	VisitDeleteRoomResponse(w http.ResponseWriter) error
+}
+
+type DeleteRoom204Response struct {
+}
+
+func (response DeleteRoom204Response) VisitDeleteRoomResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRoomdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response DeleteRoomdefaultJSONResponse) VisitDeleteRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRoomRequestObject struct {
+	Id   Id `json:"id"`
+	Body *UpdateRoomJSONRequestBody
+}
+
+type UpdateRoomResponseObject interface {
+	VisitUpdateRoomResponse(w http.ResponseWriter) error
+}
+
+type UpdateRoom200JSONResponse Room
+
+func (response UpdateRoom200JSONResponse) VisitUpdateRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRoomdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response UpdateRoomdefaultJSONResponse) VisitUpdateRoomResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -851,9 +1897,45 @@ type StrictServerInterface interface {
 	// RefreshToken 用刷新令牌换取新令牌（Android）
 	// (POST /auth/refresh)
 	RefreshToken(ctx context.Context, request RefreshTokenRequestObject) (RefreshTokenResponseObject, error)
+	// ListCameras 摄像头列表
+	// (GET /cameras)
+	ListCameras(ctx context.Context, request ListCamerasRequestObject) (ListCamerasResponseObject, error)
+	// CreateCamera 添加摄像头（管理员）
+	// (POST /cameras)
+	CreateCamera(ctx context.Context, request CreateCameraRequestObject) (CreateCameraResponseObject, error)
+	// ReorderCameras 调整摄像头顺序（管理员）
+	// (PUT /cameras/order)
+	ReorderCameras(ctx context.Context, request ReorderCamerasRequestObject) (ReorderCamerasResponseObject, error)
+	// ProbeCamera 测试摄像头连接（管理员）
+	// (POST /cameras/probe)
+	ProbeCamera(ctx context.Context, request ProbeCameraRequestObject) (ProbeCameraResponseObject, error)
+	// DeleteCamera 删除摄像头（管理员）
+	// (DELETE /cameras/{id})
+	DeleteCamera(ctx context.Context, request DeleteCameraRequestObject) (DeleteCameraResponseObject, error)
+	// GetCamera 摄像头详情
+	// (GET /cameras/{id})
+	GetCamera(ctx context.Context, request GetCameraRequestObject) (GetCameraResponseObject, error)
+	// UpdateCamera 修改摄像头（管理员）
+	// (PATCH /cameras/{id})
+	UpdateCamera(ctx context.Context, request UpdateCameraRequestObject) (UpdateCameraResponseObject, error)
 	// GetMe 当前用户
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ListRooms 房间列表
+	// (GET /rooms)
+	ListRooms(ctx context.Context, request ListRoomsRequestObject) (ListRoomsResponseObject, error)
+	// CreateRoom 新建房间（管理员）
+	// (POST /rooms)
+	CreateRoom(ctx context.Context, request CreateRoomRequestObject) (CreateRoomResponseObject, error)
+	// ReorderRooms 调整房间顺序（管理员）
+	// (PUT /rooms/order)
+	ReorderRooms(ctx context.Context, request ReorderRoomsRequestObject) (ReorderRoomsResponseObject, error)
+	// DeleteRoom 删除房间（管理员）
+	// (DELETE /rooms/{id})
+	DeleteRoom(ctx context.Context, request DeleteRoomRequestObject) (DeleteRoomResponseObject, error)
+	// UpdateRoom 重命名房间（管理员）
+	// (PATCH /rooms/{id})
+	UpdateRoom(ctx context.Context, request UpdateRoomRequestObject) (UpdateRoomResponseObject, error)
 	// Setup 初始化：创建管理员
 	// (POST /setup)
 	Setup(ctx context.Context, request SetupRequestObject) (SetupResponseObject, error)
@@ -993,6 +2075,208 @@ func (sh *strictHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListCameras operation middleware
+func (sh *strictHandler) ListCameras(w http.ResponseWriter, r *http.Request) {
+	var request ListCamerasRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCameras(ctx, request.(ListCamerasRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCameras")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCamerasResponseObject); ok {
+		if err := validResponse.VisitListCamerasResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateCamera operation middleware
+func (sh *strictHandler) CreateCamera(w http.ResponseWriter, r *http.Request) {
+	var request CreateCameraRequestObject
+
+	var body CreateCameraJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateCamera(ctx, request.(CreateCameraRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateCamera")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateCameraResponseObject); ok {
+		if err := validResponse.VisitCreateCameraResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReorderCameras operation middleware
+func (sh *strictHandler) ReorderCameras(w http.ResponseWriter, r *http.Request) {
+	var request ReorderCamerasRequestObject
+
+	var body ReorderCamerasJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReorderCameras(ctx, request.(ReorderCamerasRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReorderCameras")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReorderCamerasResponseObject); ok {
+		if err := validResponse.VisitReorderCamerasResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProbeCamera operation middleware
+func (sh *strictHandler) ProbeCamera(w http.ResponseWriter, r *http.Request) {
+	var request ProbeCameraRequestObject
+
+	var body ProbeCameraJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProbeCamera(ctx, request.(ProbeCameraRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProbeCamera")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProbeCameraResponseObject); ok {
+		if err := validResponse.VisitProbeCameraResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCamera operation middleware
+func (sh *strictHandler) DeleteCamera(w http.ResponseWriter, r *http.Request, id Id) {
+	var request DeleteCameraRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCamera(ctx, request.(DeleteCameraRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCamera")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCameraResponseObject); ok {
+		if err := validResponse.VisitDeleteCameraResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCamera operation middleware
+func (sh *strictHandler) GetCamera(w http.ResponseWriter, r *http.Request, id Id) {
+	var request GetCameraRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCamera(ctx, request.(GetCameraRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCamera")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCameraResponseObject); ok {
+		if err := validResponse.VisitGetCameraResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateCamera operation middleware
+func (sh *strictHandler) UpdateCamera(w http.ResponseWriter, r *http.Request, id Id) {
+	var request UpdateCameraRequestObject
+
+	request.Id = id
+
+	var body UpdateCameraJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateCamera(ctx, request.(UpdateCameraRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateCamera")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateCameraResponseObject); ok {
+		if err := validResponse.VisitUpdateCameraResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMe operation middleware
 func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	var request GetMeRequestObject
@@ -1010,6 +2294,151 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRooms operation middleware
+func (sh *strictHandler) ListRooms(w http.ResponseWriter, r *http.Request) {
+	var request ListRoomsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRooms(ctx, request.(ListRoomsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRooms")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRoomsResponseObject); ok {
+		if err := validResponse.VisitListRoomsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRoom operation middleware
+func (sh *strictHandler) CreateRoom(w http.ResponseWriter, r *http.Request) {
+	var request CreateRoomRequestObject
+
+	var body CreateRoomJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRoom(ctx, request.(CreateRoomRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRoom")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRoomResponseObject); ok {
+		if err := validResponse.VisitCreateRoomResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReorderRooms operation middleware
+func (sh *strictHandler) ReorderRooms(w http.ResponseWriter, r *http.Request) {
+	var request ReorderRoomsRequestObject
+
+	var body ReorderRoomsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReorderRooms(ctx, request.(ReorderRoomsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReorderRooms")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReorderRoomsResponseObject); ok {
+		if err := validResponse.VisitReorderRoomsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRoom operation middleware
+func (sh *strictHandler) DeleteRoom(w http.ResponseWriter, r *http.Request, id Id) {
+	var request DeleteRoomRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteRoom(ctx, request.(DeleteRoomRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRoom")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRoomResponseObject); ok {
+		if err := validResponse.VisitDeleteRoomResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRoom operation middleware
+func (sh *strictHandler) UpdateRoom(w http.ResponseWriter, r *http.Request, id Id) {
+	var request UpdateRoomRequestObject
+
+	request.Id = id
+
+	var body UpdateRoomJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateRoom(ctx, request.(UpdateRoomRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRoom")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRoomResponseObject); ok {
+		if err := validResponse.VisitUpdateRoomResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

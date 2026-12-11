@@ -1,0 +1,208 @@
+package httpapi
+
+import (
+	"context"
+	"time"
+
+	"easyeye/internal/apierr"
+	"easyeye/internal/authz"
+	"easyeye/internal/camera"
+	"easyeye/internal/db/store"
+)
+
+// toCamera 转换为接口格式。地址和账号只返回给管理员（docs/04 §5）。
+func toCamera(c store.Camera, admin bool) Camera {
+	out := Camera{
+		Id: c.ID, Name: c.Name, RoomId: c.RoomID.Int64, Sort: int(c.Sort), Enabled: c.Enabled == 1,
+		RecordEnabled: c.RecordEnabled == 1, RecordAudio: c.RecordAudio == 1, RetentionDays: int(c.RetentionDays),
+		MotionEnabled: c.MotionEnabled == 1, MotionSensitivity: int(c.MotionSensitivity),
+		StreamInfo: toCameraStreamInfo(camera.ParseStoredInfo(c.StreamInfo)),
+	}
+	if admin {
+		hasPassword := len(c.PasswordEnc) > 0
+		out.MainUrl, out.SubUrl, out.Username, out.HasPassword = &c.MainUrl, &c.SubUrl, &c.Username, &hasPassword
+	}
+	return out
+}
+
+func toCameraStreamInfo(s camera.StoredInfo) CameraStreamInfo {
+	out := CameraStreamInfo{Main: toStreamInfo(s.Main), Sub: toStreamInfo(s.Sub)}
+	if s.ProbedAt != 0 {
+		t := time.UnixMilli(s.ProbedAt).UTC()
+		out.ProbedAt = &t
+	}
+	return out
+}
+
+func toStreamInfo(s *camera.StreamInfo) *StreamInfo {
+	if s == nil {
+		return nil
+	}
+	out := &StreamInfo{}
+	if v := s.Video; v != nil {
+		out.Video = &VideoInfo{
+			Codec: VideoInfoCodec(v.Codec), Width: v.Width, Height: v.Height, Fps: float32(v.FPS),
+			KeyframeInterval: float32(v.KeyframeInterval), BFrames: v.BFrames,
+		}
+		if v.KeyframeIntervalIsMin {
+			out.Video.KeyframeIntervalIsMin = &v.KeyframeIntervalIsMin
+		}
+	}
+	if a := s.Audio; a != nil {
+		out.Audio = &AudioInfo{Codec: a.Codec, SampleRate: a.SampleRate, Channels: a.Channels}
+	}
+	return out
+}
+
+func toRoom(r store.Room) Room { return Room{Id: r.ID, Name: r.Name, Sort: int(r.Sort)} }
+
+func toInput(in *CameraInput) camera.Input {
+	if in == nil {
+		return camera.Input{}
+	}
+	return camera.Input{
+		Name: in.Name, RoomID: in.RoomId, MainURL: in.MainUrl, SubURL: in.SubUrl, Username: in.Username,
+		Password: in.Password, Enabled: in.Enabled, RecordEnabled: in.RecordEnabled, RecordAudio: in.RecordAudio,
+		RetentionDays: in.RetentionDays, MotionEnabled: in.MotionEnabled, MotionSensitivity: in.MotionSensitivity,
+	}
+}
+
+func (s *Server) ListCameras(ctx context.Context, _ ListCamerasRequestObject) (ListCamerasResponseObject, error) {
+	u := principal(ctx).User
+	list, err := s.cameras.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := ListCameras200JSONResponse{}
+	for _, c := range list {
+		if authz.Can(u, authz.View, c.ID) {
+			out = append(out, toCamera(c, authz.IsAdmin(u)))
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) GetCamera(ctx context.Context, req GetCameraRequestObject) (GetCameraResponseObject, error) {
+	u := principal(ctx).User
+	// 没有权限的摄像头按不存在处理，避免泄露摄像头是否存在（docs/04 §5）
+	if !authz.Can(u, authz.View, req.Id) {
+		return nil, camera.ErrNotFound
+	}
+	c, err := s.cameras.Get(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return GetCamera200JSONResponse(toCamera(c, authz.IsAdmin(u))), nil
+}
+
+func (s *Server) CreateCamera(ctx context.Context, req CreateCameraRequestObject) (CreateCameraResponseObject, error) {
+	c, err := s.cameras.Create(ctx, toInput(req.Body))
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("camera added", "camera", c.ID, "name", c.Name, "by", principal(ctx).User.Username)
+	return CreateCamera201JSONResponse(toCamera(c, true)), nil
+}
+
+func (s *Server) UpdateCamera(ctx context.Context, req UpdateCameraRequestObject) (UpdateCameraResponseObject, error) {
+	c, err := s.cameras.Update(ctx, req.Id, toInput(req.Body))
+	if err != nil {
+		return nil, err
+	}
+	return UpdateCamera200JSONResponse(toCamera(c, true)), nil
+}
+
+func (s *Server) DeleteCamera(ctx context.Context, req DeleteCameraRequestObject) (DeleteCameraResponseObject, error) {
+	if err := s.cameras.Delete(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	s.log.Info("camera deleted", "camera", req.Id, "by", principal(ctx).User.Username)
+	return DeleteCamera204Response{}, nil
+}
+
+func (s *Server) ReorderCameras(ctx context.Context, req ReorderCamerasRequestObject) (ReorderCamerasResponseObject, error) {
+	if err := s.cameras.Reorder(ctx, req.Body.Ids); err != nil {
+		return nil, err
+	}
+	return ReorderCameras204Response{}, nil
+}
+
+func (s *Server) ProbeCamera(ctx context.Context, req ProbeCameraRequestObject) (ProbeCameraResponseObject, error) {
+	b := req.Body
+	in := camera.ProbeInput{MainURL: b.MainUrl, SubURL: deref(b.SubUrl), Username: b.Username, Password: b.Password, CameraID: deref(b.CameraId)}
+	res, err := s.cameras.Probe(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	out := ProbeCamera200JSONResponse{Main: s.toStreamProbe(ctx, res.Main), Hints: []ProbeResultHints{}}
+	if res.Sub != nil {
+		sub := s.toStreamProbe(ctx, *res.Sub)
+		out.Sub = &sub
+	}
+	for _, h := range res.Hints {
+		out.Hints = append(out.Hints, ProbeResultHints(h))
+	}
+	return out, nil
+}
+
+func (s *Server) toStreamProbe(ctx context.Context, p camera.StreamProbe) StreamProbe {
+	if p.Err == nil {
+		return StreamProbe{Ok: true, Info: toStreamInfo(&p.Info)}
+	}
+	e := apierr.From(p.Err)
+	out := StreamProbe{Ok: false, Error: &ErrorBody{Code: e.Code, Message: e.Message}}
+	if len(e.Details) > 0 {
+		d := e.Details
+		out.Error.Details = &d
+	}
+	// 账号密码错误、地址不通是用户的设置问题；其他错误记日志，便于排查兼容性
+	if e.Code == apierr.CodeInternal || e.Code == "camera_protocol_error" {
+		s.log.WarnContext(ctx, "camera probe failed", "err", p.Err)
+	}
+	if p.Info.Audio != nil || p.Info.Video != nil {
+		out.Info = toStreamInfo(&p.Info)
+	}
+	return out
+}
+
+func (s *Server) ListRooms(ctx context.Context, _ ListRoomsRequestObject) (ListRoomsResponseObject, error) {
+	rooms, err := s.cameras.ListRooms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := ListRooms200JSONResponse{}
+	for _, r := range rooms {
+		out = append(out, toRoom(r))
+	}
+	return out, nil
+}
+
+func (s *Server) CreateRoom(ctx context.Context, req CreateRoomRequestObject) (CreateRoomResponseObject, error) {
+	r, err := s.cameras.CreateRoom(ctx, req.Body.Name)
+	if err != nil {
+		return nil, err
+	}
+	return CreateRoom201JSONResponse(toRoom(r)), nil
+}
+
+func (s *Server) UpdateRoom(ctx context.Context, req UpdateRoomRequestObject) (UpdateRoomResponseObject, error) {
+	r, err := s.cameras.RenameRoom(ctx, req.Id, req.Body.Name)
+	if err != nil {
+		return nil, err
+	}
+	return UpdateRoom200JSONResponse(toRoom(r)), nil
+}
+
+func (s *Server) DeleteRoom(ctx context.Context, req DeleteRoomRequestObject) (DeleteRoomResponseObject, error) {
+	if err := s.cameras.DeleteRoom(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	return DeleteRoom204Response{}, nil
+}
+
+func (s *Server) ReorderRooms(ctx context.Context, req ReorderRoomsRequestObject) (ReorderRoomsResponseObject, error) {
+	if err := s.cameras.ReorderRooms(ctx, req.Body.Ids); err != nil {
+		return nil, err
+	}
+	return ReorderRooms204Response{}, nil
+}
