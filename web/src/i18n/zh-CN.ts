@@ -116,6 +116,8 @@ export default {
     recorded: '这一天共录像 {h} 小时 {m} 分',
     prev: '上一段',
     next: '下一段',
+    zoom: '时间轴缩放',
+    zooms: { '24h': '24 小时', '1h': '1 小时', '10m': '10 分钟' },
     prevMotion: '上一个移动',
     nextMotion: '下一个移动',
     noPrevMotion: '之前没有移动片段',
@@ -124,6 +126,7 @@ export default {
     pause: '暂停',
     speed: '倍速',
     legendRecording: '有录像',
+    legendMotion: '移动',
     legendNone: '无录像',
   },
   system: {
