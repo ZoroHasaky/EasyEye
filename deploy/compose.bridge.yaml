@@ -10,6 +10,7 @@ services:
       dockerfile: deploy/Dockerfile
       args:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
         VERSION: ${EASYEYE_VERSION:-0.0.0-dev}
     container_name: easyeye
     user: "${PUID:-1000}:${PGID:-1000}"

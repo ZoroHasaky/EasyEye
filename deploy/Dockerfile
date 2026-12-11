@@ -24,6 +24,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X easyeye/internal/version
 
 FROM debian:trixie-slim AS mediamtx
 ARG MEDIAMTX_VERSION=v1.22.1
+# 国内构建时可以用 --build-arg DEBIAN_MIRROR=https://mirrors.ustc.edu.cn/debian
+ARG DEBIAN_MIRROR=
+RUN if [ -n "$DEBIAN_MIRROR" ]; then sed -i "s|http://deb.debian.org/debian|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp/mtx
 RUN set -eux; \
@@ -34,6 +37,8 @@ RUN set -eux; \
     tar -xzf "$file" mediamtx; install -m 0755 mediamtx /usr/local/bin/mediamtx
 
 FROM debian:trixie-slim
+ARG DEBIAN_MIRROR=
+RUN if [ -n "$DEBIAN_MIRROR" ]; then sed -i "s|http://deb.debian.org/debian|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg tini ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/*
