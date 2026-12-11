@@ -6,7 +6,10 @@ import { guard, safeRedirect } from './router'
 const to = (name: string, opts: { query?: Record<string, unknown>; public?: boolean } = {}) => ({
   name,
   fullPath: `/${name}`,
-  meta: { public: opts.public ?? (name === 'login' || name === 'setup'), admin: name === 'cameras' || name === 'members' },
+  meta: {
+    public: opts.public ?? (name === 'login' || name === 'setup'),
+    admin: name === 'cameras' || name === 'members',
+  },
   query: opts.query ?? {},
 })
 
