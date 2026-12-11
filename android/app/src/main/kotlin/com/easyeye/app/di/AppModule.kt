@@ -19,6 +19,7 @@ import com.easyeye.app.net.ServerInterceptor
 import com.easyeye.app.net.TokenAuthenticator
 import com.easyeye.app.server.AddressSelector
 import com.easyeye.app.server.ConnectionManager
+import com.easyeye.app.server.Onboarding
 import com.easyeye.app.server.ServerList
 import dagger.Module
 import dagger.Provides
@@ -110,6 +111,14 @@ object AppModule {
         client: HttpServerClient,
         @AppScope scope: CoroutineScope,
     ) = ConnectionManager(store, AddressSelector(client), scope)
+
+    @Provides
+    @Singleton
+    fun onboarding(
+        client: HttpServerClient,
+        connection: ConnectionManager,
+        json: Json,
+    ) = Onboarding(client, connection, json)
 
     @Provides
     @Singleton

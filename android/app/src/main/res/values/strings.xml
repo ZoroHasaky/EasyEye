@@ -1,7 +1,81 @@
 <resources>
     <string name="app_name">易家看</string>
-    <string name="welcome_subtitle">连接家里的易家看服务器</string>
     <string name="login_title">登录</string>
     <string name="cameras_title">摄像头</string>
     <string name="lab_entry">播放验证（开发用）</string>
+
+    <string name="back">返回</string>
+    <string name="cancel">取消</string>
+
+    <!-- 添加服务器（docs/05 §3.3，design/mockups app-a4） -->
+    <string name="add_title">添加服务器</string>
+    <string name="add_headline">连接家里的易家看</string>
+    <string name="add_subtitle">服务器装在你家的 NAS 或小主机上</string>
+    <string name="add_scan">扫描二维码</string>
+    <string name="add_scan_help">家人发来的邀请二维码，或网页“系统 → 关于”中的登录二维码</string>
+    <string name="add_manual">手动输入地址</string>
+    <string name="add_address_hint">例如 192.168.10.20:8800</string>
+    <string name="add_connect">连接</string>
+    <string name="add_privacy">易家看不经过任何云服务，App 直接连接你家的服务器，画面和录像只保存在家里。</string>
+
+    <!-- 核对指纹（app-a5） -->
+    <string name="verify_title">确认这是你家的服务器</string>
+    <string name="verify_body">第一次连接 %1$s（%2$s）。请核对下面的服务器指纹，与网页“系统 → 关于”中显示的一致。</string>
+    <string name="verify_note">确认后 App 会记住这台服务器。以后如果指纹不一致，App 会停止连接并提醒你，防止连到别人的设备。</string>
+    <string name="verify_ok">一致，继续</string>
+
+    <!-- 公网明文 HTTP 确认（docs/04 §6.2） -->
+    <string name="insecure_title">这个地址不安全</string>
+    <string name="insecure_body">%1$s 是公网地址，使用 HTTP 时密码和画面会以明文在互联网上传输，可能被他人截获。建议改用 VPN 组网或 HTTPS。</string>
+    <string name="insecure_continue">仍然连接</string>
+
+    <!-- 扫码 -->
+    <string name="scan_title">扫描二维码</string>
+    <string name="scan_help">对准网页上的登录二维码或家人发来的邀请二维码</string>
+    <string name="scan_permission">扫码需要使用相机。相机画面只在手机上识别，不会上传。</string>
+    <string name="scan_permission_grant">允许使用相机</string>
+    <string name="scan_permission_denied">没有相机权限。可以在系统设置中允许，或返回手动输入地址。</string>
+    <string name="scan_open_settings">打开系统设置</string>
+
+    <!-- 登录 -->
+    <string name="login_server">%1$s · %2$s</string>
+    <string name="login_username">用户名</string>
+    <string name="login_password">密码</string>
+    <string name="login_submit">登录</string>
+    <string name="login_forgot">忘记密码请联系家里的管理员重置。</string>
+    <string name="login_change_server">更换服务器</string>
+    <string name="login_expired">登录已过期或已在其他设备上注销，请重新登录</string>
+    <string name="login_connecting">正在连接服务器…</string>
+    <string name="login_unreachable">连不上服务器。请确认手机和服务器在同一网络，或已连上家里的 VPN。</string>
+    <string name="retry">重试</string>
+
+    <!-- 邀请注册 -->
+    <string name="invite_title">加入“%1$s”</string>
+    <string name="invite_expires">邀请 %1$s 前有效</string>
+    <string name="invite_username_help">小写字母、数字，3～32 位</string>
+    <string name="invite_display_name">显示名称</string>
+    <string name="invite_display_name_help">例如：奶奶（可选）</string>
+    <string name="invite_submit">注册并登录</string>
+    <string name="invite_have_account">已有账号，直接登录</string>
+
+    <!-- 错误（与 web/src/i18n 中的 errors 一致） -->
+    <string name="err_unknown">出错了，请稍后重试</string>
+    <string name="err_network">连不上这个地址，请检查地址和端口，以及手机是否在家里的网络中</string>
+    <string name="err_invalid_address">地址格式不对，例如 192.168.10.20:8800</string>
+    <string name="err_not_easyeye">这个地址不是易家看服务器</string>
+    <string name="err_setup_required">这台服务器还没有初始化，请先在电脑浏览器中打开它完成初始化</string>
+    <string name="err_fingerprint_mismatch">服务器指纹与二维码不一致，可能连到了别的设备。请确认手机连的是家里的网络</string>
+    <string name="err_bad_signature">服务器身份校验失败，可能连到了别的设备</string>
+    <string name="err_incompatible">服务器版本与 App 不兼容，请把服务器和 App 都升级到最新版本</string>
+    <string name="err_not_easyeye_qr">这不是易家看的二维码</string>
+    <string name="err_invalid_credentials">用户名或密码错误</string>
+    <string name="err_rate_limited">尝试次数过多，请 %1$d 分钟后再试</string>
+    <string name="err_invite_invalid">邀请无效、已过期或已经被使用，请让家人重新生成一个</string>
+    <string name="err_username_taken">这个用户名已经被使用了</string>
+    <string name="err_invalid_username">用户名为 3～32 位小写字母、数字或 . _ -</string>
+    <string name="err_weak_too_short">密码至少 8 位</string>
+    <string name="err_weak_too_long">密码太长了</string>
+    <string name="err_weak_common">这个密码太常见，容易被猜中，请换一个</string>
+    <string name="err_weak_same_as_username">密码不能与用户名相同</string>
+    <string name="err_bad_request">填写的内容有误，请检查后重试</string>
 </resources>

@@ -89,11 +89,17 @@ class ConnectionManager(
         }
     }
 
-    /** 添加服务器（M3-A2 的添加流程在登录成功后调用）。 */
+    /** 添加服务器，在登录或注册成功后调用。 */
     suspend fun addServer(server: ServerRecord) {
         store.save(server)
         _state.value = Connection(server, Connection.Status.CONNECTING)
         reselect()
+    }
+
+    /** 移除当前服务器（登录页的“更换服务器”）。 */
+    suspend fun removeServer() {
+        store.clear()
+        _state.value = Connection(null, Connection.Status.NO_SERVER)
     }
 
     override fun onRequestFailed(address: String) {

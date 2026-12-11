@@ -58,6 +58,10 @@ class ServerStore(
         store.updateData { ServerList(servers = listOf(server), currentId = server.serverId) }
     }
 
+    suspend fun clear() {
+        store.updateData { ServerList() }
+    }
+
     suspend fun update(
         serverId: String,
         change: (ServerRecord) -> ServerRecord,

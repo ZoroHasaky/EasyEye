@@ -11,8 +11,13 @@ empty-blocks:
     ignoreOverridden: true
 complexity:
   TooManyFunctions:
-    # Hilt 模块每个依赖一个 @Provides 函数
+    # Hilt 模块每个依赖一个 @Provides 函数；ViewModel 每个界面操作一个函数
     ignoreAnnotatedFunctions: ['Provides']
+    ignoreAnnotated: ['HiltViewModel']
+  CyclomaticComplexMethod:
+    # Compose 页面按状态显示不同内容，when 分支多；错误码映射是一张表
+    ignoreAnnotated: ['Composable']
+    ignoreSimpleWhenEntries: true
   LongMethod:
     ignoreAnnotated: ['Composable']
   LongParameterList:
