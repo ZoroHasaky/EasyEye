@@ -26,7 +26,9 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 
+	"easyeye/internal/db"
 	"easyeye/internal/db/store"
+	"easyeye/internal/motion"
 	"easyeye/internal/mtx"
 	"easyeye/internal/recording"
 )
@@ -41,12 +43,27 @@ func TestIntegrationWithMediaMTX(t *testing.T) {
 	src := startTestCamera(t)
 	dir := t.TempDir()
 	cams := &lockedCameras{list: []store.Camera{{
-		ID: 1, Enabled: 1, RecordEnabled: 1, RecordAudio: 1, MainUrl: src,
+		ID: 1, Enabled: 1, RecordEnabled: 1, RecordAudio: 1, MainUrl: src, MotionEnabled: 1, MotionSensitivity: 5, MotionMasks: "[]",
 		StreamInfo: `{"main":{"video":{"codec":"H264"}}}`, // 没有音频：直接拉流
 	}}}
 	base, webrtc := freePorts(t)
+	motionDB, err := db.Open(context.Background(), filepath.Join(dir, "easyeye.db"), testLog(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer motionDB.Close()
+	if _, err := motionDB.Queries().CreateCamera(context.Background(), store.CreateCameraParams{Name: "c", MainUrl: src, RetentionDays: 7, MotionSensitivity: 5, StreamInfo: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	// 截图和移动侦测需要 ffmpeg
+	ffmpeg, ffErr := exec.LookPath(cmp.Or(os.Getenv("EASYEYE_TEST_FFMPEG"), "ffmpeg"))
+	var rec *motion.Recorder
+	if ffErr == nil {
+		ffmpeg, _ = filepath.Abs(ffmpeg)
+		rec = motion.NewRecorder(motionDB, testLog(t))
+	}
 	e, err := New(Options{
-		MediaMTX: bin, FFmpeg: "ffmpeg", Ports: mtx.PortsFromBase(base, webrtc),
+		MediaMTX: bin, FFmpeg: ffmpeg, Ports: mtx.PortsFromBase(base, webrtc), Motion: rec,
 		RunDir: filepath.Join(dir, "run"), RecordingsDir: filepath.Join(dir, "rec"), Cameras: cams, Log: testLog(t), NoHooks: true,
 	})
 	if err != nil {
@@ -109,9 +126,23 @@ func TestIntegrationWithMediaMTX(t *testing.T) {
 		t.Fatalf("hls: %d %v %q", hlsRec.Code, hlsRec.Header(), hlsRec.Body)
 	}
 
-	// 截图需要 ffmpeg
-	if ff, err := exec.LookPath(cmp.Or(os.Getenv("EASYEYE_TEST_FFMPEG"), "ffmpeg")); err == nil {
-		e.o.FFmpeg, _ = filepath.Abs(ff)
+	if ffErr == nil {
+		// 移动侦测：没有子码流，只解码主码流的关键帧（测试流每秒一个）。侦测不计入观看人数
+		waitFor(t, 20*time.Second, "motion decoder receiving keyframes", func() bool {
+			e.mu.Lock()
+			m, ok := e.motions[1]
+			e.mu.Unlock()
+			return ok && m.conf.keyOnly && m.worker.frames.Load() >= 2
+		})
+		// 前面的 LL-HLS 请求在 MediaMTX 中留下一个读者，所以比较读者数而不是看是否为 0
+		e.collect(ctx)
+		items, _ := e.api.paths(ctx)
+		st, _ := e.CameraStatus(1)
+		for _, p := range items {
+			if p.Name == MainPath(1) && st.Viewers != p.ReaderCount-1 {
+				t.Fatalf("motion detection counted as a viewer: %d readers, %d viewers", p.ReaderCount, st.Viewers)
+			}
+		}
 		jpeg, err := e.Snapshot(ctx, 1, false)
 		if err != nil || len(jpeg) < 100 || jpeg[0] != 0xff || jpeg[1] != 0xd8 {
 			t.Fatalf("snapshot: %d bytes, %v", len(jpeg), err)

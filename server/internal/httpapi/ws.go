@@ -15,6 +15,7 @@ import (
 	"easyeye/internal/apierr"
 	"easyeye/internal/auth"
 	"easyeye/internal/authz"
+	"easyeye/internal/motion"
 	"easyeye/internal/recording"
 )
 
@@ -154,6 +155,21 @@ func (h *hub) run() {
 			}
 		}
 	}
+}
+
+// NotifyMotion 把移动片段的开始和结束推送给有该摄像头回放权限的连接（docs/03 §9.3）。
+func (s *Server) NotifyMotion(n motion.Notice) {
+	data := MotionNotice{CameraId: n.CameraID, EventId: n.EventID, Start: n.Start.UTC()}
+	if !n.End.IsZero() {
+		end := n.End.UTC()
+		data.End = &end
+	}
+	e := event{Type: n.Type, Data: data}
+	s.hub.each(func(c *wsConn) {
+		if authz.Can(c.p.User, authz.Playback, n.CameraID) {
+			c.push(e)
+		}
+	})
 }
 
 func toAlert(a recording.Alert) any {

@@ -34,6 +34,9 @@ type cameraSpec struct {
 	audio string
 	// noAudio 表示确认没有音轨
 	noAudio bool
+	// motionOn 表示开启了移动侦测，motion 是侦测设置
+	motionOn bool
+	motion   motionConf
 }
 
 // mode 判断主码流的处理方式。音频编码不确定时先直接拉流，拉到流后根据实际音轨再调整；

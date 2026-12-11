@@ -8,6 +8,7 @@ import (
 	"easyeye/internal/authz"
 	"easyeye/internal/camera"
 	"easyeye/internal/db/store"
+	"easyeye/internal/motion"
 )
 
 // toCamera 转换为接口格式。地址和账号只返回给管理员（docs/04 §5）。
@@ -16,7 +17,8 @@ func (s *Server) toCamera(c store.Camera, admin bool) Camera {
 		Id: c.ID, Name: c.Name, RoomId: c.RoomID.Int64, Sort: int(c.Sort), Enabled: c.Enabled == 1,
 		RecordEnabled: c.RecordEnabled == 1, RecordAudio: c.RecordAudio == 1, RetentionDays: int(c.RetentionDays),
 		MotionEnabled: c.MotionEnabled == 1, MotionSensitivity: int(c.MotionSensitivity),
-		StreamInfo: toCameraStreamInfo(camera.ParseStoredInfo(c.StreamInfo)),
+		MotionMasks: toMasks(motion.ParseMasks(c.MotionMasks)),
+		StreamInfo:  toCameraStreamInfo(camera.ParseStoredInfo(c.StreamInfo)),
 	}
 	if admin {
 		hasPassword := len(c.PasswordEnc) > 0
@@ -58,6 +60,35 @@ func toStreamInfo(s *camera.StreamInfo) *StreamInfo {
 		out.Audio = &AudioInfo{Codec: a.Codec, SampleRate: a.SampleRate, Channels: a.Channels}
 	}
 	return out
+}
+
+func toMasks(in []motion.Polygon) []MotionMask {
+	out := make([]MotionMask, len(in))
+	for i, p := range in {
+		out[i] = make(MotionMask, len(p))
+		for j, pt := range p {
+			out[i][j] = MaskPoint{X: float32(pt.X), Y: float32(pt.Y)}
+		}
+	}
+	return out
+}
+
+func (s *Server) SetMotionMasks(ctx context.Context, req SetMotionMasksRequestObject) (SetMotionMasksResponseObject, error) {
+	if req.Body == nil {
+		return nil, apierr.BadRequest("request body is required")
+	}
+	masks := make([]motion.Polygon, len(req.Body.Masks))
+	for i, m := range req.Body.Masks {
+		masks[i] = make(motion.Polygon, len(m))
+		for j, pt := range m {
+			masks[i][j] = motion.Point{X: float64(pt.X), Y: float64(pt.Y)}
+		}
+	}
+	c, err := s.cameras.SetMotionMasks(ctx, req.Id, masks)
+	if err != nil {
+		return nil, err
+	}
+	return SetMotionMasks200JSONResponse(s.toCamera(c, true)), nil
 }
 
 func toRoom(r store.Room) Room { return Room{Id: r.ID, Name: r.Name, Sort: int(r.Sort)} }

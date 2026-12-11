@@ -71,6 +71,7 @@ export const camera = (id: number, over: Record<string, unknown> = {}) => ({
   retentionDays: 7,
   motionEnabled: true,
   motionSensitivity: 5,
+  motionMasks: [],
   streamInfo: { main: h264(2560, 1440), sub: h264(640, 360) },
   status: { online: true, subOnline: true, recording: true, bitrateKbps: 2000, viewers: 0 },
   ...over,

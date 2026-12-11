@@ -15,6 +15,9 @@ type Config struct {
 	Mask []bool
 	// MinStreak 是判定为移动所需的连续变化帧数，默认 2。只解码关键帧时设为 1。
 	MinStreak int
+	// SettleFrames 是光照突变后的稳定期帧数，期间只更新背景、不报移动。默认 4 秒的侦测帧（20 帧）；
+	// 只解码关键帧时按关键帧间隔换算
+	SettleFrames int
 }
 
 // Result 是对一帧的判定。
@@ -22,6 +25,7 @@ type Result struct {
 	Score    float64         // 变化像素占可检测区域的比例
 	Motion   bool            // 本帧判定为有移动（已满足连续帧要求）
 	Lighting bool            // 本帧被判为光照突变（开关灯、红外切换），背景已重置
+	Settling bool            // 处于光照突变后的稳定期，不判定移动
 	Box      image.Rectangle // 变化像素的外接矩形（帧坐标），没有变化时为空
 }
 
@@ -38,6 +42,10 @@ type Detector struct {
 	streak    int
 	minStreak int
 	frames    int
+	settle    int  // 稳定期帧数
+	settling  int  // 稳定期剩余帧数
+	infrared  bool // 当前是红外（黑白）画面
+	chromaOK  bool // 已经根据色度确定过 infrared
 }
 
 const (
@@ -45,6 +53,11 @@ const (
 	lightingMean  = 25.0 // 或者整帧平均亮度变化超过 25 个灰度级
 	defaultStreak = 2    // 默认连续 2 帧以上才算移动
 	warmupFrames  = 5    // 启动后前几帧只用来建立背景
+	defaultSettle = 4 * FPS
+	// 饱和度取色度平面 |U-128|+|V-128| 的平均值。TP-Link 样例中红外画面为 2.0（压缩误差），
+	// 彩色画面为 4.7～10（docs/08 §6.1）。两个阈值之间不改变状态，避免在临界值附近反复切换
+	irEnter = 3.0
+	irLeave = 4.5
 )
 
 func New(cfg Config) *Detector {
@@ -61,6 +74,10 @@ func New(cfg Config) *Detector {
 	if d.minStreak <= 0 {
 		d.minStreak = defaultStreak
 	}
+	d.settle = cfg.SettleFrames
+	if d.settle <= 0 {
+		d.settle = defaultSettle
+	}
 	for i := 0; i < n; i++ {
 		if cfg.Mask == nil || !cfg.Mask[i] {
 			d.area++
@@ -72,7 +89,8 @@ func New(cfg Config) *Detector {
 // Debug 返回当前背景和最近一帧的变化掩码，用于排查误报。
 func (d *Detector) Debug() (background []float32, changed []bool) { return d.bg, d.dil }
 
-// Feed 处理一帧灰度图（长度为 Width*Height）。
+// Feed 处理一帧。frame 是灰度图（长度为 Width*Height），或者 yuv420p 图（亮度平面后面跟两个色度平面，
+// 长度 Width*Height*3/2）。有色度时用饱和度识别红外和彩色模式的切换。
 func (d *Detector) Feed(frame []byte) Result {
 	w, h := d.cfg.Width, d.cfg.Height
 	n := w * h
@@ -80,10 +98,9 @@ func (d *Detector) Feed(frame []byte) Result {
 		return Result{}
 	}
 	d.frames++
+	irSwitch := d.chroma(frame)
 	if d.frames == 1 {
-		for i := 0; i < n; i++ {
-			d.bg[i] = float32(frame[i])
-		}
+		d.reset(frame)
 		return Result{}
 	}
 
@@ -135,18 +152,22 @@ func (d *Detector) Feed(frame []byte) Result {
 	score := float64(changed) / float64(d.area)
 
 	if d.frames <= warmupFrames {
-		d.update(frame, 0.5)
+		d.update(frame, 0.5, shift)
 		return Result{Score: score, Box: box}
 	}
-	if score > lightingRatio || meanDelta > lightingMean || meanDelta < -lightingMean {
-		// 整帧变化：用当前帧重置背景，不算移动
-		for i := 0; i < n; i++ {
-			d.bg[i] = float32(frame[i])
-		}
-		d.streak = 0
+	if irSwitch || score > lightingRatio || meanDelta > lightingMean || meanDelta < -lightingMean {
+		// 整帧变化：用当前帧重置背景，不算移动。开关灯后自动曝光要 1～3 秒才稳定，几秒后摄像头还可能切换红外，
+		// 这些后续帧的变化低于上面的阈值，又与刚重置的背景不同，所以之后一段时间都不判定移动（docs/08 §6.1）
+		d.reset(frame)
+		d.settling = d.settle
 		return Result{Score: score, Lighting: true, Box: box}
 	}
-	d.update(frame, d.alpha)
+	if d.settling > 0 {
+		d.settling--
+		d.reset(frame)
+		return Result{Score: score, Settling: true, Box: box}
+	}
+	d.update(frame, d.alpha, shift)
 	if score >= d.minArea {
 		d.streak++
 	} else {
@@ -155,9 +176,50 @@ func (d *Detector) Feed(frame []byte) Result {
 	return Result{Score: score, Motion: d.streak >= d.minStreak, Box: box}
 }
 
-func (d *Detector) update(frame []byte, alpha float32) {
+// reset 用当前帧作为背景。
+func (d *Detector) reset(frame []byte) {
 	for i := range d.bg {
-		d.bg[i] += alpha * (float32(frame[i]) - d.bg[i])
+		d.bg[i] = float32(frame[i])
+	}
+	d.streak = 0
+}
+
+// chroma 根据色度平面更新红外状态，返回是否刚发生了红外和彩色模式的切换。没有色度平面时返回 false。
+func (d *Detector) chroma(frame []byte) bool {
+	n := d.cfg.Width * d.cfg.Height
+	cn := (d.cfg.Width / 2) * (d.cfg.Height / 2)
+	if len(frame) < n+2*cn {
+		return false
+	}
+	u, v := frame[n:n+cn], frame[n+cn:n+2*cn]
+	var sum int
+	for i := 0; i < cn; i++ {
+		du, dv := int(u[i])-128, int(v[i])-128
+		sum += max(du, -du) + max(dv, -dv)
+	}
+	sat := float64(sum) / float64(cn)
+	ir := d.infrared
+	switch {
+	case sat < irEnter:
+		ir = true
+	case sat > irLeave:
+		ir = false
+	}
+	if !d.chromaOK {
+		d.chromaOK, d.infrared = true, ir
+		return false
+	}
+	switched := ir != d.infrared
+	d.infrared = ir
+	return switched
+}
+
+// update 按指数滑动平均更新背景。整帧亮度变化 shift 直接加到背景上：灯光渐亮、自动曝光这类缓慢变化时，
+// 背景的平均亮度跟上画面，不会因为滑动平均滞后而累积成“亮度突变”，触发光照突变后的稳定期。
+func (d *Detector) update(frame []byte, alpha, shift float32) {
+	for i := range d.bg {
+		bg := d.bg[i] + shift
+		d.bg[i] = bg + alpha*(float32(frame[i])-bg)
 	}
 }
 

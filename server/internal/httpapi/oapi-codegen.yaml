@@ -8,3 +8,5 @@ generate:
 output-options:
   # 媒体代理的请求和响应不是 JSON，手写 handler（media.go）
   exclude-tags: [media]
+  # 只出现在 WebSocket 消息中的类型没有被任何接口引用，也要生成
+  skip-prune: true

@@ -25,6 +25,7 @@ import (
 	"easyeye/internal/camera"
 	"easyeye/internal/db/store"
 	"easyeye/internal/media"
+	"easyeye/internal/motion"
 	"easyeye/internal/mtx"
 	"easyeye/internal/proc"
 )
@@ -59,6 +60,8 @@ type Options struct {
 	Segments SegmentHandler
 	// RecordingPaused 为 true 时所有摄像头都不录像（存储空间不足，docs/03 §6.2），可以为空
 	RecordingPaused func() bool
+	// Motion 保存移动片段（docs/03 §7），为空时不做移动侦测
+	Motion *motion.Recorder
 	// NoHooks 不设置 MediaMTX 钩子。只用于测试：测试中 os.Executable 是测试程序本身
 	NoHooks bool
 	Log     *slog.Logger
@@ -94,6 +97,8 @@ type Engine struct {
 	mu        sync.Mutex
 	specs     map[int64]cameraSpec
 	relays    map[int64]runningRelay
+	motions   map[int64]runningMotion
+	online    map[string]bool  // 最近一次状态采集时在线的路径
 	observed  map[int64]string // 拉到流后观察到的主码流音频编码；"none" 表示没有音频
 	status    map[int64]Status
 	lastBytes map[string]uint64
@@ -124,7 +129,8 @@ func New(o Options) (*Engine, error) {
 	a := mtx.NewAuthorizer()
 	e := &Engine{
 		o: o, auth: a, server: a.Issue(), hookToken: randToken(), exe: exe, trigger: make(chan struct{}, 1),
-		specs: map[int64]cameraSpec{}, relays: map[int64]runningRelay{}, observed: map[int64]string{},
+		specs: map[int64]cameraSpec{}, relays: map[int64]runningRelay{}, motions: map[int64]runningMotion{},
+		online: map[string]bool{}, observed: map[int64]string{},
 		status: map[int64]Status{}, lastBytes: map[string]uint64{},
 	}
 	e.api = newAPIClient(o.Ports.API, e.server)
@@ -186,6 +192,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.stopRelay()
 		e.mu.Lock()
 		clear(e.relays)
+		clear(e.motions)
 		e.mu.Unlock()
 		// 留一点时间让中继先退出，MediaMTX 再写完当前录像片段
 		time.Sleep(500 * time.Millisecond)
@@ -290,10 +297,19 @@ func (e *Engine) cameraSpecs(ctx context.Context) ([]cameraSpec, error) {
 			id: c.ID, record: c.RecordEnabled == 1 && !paused, recordAudio: c.RecordAudio == 1,
 			mainSource: camera.MustParse(c.MainUrl).WithCredentials(user, pass),
 		}
+		info := camera.ParseStoredInfo(c.StreamInfo)
 		if c.SubUrl != "" {
 			s.subSource = camera.MustParse(c.SubUrl).WithCredentials(user, pass)
 		}
-		codec, known, none := audioCodec(camera.ParseStoredInfo(c.StreamInfo))
+		s.motionOn = c.MotionEnabled == 1
+		s.motion = motionConf{keyOnly: c.SubUrl == "", sensitivity: int(c.MotionSensitivity), masks: c.MotionMasks}
+		if s.motion.keyOnly {
+			s.motion.keyInterval = defaultKeyframeInterval
+			if info.Main != nil && info.Main.Video != nil && info.Main.Video.KeyframeInterval > 0 {
+				s.motion.keyInterval = info.Main.Video.KeyframeInterval
+			}
+		}
+		codec, known, none := audioCodec(info)
 		if obs, ok := e.observed[c.ID]; ok {
 			codec, known, none = obs, true, obs == "none"
 		}
@@ -395,6 +411,7 @@ func (e *Engine) reconcile(ctx context.Context) error {
 			delete(e.status, id)
 		}
 	}
+	e.syncMotionLocked(e.online)
 	alive := maps.Clone(e.specs)
 	e.mu.Unlock()
 	// 停用或删除的摄像头不再返回旧截图
@@ -436,6 +453,10 @@ func (e *Engine) collect(ctx context.Context) {
 	}
 	changed := false
 	status := map[int64]Status{}
+	online := map[string]bool{}
+	for _, p := range items {
+		online[p.Name] = p.Online
+	}
 	for id, s := range e.specs {
 		src := MainPath(id)
 		if s.mode() != relayNone {
@@ -444,6 +465,9 @@ func (e *Engine) collect(ctx context.Context) {
 		main, sub, in := byName[MainPath(id)], byName[SubPath(id)], byName[src]
 		// 中继读的是原始流，不计入主码流的读者
 		st := Status{Online: main.Online, SubOnline: sub.Online, Recording: main.Recording, Viewers: main.ReaderCount + sub.ReaderCount}
+		if _, ok := e.motions[id]; ok && st.Viewers > 0 {
+			st.Viewers-- // 移动侦测也是读者
+		}
 		if prev, ok := e.lastBytes[src]; ok && secs > 0 && in.InboundBytes >= prev {
 			st.BitrateKbps = int(float64(in.InboundBytes-prev) * 8 / secs / 1000)
 		}
@@ -476,6 +500,8 @@ func (e *Engine) collect(ctx context.Context) {
 		}
 	}
 	e.status = status
+	e.online = online
+	e.syncMotionLocked(online)
 	e.mu.Unlock()
 	if changed {
 		e.Trigger()

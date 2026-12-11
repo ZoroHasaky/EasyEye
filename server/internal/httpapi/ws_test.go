@@ -11,6 +11,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"easyeye/internal/motion"
 	"easyeye/internal/recording"
 )
 
@@ -100,6 +101,15 @@ func TestWebSocket(t *testing.T) {
 	}
 	if got["camera.status"] != 2 || got["system.alert"] != 1 {
 		t.Fatalf("initial events %v", got)
+	}
+
+	// 移动片段
+	start := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	ts.s.NotifyMotion(motion.Notice{Type: "motion.end", CameraID: 1, EventID: 7, Start: start, End: start.Add(5 * time.Second)})
+	e := readEvent(t, c)
+	data, _ := json.Marshal(e.Data)
+	if e.Type != "motion.end" || !strings.Contains(string(data), `"eventId":7`) || !strings.Contains(string(data), `"end":"2026-12-11T12:00:05Z"`) {
+		t.Fatalf("motion event %s %s", e.Type, data)
 	}
 
 	// Web：Cookie，必须带同源的 Origin

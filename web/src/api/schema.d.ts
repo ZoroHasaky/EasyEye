@@ -339,6 +339,29 @@ export interface paths {
         patch: operations["updateCamera"];
         trace?: never;
     };
+    "/cameras/{id}/motion-masks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 设置屏蔽区域（管理员）
+         * @description 整体替换摄像头的屏蔽区域（docs/03 §7.2）。屏蔽区域内的变化不算移动。最多 16 个多边形，每个 3～32 个顶点，
+         *     坐标是 0～1 的比例，原点在画面左上角。空数组表示不屏蔽。保存后移动侦测在几秒内按新区域重新开始。
+         */
+        put: operations["setMotionMasks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cameras/{id}/timeline": {
         parameters: {
             query?: never;
@@ -543,6 +566,7 @@ export interface paths {
          *     Authorization 头。消息为 JSON：{"type": "...", "data": {...}}。
          *     - camera.status：data 为 {id, status}，状态变化时推送；连接建立后先推送一次所有有权限的摄像头
          *     - system.alert：data 为 StorageAlert，或 {level: null} 表示提示已解除
+         *     - motion.start、motion.end：data 为 MotionNotice，移动片段开始和结束时推送给有回放权限的连接
          *     - session.revoked：当前会话已注销，之后服务端关闭连接
          *     服务端每 30 秒发一次 ping，60 秒收不到 pong 就断开。客户端重连后应重新拉取完整状态。
          */
@@ -851,8 +875,33 @@ export interface components {
             retentionDays: number;
             motionEnabled: boolean;
             motionSensitivity: number;
+            /** @description 屏蔽区域，见 setMotionMasks */
+            motionMasks: components["schemas"]["MotionMask"][];
             streamInfo: components["schemas"]["CameraStreamInfo"];
             status?: components["schemas"]["CameraStatus"];
+        };
+        /** @description 多边形的顶点，按顺序连接 */
+        MotionMask: components["schemas"]["MaskPoint"][];
+        MaskPoint: {
+            x: number;
+            y: number;
+        };
+        MotionMasksInput: {
+            masks: components["schemas"]["MotionMask"][];
+        };
+        /** @description 移动片段开始（motion.start）或结束（motion.end）的推送 */
+        MotionNotice: {
+            /** Format: int64 */
+            cameraId: number;
+            /** Format: int64 */
+            eventId: number;
+            /** Format: date-time */
+            start: string;
+            /**
+             * Format: date-time
+             * @description 只有 motion.end 才有
+             */
+            end?: string;
         };
         /** @description 实时状态，每 5 秒更新一次（docs/03 §2.5）。摄像头已停用、或者媒体引擎刚启动还没有采集到时不返回 */
         CameraStatus: {
@@ -1536,6 +1585,33 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CameraInput"];
+            };
+        };
+        responses: {
+            /** @description 修改后的摄像头 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setMotionMasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotionMasksInput"];
             };
         };
         responses: {
