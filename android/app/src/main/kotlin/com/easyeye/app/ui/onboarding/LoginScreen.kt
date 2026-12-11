@@ -66,7 +66,7 @@ fun LoginScreen(
             if (fingerprint != null) stringResource(R.string.login_server, name, fingerprint) else name,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (c == null && conn?.server != null) {
+        if (c == null && conn?.server != null && !conn.loggedOut) {
             Text(stringResource(R.string.login_expired), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when {
