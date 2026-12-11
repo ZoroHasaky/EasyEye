@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useSessionStore } from '@/stores/session'
-import { adminUser, camera, json, mockApi, mountView } from '@/test/utils'
+import { adminUser, camera, json, mockApi, mountView, type Handler } from '@/test/utils'
 import SystemView from './SystemView.vue'
 
 afterEach(() => {
@@ -46,8 +46,9 @@ const status = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-async function mountSystem(role = 'admin', body = status()) {
-  mockApi({
+async function mountSystem(role = 'admin', body = status(), extra: Record<string, Handler> = {}) {
+  const calls = mockApi({
+    ...extra,
     'GET /system/status': () => json(200, body),
     'GET /cameras': () => json(200, [camera(1, { retentionDays: 30 }), camera(2)]),
     'GET /rooms': () => json(200, []),
@@ -55,7 +56,7 @@ async function mountSystem(role = 'admin', body = status()) {
   const m = await mountView(SystemView, '/system')
   useSessionStore(m.pinia).user = { ...adminUser, role } as never
   await flushPromises()
-  return m
+  return { ...m, calls }
 }
 
 describe('SystemView', () => {
@@ -91,5 +92,36 @@ describe('SystemView', () => {
     )
     expect(wrapper.get('[data-test="paused"]').text()).toContain('已暂停录像')
     expect(wrapper.get('[data-test="engine"]').text()).toBe('不可用')
+  })
+})
+
+describe('storage threshold', () => {
+  it('lets the admin set a custom threshold', async () => {
+    const settings = {
+      autoThresholdBytes: 100 * GB,
+      effectiveThresholdBytes: 100 * GB,
+      minThresholdBytes: GB,
+      maxThresholdBytes: 500 * GB,
+    }
+    const { wrapper, calls } = await mountSystem('admin', status(), {
+      'GET /system/storage': () => json(200, settings),
+      'PUT /system/storage': () =>
+        json(200, { ...settings, thresholdBytes: 5 * GB, effectiveThresholdBytes: 5 * GB }),
+    })
+    await wrapper.get('[data-test="change-threshold"]').trigger('click')
+    await flushPromises()
+    const $ = (sel: string) => document.body.querySelector<HTMLElement>(sel)!
+    expect($('[data-test="threshold-dialog"]').textContent).toContain('自动（当前为 100 GB')
+    $('[data-test="threshold-custom"] input').click()
+    await flushPromises()
+    const input = $('[data-test="threshold-gb"] input') as HTMLInputElement
+    input.value = '5'
+    input.dispatchEvent(new Event('input'))
+    input.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    $('[data-test="threshold-save"]').click()
+    await flushPromises()
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(await put.json()).toEqual({ thresholdBytes: 5 * GB })
   })
 })

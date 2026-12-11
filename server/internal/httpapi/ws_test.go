@@ -15,9 +15,16 @@ import (
 )
 
 type fakeStorage struct {
-	paused bool
-	alert  recording.Alert
-	usage  map[int64]recording.Usage
+	paused    bool
+	alert     recording.Alert
+	usage     map[int64]recording.Usage
+	threshold uint64
+}
+
+func (f *fakeStorage) Threshold() uint64 { return f.threshold }
+func (f *fakeStorage) SetThreshold(_ context.Context, b uint64) error {
+	f.threshold = b
+	return nil
 }
 
 func (f *fakeStorage) Paused() bool           { return f.paused }
@@ -161,5 +168,37 @@ func TestStatusChanged(t *testing.T) {
 		if got := statusChanged(base, c.cur, c.since); got != c.want {
 			t.Errorf("%+v after %v: %v, want %v", c.cur, c.since, got, c.want)
 		}
+	}
+}
+
+func TestStorageSettings(t *testing.T) {
+	ts, _ := newMediaTestServer(t)
+	fs := &fakeStorage{}
+	ts.s.storage = fs
+	h := ts.bearer(t, "admin")
+	rec := ts.do(t, req{method: http.MethodGet, path: "/api/v1/system/storage", header: h})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", rec.Code, rec.Body)
+	}
+	st := decode[StorageSettings](t, rec)
+	if st.ThresholdBytes != nil || st.EffectiveThresholdBytes != st.AutoThresholdBytes || st.MinThresholdBytes != 1<<30 {
+		t.Fatalf("defaults %+v", st)
+	}
+	v := int64(5 << 30)
+	rec = ts.do(t, req{method: http.MethodPut, path: "/api/v1/system/storage", header: h, body: StorageSettingsInput{ThresholdBytes: &v}})
+	st = decode[StorageSettings](t, rec)
+	if rec.Code != http.StatusOK || fs.threshold != 5<<30 || st.ThresholdBytes == nil || *st.ThresholdBytes != v {
+		t.Fatalf("set: %d %+v", rec.Code, st)
+	}
+	// 测试机的临时目录所在卷容量未知，只检查下限和上限都会被拒绝
+	for _, bad := range []int64{1 << 20, st.MaxThresholdBytes + 1} {
+		rec = ts.do(t, req{method: http.MethodPut, path: "/api/v1/system/storage", header: h, body: StorageSettingsInput{ThresholdBytes: &bad}})
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("threshold %d accepted: %d", bad, rec.Code)
+		}
+	}
+	rec = ts.do(t, req{method: http.MethodPut, path: "/api/v1/system/storage", header: h, body: StorageSettingsInput{ThresholdBytes: nil}})
+	if rec.Code != http.StatusOK || fs.threshold != 0 {
+		t.Fatalf("reset to automatic: %d %d", rec.Code, fs.threshold)
 	}
 }

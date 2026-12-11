@@ -21,6 +21,10 @@ const (
 	gb                = 1 << 30
 	// SettingStoragePaused 记录是否因空间不足暂停了录像（docs/03 §6.2），生成 MediaMTX 配置时以它为准
 	SettingStoragePaused = "storage.paused"
+	// SettingStorageThreshold 是管理员设置的水位阈值（字节），没有设置或为 0 时按卷容量自动计算
+	SettingStorageThreshold = "storage.threshold_bytes"
+	// MinThreshold 是阈值的下限：再低的话 MediaMTX 写满磁盘前来不及删除
+	MinThreshold = 1 * gb
 )
 
 // DiskFunc 返回目录所在卷的总容量和可用空间（sysinfo.DiskSpace）。
@@ -39,6 +43,7 @@ type Storage struct {
 	mu        sync.Mutex
 	paused    bool
 	lastAlert Alert
+	threshold uint64 // 管理员设置的阈值，0 表示自动
 }
 
 // Alert 是存储相关的提示，显示在系统状态页（并通过 WebSocket 推送，M1-S8）。
@@ -60,10 +65,39 @@ func (s *Storage) Load(ctx context.Context) error {
 	if err := s.db.GetSetting(ctx, SettingStoragePaused, &p); err != nil && !errors.Is(err, db.ErrNotFound) {
 		return err
 	}
+	var th uint64
+	if err := s.db.GetSetting(ctx, SettingStorageThreshold, &th); err != nil && !errors.Is(err, db.ErrNotFound) {
+		return err
+	}
 	s.mu.Lock()
 	s.paused = p
+	s.threshold = th
 	s.mu.Unlock()
 	return nil
+}
+
+// Threshold 返回管理员设置的阈值，0 表示按卷容量自动计算。
+func (s *Storage) Threshold() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.threshold
+}
+
+// SetThreshold 保存阈值（字节），0 表示恢复自动。立即按新阈值检查一次水位。
+func (s *Storage) SetThreshold(ctx context.Context, bytes uint64) error {
+	if err := s.db.PutSetting(ctx, SettingStorageThreshold, bytes); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.threshold = bytes
+	s.mu.Unlock()
+	s.CheckWatermark(ctx)
+	return nil
+}
+
+// Limits 返回当前生效的触发阈值和停止删除的目标。
+func (s *Storage) Limits(total uint64) (low, target uint64) {
+	return Thresholds(total, s.Threshold())
 }
 
 // Paused 表示因空间不足暂停了所有摄像头的录像。
@@ -80,11 +114,14 @@ func (s *Storage) Alert() Alert {
 	return s.lastAlert
 }
 
-// Thresholds 返回水位保护的触发阈值和停止删除的目标（docs/03 §6.2）：
-// 触发阈值取卷容量 10% 和 20 GB 中较大的一个，但不超过卷容量的一半（小容量卷上 20 GB 可能就是全部空间）；
-// 删除到可用空间超过阈值加 5% 卷容量为止。
-func Thresholds(total uint64) (low, target uint64) {
-	low = max(total/10, 20*gb)
+// Thresholds 返回水位保护的触发阈值和停止删除的目标（docs/03 §6.2）。
+// set 是管理员设置的阈值，为 0 时自动：取卷容量 10% 和 20 GB 中较大的一个。两种情况都不超过卷容量的一半
+// （小容量卷上 20 GB 可能就是全部空间）。删除到可用空间超过阈值加 5% 卷容量为止。
+func Thresholds(total, set uint64) (low, target uint64) {
+	low = set
+	if low == 0 {
+		low = max(total/10, 20*gb)
+	}
 	low = min(low, total/2)
 	return low, low + total/20
 }
@@ -146,7 +183,7 @@ func (s *Storage) CheckWatermark(ctx context.Context) {
 		s.log.Warn("watermark: disk space", "dir", s.root, "err", err)
 		return
 	}
-	low, target := Thresholds(total)
+	low, target := s.Limits(total)
 	exhausted := false // 已经没有可删的录像
 	if free < low {
 		var deletedBefore time.Time
