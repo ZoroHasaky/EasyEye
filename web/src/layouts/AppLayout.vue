@@ -17,8 +17,12 @@ const cams = useCamerasStore()
 
 // 导航项随页面逐步补齐（docs/05 §2.2）。摄像头管理只有管理员可见
 const nav = computed(() => {
-  const items = [{ name: 'live', label: t('nav.live') }]
+  const items = [
+    { name: 'live', label: t('nav.live') },
+    { name: 'playback', label: t('nav.playback') },
+  ]
   if (session.user?.role === 'admin') items.push({ name: 'cameras', label: t('nav.cameras') })
+  items.push({ name: 'system', label: t('nav.system') })
   return items
 })
 

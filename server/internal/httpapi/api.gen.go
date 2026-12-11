@@ -576,9 +576,14 @@ type SystemStatus struct {
 	RecordingPaused bool `json:"recordingPaused"`
 
 	// Storage 录像卷的空间（管理员可见）
-	Storage       *StorageStatus `json:"storage,omitempty"`
-	UptimeSeconds int64          `json:"uptimeSeconds"`
-	Version       string         `json:"version"`
+	Storage *StorageStatus `json:"storage,omitempty"`
+
+	// Timezone 家庭时区，界面按它显示时间（docs/05 §1.3）
+	//
+	// Examples: Asia/Shanghai
+	Timezone      string `json:"timezone"`
+	UptimeSeconds int64  `json:"uptimeSeconds"`
+	Version       string `json:"version"`
 }
 
 // SystemStatusMediaEngine defines model for SystemStatus.MediaEngine.

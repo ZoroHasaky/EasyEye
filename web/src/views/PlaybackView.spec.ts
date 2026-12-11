@@ -1,0 +1,108 @@
+import { flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { camera, json, mockApi, mountView } from '@/test/utils'
+import PlaybackView from './PlaybackView.vue'
+
+beforeEach(() => {
+  // 固定“今天”，日历和时间轴才稳定。只伪造 Date，定时器照常
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T08:00:00Z') })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+function api() {
+  return mockApi({
+    'GET /cameras': () => json(200, [camera(1, { name: '入户门' }), camera(2, { name: '客厅' })]),
+    'GET /rooms': () => json(200, []),
+    'GET /cameras/1/calendar': () =>
+      json(200, { month: '2026-12', timezone: 'Asia/Shanghai', days: ['2026-12-09', '2026-12-10'] }),
+    'GET /cameras/2/calendar': () =>
+      json(200, { month: '2026-12', timezone: 'Asia/Shanghai', days: ['2026-12-10'] }),
+    'GET /cameras/1/timeline': () =>
+      json(200, {
+        from: '2026-12-09T16:00:00Z',
+        to: '2026-12-10T16:00:00Z',
+        recordings: [{ start: '2026-12-09T22:00:00Z', end: '2026-12-10T08:00:00Z' }],
+        motionEvents: [],
+      }),
+    'GET /cameras/2/timeline': () =>
+      json(200, {
+        from: '2026-12-09T16:00:00Z',
+        to: '2026-12-10T16:00:00Z',
+        recordings: [],
+        motionEvents: [],
+      }),
+    'GET /cameras/1/playback': () =>
+      json(200, {
+        windowStart: '2026-12-09T22:00:00Z',
+        windowEnd: '2026-12-09T23:00:00Z',
+        offset: 0,
+        live: false,
+        playlist: '/api/v1/media/cameras/1/vod/1-9/index.m3u8',
+      }),
+    'GET /cameras/2/playback': () =>
+      json(200, {
+        windowStart: '2026-12-10T01:00:00Z',
+        windowEnd: '2026-12-10T02:00:00Z',
+        offset: 0,
+        live: false,
+        playlist: '/api/v1/media/cameras/2/vod/5-5/index.m3u8',
+      }),
+  })
+}
+
+const query = (c: Request) => Object.fromEntries(new URL(c.url).searchParams)
+
+describe('PlaybackView', () => {
+  it('picks the first camera and loads the day in the home timezone', async () => {
+    const calls = api()
+    const { wrapper, router } = await mountView(PlaybackView, '/playback')
+    await flushPromises()
+    expect(router.currentRoute.value.params.cameraId).toBe('1')
+    await flushPromises()
+    // 今天按家庭时区（上海）是 12 月 10 日，范围是当地 0 点到次日 0 点
+    const tl = calls.filter((c) => c.url.includes('/cameras/1/timeline')).at(-1)!
+    expect(query(tl)).toEqual({ from: '2026-12-09T16:00:00.000Z', to: '2026-12-10T16:00:00.000Z' })
+    expect(wrapper.get('[data-test="day-title"]').text()).toBe('12月10日 星期四')
+    expect(wrapper.text()).toContain('这一天共录像 10 小时 0 分')
+    // 日历：有录像的日期可选
+    expect(wrapper.get('[data-test="day-2026-12-09"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-test="day-2026-12-08"]').attributes('disabled')).toBeDefined()
+    // 从这一天的开始请求回放
+    const pb = calls.find((c) => c.url.includes('/cameras/1/playback'))!
+    expect(query(pb).at).toBe('2026-12-09T16:00:00.000Z')
+  })
+
+  it('opens another day from the calendar', async () => {
+    const calls = api()
+    const { wrapper, router } = await mountView(PlaybackView, '/playback/1')
+    await flushPromises()
+    await wrapper.get('[data-test="day-2026-12-09"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.date).toBe('2026-12-09')
+    const tl = calls.filter((c) => c.url.includes('/timeline')).at(-1)!
+    expect(query(tl).from).toBe('2026-12-08T16:00:00.000Z')
+    const pb = calls.filter((c) => c.url.includes('/playback')).at(-1)!
+    expect(query(pb).at).toBe('2026-12-08T16:00:00.000Z')
+  })
+
+  it('keeps the time when switching cameras', async () => {
+    const calls = api()
+    const t = Date.parse('2026-12-10T01:30:00Z')
+    const { wrapper, router } = await mountView(PlaybackView, `/playback/1?date=2026-12-10&t=${t}`)
+    await flushPromises()
+    expect(query(calls.find((c) => c.url.includes('/cameras/1/playback'))!).at).toBe(
+      '2026-12-10T01:30:00.000Z',
+    )
+    await wrapper.get('[data-test="pb-cam-2"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.params.cameraId).toBe('2')
+    expect(router.currentRoute.value.query.date).toBe('2026-12-10')
+    await flushPromises()
+    expect(calls.some((c) => c.url.includes('/cameras/2/playback'))).toBe(true)
+    expect(wrapper.text()).toContain('这一天没有录像')
+  })
+})
