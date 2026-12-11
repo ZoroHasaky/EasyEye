@@ -3,6 +3,13 @@ info:
   title: EasyEye API
   version: 0.1.0
   summary: 易家看（EasyEye）服务端接口。唯一的接口定义，服务端和客户端代码都由它生成（见 docs/03 §9）。
+  description: |
+    认证（docs/04 §4.3）：
+    - Web 登录后由服务端写入 HttpOnly Cookie `easyeye_session`，同时写入非 HttpOnly 的 `easyeye_csrf`。
+      带 Cookie 的写操作（POST、PUT、PATCH、DELETE）必须在 `X-CSRF-Token` 头中带上 `easyeye_csrf` 的值。
+    - Android 使用 `Authorization: Bearer <访问令牌>`，访问令牌过期后用刷新令牌换新。
+
+    尚未初始化时，除 `GET /system/info`、`GET /setup/status`、`POST /setup` 外的接口都返回 503 `setup_required`。
   license:
     name: MIT
     identifier: MIT
@@ -11,6 +18,13 @@ servers:
 tags:
   - name: system
     description: 系统信息与状态
+  - name: setup
+    description: 初始化
+  - name: auth
+    description: 登录与会话
+security:
+  - cookieAuth: []
+  - bearerAuth: []
 paths:
   /system/info:
     get:
@@ -18,9 +32,17 @@ paths:
       operationId: getSystemInfo
       summary: 服务器基本信息
       description: |
-        无需登录。App 据此判断能否连接这台服务器，以及服务器是否已初始化。
-        M1-S2 起增加服务器 ID、公钥和对 nonce 的签名（docs/03 §9.4）。
+        无需登录。App 据此判断能否连接这台服务器、服务器是否已初始化，并用 nonce 签名确认服务器身份（docs/03 §9.4）。
       security: []
+      parameters:
+        - name: nonce
+          in: query
+          required: false
+          description: 16～64 字节的随机数，Base64URL 编码（不带填充）。提供时响应中附带 signature
+          schema:
+            type: string
+            minLength: 22
+            maxLength: 86
       responses:
         "200":
           description: 服务器信息
@@ -30,7 +52,125 @@ paths:
                 $ref: "#/components/schemas/SystemInfo"
         default:
           $ref: "#/components/responses/Error"
+  /setup/status:
+    get:
+      tags: [setup]
+      operationId: getSetupStatus
+      summary: 初始化向导需要的信息
+      description: 无需登录。已初始化后仍可调用，但只返回 setupRequired=false，不再暴露录像目录和磁盘空间。
+      security: []
+      responses:
+        "200":
+          description: 初始化状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupStatus"
+        default:
+          $ref: "#/components/responses/Error"
+  /setup:
+    post:
+      tags: [setup]
+      operationId: setup
+      summary: 初始化：创建管理员
+      description: |
+        需要容器日志中的一次性初始化码，连续输错 10 次后作废（docs/04 §3）。成功后用同一账号调用登录接口。
+        业务错误码：setup_code_invalid（400，details.remainingAttempts）、setup_code_locked（403）、
+        already_setup（409）、invalid_username（400）、weak_password（400，details.reason 为
+        too_short、too_long、common、same_as_username）。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupRequest"
+      responses:
+        "204":
+          description: 初始化完成
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: 登录
+      description: |
+        client 为 web 时，令牌写入 Cookie，响应体中没有 tokens；为 android 时，响应体中返回访问令牌和刷新令牌。
+        业务错误码：invalid_credentials（401）；失败次数过多时返回 rate_limited（429，details.retryAfterSeconds）。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshToken
+      summary: 用刷新令牌换取新令牌（Android）
+      description: |
+        刷新令牌每次使用后轮换，旧令牌作废。已轮换的旧令牌在 60 秒内再次出现时按网络重试处理；
+        超过 60 秒后再出现，视为被盗用，整个会话被注销，返回 401。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: 新令牌
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: 注销当前会话
+      responses:
+        "204":
+          description: 已注销。Web 的 Cookie 同时被清除
+        default:
+          $ref: "#/components/responses/Error"
+  /me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: 当前用户
+      responses:
+        "200":
+          description: 当前用户
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        default:
+          $ref: "#/components/responses/Error"
 components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: easyeye_session
+    bearerAuth:
+      type: http
+      scheme: bearer
   responses:
     Error:
       description: 错误。客户端按 code 显示本地化文案，不直接显示 message。
@@ -41,7 +181,7 @@ components:
   schemas:
     SystemInfo:
       type: object
-      required: [name, version, apiVersion, setupRequired]
+      required: [name, version, apiVersion, setupRequired, serverId, publicKey, fingerprint, connection]
       properties:
         name:
           type: string
@@ -58,6 +198,159 @@ components:
         setupRequired:
           type: boolean
           description: 为 true 时尚未初始化，除初始化接口外其他接口都返回 503
+        serverId:
+          type: string
+          format: uuid
+          description: 首次启动时生成的服务器 ID
+        publicKey:
+          type: string
+          description: 服务器身份公钥，ECDSA P-256，SPKI DER 的 Base64 编码
+        fingerprint:
+          type: string
+          description: 公钥指纹，SPKI DER 的 SHA-256，64 位小写十六进制。界面显示前 16 位，每 4 位一组
+          examples: [3f9a0c1d5e7b2a4486f1c0d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a49382716051]
+        signature:
+          type: string
+          description: |
+            请求带 nonce 时才有。对 UTF-8 字符串 `easyeye-info-v1|<nonce>|<serverId>` 的 ECDSA P-256 SHA-256 签名，
+            ASN.1 DER 编码后再 Base64 编码。nonce 取请求中的原值
+        connection:
+          $ref: "#/components/schemas/ConnectionInfo"
+    ConnectionInfo:
+      type: object
+      description: 服务端对本次请求的判断。external 且不 secure 时，Web 显示明文传输警告（docs/04 §6.2）
+      required: [external, secure]
+      properties:
+        external:
+          type: boolean
+          description: 请求来自外网
+        secure:
+          type: boolean
+          description: 请求经 HTTPS 到达（直接，或经受信反向代理）
+    SetupStatus:
+      type: object
+      description: 已初始化后只返回 setupRequired=false，其余字段省略
+      required: [setupRequired]
+      properties:
+        setupRequired:
+          type: boolean
+        codeLocked:
+          type: boolean
+          description: 初始化码已因输错太多次作废，需要重启容器
+        recordingsDir:
+          type: string
+          description: 容器内的录像目录
+          examples: [/recordings]
+        storage:
+          $ref: "#/components/schemas/StorageSpace"
+        defaultTimezone:
+          type: string
+          description: 建议的家庭时区，取容器的 TZ
+          examples: [Asia/Shanghai]
+    StorageSpace:
+      type: object
+      description: 录像目录所在卷的空间。读取失败时不返回
+      required: [totalBytes, freeBytes]
+      properties:
+        totalBytes:
+          type: integer
+          format: int64
+        freeBytes:
+          type: integer
+          format: int64
+    SetupRequest:
+      type: object
+      required: [setupCode, username, password, timezone]
+      properties:
+        setupCode:
+          type: string
+          description: 容器日志中的 8 位初始化码，不区分大小写，可以带 - 或空格
+          examples: [ABCD-2345]
+        username:
+          type: string
+          description: 管理员用户名，3～32 位小写字母、数字和 . _ -，不区分大小写
+          examples: [admin]
+        displayName:
+          type: string
+          maxLength: 32
+          description: 显示名称，不填时与用户名相同
+        password:
+          type: string
+          description: 至少 8 位，不能是常见弱密码，不能与用户名相同
+          format: password
+        serverName:
+          type: string
+          maxLength: 32
+          description: 服务器名称，不填时为“易家看”
+        timezone:
+          type: string
+          description: 家庭时区（IANA 名称），回放的日期按它划分
+          examples: [Asia/Shanghai]
+    LoginRequest:
+      type: object
+      required: [username, password, client]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        client:
+          type: string
+          enum: [web, android]
+        deviceName:
+          type: string
+          maxLength: 64
+          description: 设备名称，显示在“我的设备”中
+          examples: [Pixel 9]
+        rememberMe:
+          type: boolean
+          description: 只对 web 有效。会话有效期从 7 天延长到 30 天（均为滑动续期）
+    LoginResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        tokens:
+          $ref: "#/components/schemas/TokenPair"
+    TokenPair:
+      type: object
+      required: [accessToken, accessTokenExpiresAt, refreshToken, sessionExpiresAt]
+      properties:
+        accessToken:
+          type: string
+          description: 1 小时有效
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+        refreshToken:
+          type: string
+          description: 每次使用后轮换
+        sessionExpiresAt:
+          type: string
+          format: date-time
+          description: 会话过期时间，每次刷新后顺延 90 天
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+    User:
+      type: object
+      required: [id, username, displayName, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [admin, member]
     ErrorResponse:
       type: object
       required: [error]
@@ -70,7 +363,11 @@ components:
       properties:
         code:
           type: string
-          description: 机器可读的错误码，例如 camera_unauthorized
+          description: |
+            机器可读的错误码。通用错误码：bad_request（400）、unauthorized（401）、forbidden（403）、
+            not_found（404）、method_not_allowed（405）、conflict（409）、payload_too_large（413）、
+            rate_limited（429）、internal（500）、setup_required（503）。业务错误码随各接口定义，
+            例如 camera_unauthorized。完整说明见 docs/03 §9.1。
           examples: [setup_required]
         message:
           type: string

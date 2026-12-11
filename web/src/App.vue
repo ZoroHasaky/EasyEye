@@ -8,6 +8,7 @@ import {
   type GlobalThemeOverrides,
 } from 'naive-ui'
 import { RouterView } from 'vue-router'
+import InsecureBanner from '@/components/InsecureBanner.vue'
 
 // 与渲染图（design/mockups）一致的主色
 const themeOverrides: GlobalThemeOverrides = {
@@ -30,6 +31,7 @@ const themeOverrides: GlobalThemeOverrides = {
     :date-locale="dateZhCN"
   >
     <NMessageProvider>
+      <InsecureBanner />
       <RouterView />
     </NMessageProvider>
   </NConfigProvider>

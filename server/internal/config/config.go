@@ -4,16 +4,25 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
 
+// maxPortOffset 是内部端口相对基准值的最大偏移（mtx.PortsFromBase 中的控制 API 端口）。
+const maxPortOffset = 1997
+
 type Config struct {
 	HTTPPort      int
+	WebRTCPort    int
+	MTXPortBase   int
 	DataDir       string
 	RecordingsDir string
 	LogLevel      slog.Level
+	// TrustedProxies 中的地址发来的 X-Forwarded-For 才被采信（docs/04 §4.2）。
+	TrustedProxies []netip.Prefix
 }
 
 func FromEnv() (Config, error) {
@@ -23,16 +32,20 @@ func FromEnv() (Config, error) {
 func parse(getenv func(string) string) (Config, error) {
 	c := Config{
 		HTTPPort:      8800,
+		WebRTCPort:    8189,
+		MTXPortBase:   18000,
 		DataDir:       "/data",
 		RecordingsDir: "/recordings",
 		LogLevel:      slog.LevelInfo,
 	}
-	if v := getenv("EASYEYE_HTTP_PORT"); v != "" {
-		p, err := strconv.Atoi(v)
-		if err != nil || p < 1 || p > 65535 {
-			return Config{}, fmt.Errorf("EASYEYE_HTTP_PORT: invalid port %q", v)
-		}
-		c.HTTPPort = p
+	if err := port(getenv, "EASYEYE_HTTP_PORT", 1, 65535, &c.HTTPPort); err != nil {
+		return Config{}, err
+	}
+	if err := port(getenv, "EASYEYE_WEBRTC_PORT", 1, 65535, &c.WebRTCPort); err != nil {
+		return Config{}, err
+	}
+	if err := port(getenv, "EASYEYE_MTX_PORT_BASE", 1024, 65535-maxPortOffset, &c.MTXPortBase); err != nil {
+		return Config{}, err
 	}
 	if v := getenv("EASYEYE_DATA_DIR"); v != "" {
 		c.DataDir = v
@@ -45,9 +58,57 @@ func parse(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("EASYEYE_LOG_LEVEL: %w", err)
 		}
 	}
+	if v := getenv("EASYEYE_TRUSTED_PROXIES"); v != "" {
+		for _, s := range strings.Split(v, ",") {
+			s = strings.TrimSpace(s)
+			if s == "" {
+				continue
+			}
+			p, err := parsePrefix(s)
+			if err != nil {
+				return Config{}, fmt.Errorf("EASYEYE_TRUSTED_PROXIES: %w", err)
+			}
+			c.TrustedProxies = append(c.TrustedProxies, p)
+		}
+	}
 	return c, nil
+}
+
+func port(getenv func(string) string, key string, lo, hi int, dst *int) error {
+	v := getenv(key)
+	if v == "" {
+		return nil
+	}
+	p, err := strconv.Atoi(v)
+	if err != nil || p < lo || p > hi {
+		return fmt.Errorf("%s: invalid port %q (allowed %d-%d)", key, v, lo, hi)
+	}
+	*dst = p
+	return nil
+}
+
+// parsePrefix 接受单个 IP（视为 /32 或 /128）或 CIDR 网段。
+func parsePrefix(s string) (netip.Prefix, error) {
+	if strings.Contains(s, "/") {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return netip.Prefix{}, err
+		}
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	a = a.Unmap()
+	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
 func (c Config) HTTPAddr() string {
 	return fmt.Sprintf(":%d", c.HTTPPort)
+}
+
+// DBPath 是 SQLite 数据库文件的位置。
+func (c Config) DBPath() string {
+	return filepath.Join(c.DataDir, "easyeye.db")
 }

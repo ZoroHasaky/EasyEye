@@ -1,7 +1,24 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
-import { router } from './router'
+import { setUnauthorizedHandler } from './api/client'
+import { i18n } from './i18n'
+import { createAppRouter } from './router'
+import { useSessionStore } from './stores/session'
 import './styles/base.css'
 
-createApp(App).use(createPinia()).use(router).mount('#app')
+const pinia = createPinia()
+const router = createAppRouter()
+createApp(App).use(pinia).use(i18n).use(router).mount('#app')
+
+// 已登录时某个接口返回 401，说明会话过期或在别处被注销，回到登录页。
+// 打开页面时用 /me 检查登录状态也会得到 401，那时还没有用户，不处理。
+const session = useSessionStore(pinia)
+setUnauthorizedHandler(() => {
+  if (!session.user) return
+  session.expire()
+  const current = router.currentRoute.value
+  if (!current.meta.public) {
+    void router.push({ name: 'login', query: { redirect: current.fullPath, expired: '1' } })
+  }
+})
