@@ -91,6 +91,11 @@ func TestParseName(t *testing.T) {
 	if err != nil || id != 12 || !start.Equal(want) {
 		t.Fatalf("got %d %v %v", id, start, err)
 	}
+	// 系统时区为 UTC 时（例如 CI）MediaMTX 写 Z
+	if _, start, err := ParseName("cam_1_main/2026-12-11/02-38-07-582522_Z.mp4"); err != nil ||
+		!start.Equal(time.Date(2026, 12, 11, 2, 38, 7, 582522000, time.UTC)) {
+		t.Fatalf("UTC name: %v %v", start, err)
+	}
 	for _, bad := range []string{
 		"cam_12_sub/2026-12-11/10-05-03-123456_+0800.mp4",      // 子码流不录像
 		"cam_12_main_src/2026-12-11/10-05-03-123456_+0800.mp4", // 中继的输入

@@ -115,8 +115,8 @@ func InitHash(init []byte) []byte {
 	return s[:]
 }
 
-// fileName 匹配 MediaMTX 按 %path/%Y-%m-%d/%H-%M-%S-%f_%z 生成的主码流录像（mtx.NewConfig 中的 recordPath）。
-var fileName = regexp.MustCompile(`^cam_(\d+)_main/(\d{4}-\d{2}-\d{2})/(\d{2})-(\d{2})-(\d{2})-(\d{6})_([+-]\d{4})\.mp4$`)
+// fileName 匹配 MediaMTX 按 %path/%Y-%m-%d/%H-%M-%S-%f_%z 生成的主码流录像（%z 为 Z 或 ±hhmm）（mtx.NewConfig 中的 recordPath）。
+var fileName = regexp.MustCompile(`^cam_(\d+)_main/(\d{4}-\d{2}-\d{2})/(\d{2})-(\d{2})-(\d{2})-(\d{6})_(Z|[+-]\d{4})\.mp4$`)
 
 // ParseName 从相对录像目录的路径中取出摄像头 ID 和录像开始时间（第一帧的接收时间）。
 func ParseName(rel string) (cameraID int64, start time.Time, err error) {
@@ -129,7 +129,8 @@ func ParseName(rel string) (cameraID int64, start time.Time, err error) {
 	if err != nil {
 		return 0, time.Time{}, err
 	}
-	zone, err := time.Parse("-0700", m[7])
+	// MediaMTX 在 UTC 时区写 Z，其他时区写 +0800 这样的偏移
+	zone, err := time.Parse("Z0700", m[7])
 	if err != nil {
 		return 0, time.Time{}, err
 	}
