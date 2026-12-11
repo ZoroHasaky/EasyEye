@@ -66,6 +66,11 @@ type Input struct {
 	RetentionDays     *int
 	MotionEnabled     *bool
 	MotionSensitivity *int
+	// OnvifPort、Brand、Model 来自 ONVIF 探测（POST /onvif/probe），用于截图（GetSnapshotUri）和兼容性统计。
+	// OnvifPort 为 0 表示不是通过 ONVIF 添加的
+	OnvifPort *int
+	Brand     *string
+	Model     *string
 }
 
 type Service struct {
@@ -75,6 +80,9 @@ type Service struct {
 	validator Validator
 	now       func() time.Time
 	probe     func(ctx context.Context, rawURL string) (StreamInfo, error)
+	// ONVIF 探测：测试中换成本机的模拟设备
+	checkHost  func(host string) (string, error)
+	onvifPorts []int
 
 	cacheMu sync.Mutex
 	cache   map[[32]byte]cachedProbe
@@ -95,7 +103,8 @@ type cachedProbe struct {
 }
 
 func NewService(d *db.DB, box *secrets.Box, v Validator) *Service {
-	return &Service{db: d, q: d.Queries(), box: box, validator: v, now: time.Now, probe: Probe, cache: map[[32]byte]cachedProbe{}}
+	return &Service{db: d, q: d.Queries(), box: box, validator: v, now: time.Now, probe: Probe, cache: map[[32]byte]cachedProbe{},
+		checkHost: checkHost, onvifPorts: OnvifPorts}
 }
 
 func (s *Service) List(ctx context.Context) ([]store.Camera, error) {
@@ -267,6 +276,25 @@ func (s *Service) settings(ctx context.Context, in Input, base store.UpdateCamer
 		}
 		p.MotionSensitivity = int64(*in.MotionSensitivity)
 	}
+	if in.OnvifPort != nil {
+		if *in.OnvifPort < 0 || *in.OnvifPort > 65535 {
+			return p, fieldError("onvifPort", "onvifPort must be 1-65535")
+		}
+		p.OnvifPort = sql.NullInt64{Int64: int64(*in.OnvifPort), Valid: *in.OnvifPort != 0}
+	}
+	for _, f := range []struct {
+		in    *string
+		out   *string
+		field string
+	}{{in.Brand, &p.Brand, "brand"}, {in.Model, &p.Model, "model"}} {
+		if f.in != nil {
+			v := strings.TrimSpace(*f.in)
+			if len(v) > 64 {
+				return p, fieldError(f.field, f.field+" must be at most 64 bytes")
+			}
+			*f.out = v
+		}
+	}
 	return p, nil
 }
 
@@ -296,6 +324,7 @@ func (s *Service) Create(ctx context.Context, in Input) (store.Camera, error) {
 		id, err = q.CreateCamera(ctx, store.CreateCameraParams{
 			Name: p.Name, RoomID: p.RoomID, Sort: sort + 1, Enabled: p.Enabled,
 			MainUrl: r.main.String(), SubUrl: r.sub.String(), Username: r.username,
+			OnvifPort: p.OnvifPort, Brand: p.Brand, Model: p.Model,
 			RecordEnabled: p.RecordEnabled, RecordAudio: p.RecordAudio, RetentionDays: p.RetentionDays,
 			MotionEnabled: p.MotionEnabled, MotionSensitivity: p.MotionSensitivity,
 			StreamInfo: info, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
@@ -334,7 +363,7 @@ func (s *Service) Update(ctx context.Context, id int64, in Input) (store.Camera,
 	p, err := s.settings(ctx, in, store.UpdateCameraParams{
 		Name: old.Name, RoomID: old.RoomID, Enabled: old.Enabled, RecordEnabled: old.RecordEnabled,
 		RecordAudio: old.RecordAudio, RetentionDays: old.RetentionDays, MotionEnabled: old.MotionEnabled,
-		MotionSensitivity: old.MotionSensitivity,
+		MotionSensitivity: old.MotionSensitivity, OnvifPort: old.OnvifPort, Brand: old.Brand, Model: old.Model,
 	})
 	if err != nil {
 		return store.Camera{}, err

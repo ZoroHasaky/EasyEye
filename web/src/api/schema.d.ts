@@ -312,6 +312,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/onvif/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 局域网发现 ONVIF 摄像头（管理员）
+         * @description 组播 WS-Discovery，收集 3 秒内的响应（docs/03 §3.3）。需要 host 网络；bridge 网络下收不到响应，返回空列表，
+         *     界面应提示改为输入 IP。已经添加过的摄像头（主码流地址的主机相同）added 为 true。
+         */
+        post: operations["discoverOnvif"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/onvif/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 按 IP 用 ONVIF 读取码流地址（管理员）
+         * @description 读取设备信息、Profiles 和流地址（docs/03 §3.3）。没有指定端口时依次尝试 80、2020、8000、8080、8899。
+         *     分辨率最高的作为主码流，其余中优先选 H.264 作为子码流。返回的地址不含账号密码，主机已换成请求中的地址。
+         *     错误：onvif_unreachable（这个地址上没有 ONVIF 服务）、camera_unauthorized、onvif_no_stream、onvif_error（502）；
+         *     地址不合规返回 bad_request。
+         */
+        post: operations["probeOnvif"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 品牌 RTSP 地址模板（管理员）
+         * @description 地址中的 {host} 换成摄像头的 IP（docs/03 §3.4）。
+         */
+        get: operations["listBrands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cameras/{id}": {
         parameters: {
             query?: never;
@@ -892,6 +956,12 @@ export interface components {
             username?: string;
             /** @description 是否保存了密码。密码本身从不返回。只返回给管理员 */
             hasPassword?: boolean;
+            /** @description ONVIF 端口，0 表示不是通过 ONVIF 添加的。只返回给管理员 */
+            onvifPort?: number;
+            /** @description 只返回给管理员 */
+            brand?: string;
+            /** @description 只返回给管理员 */
+            model?: string;
             recordEnabled: boolean;
             /** @description 录像时是否录制声音 */
             recordAudio: boolean;
@@ -964,6 +1034,11 @@ export interface components {
             motionEnabled?: boolean;
             /** @description 新建时默认 5 */
             motionSensitivity?: number;
+            /** @description 通过 ONVIF 添加时填 onvif/probe 返回的端口，用于截图；0 表示不用 ONVIF */
+            onvifPort?: number;
+            /** @description 品牌模板 ID 或 ONVIF 返回的厂商名 */
+            brand?: string;
+            model?: string;
         };
         /** @description 最近一次连接测试的结果。添加时没有测试过则为空对象 */
         CameraStreamInfo: {
@@ -995,6 +1070,71 @@ export interface components {
             codec: string;
             sampleRate: number;
             channels: number;
+        };
+        DiscoveredCamera: {
+            /** @example 192.168.1.64 */
+            host: string;
+            /** @description ONVIF 端口 */
+            port: number;
+            /** @description 设备自报的名称，可能为空 */
+            name: string;
+            /** @description 设备自报的型号，可能为空 */
+            model: string;
+            /** @description 已经添加过 */
+            added: boolean;
+        };
+        OnvifProbeRequest: {
+            /** @description IP 或主机名，不带端口 */
+            host: string;
+            /** @description 不填时依次尝试常见端口 */
+            port?: number;
+            username?: string;
+            /** Format: password */
+            password?: string;
+        };
+        OnvifProbeResult: {
+            /** @description 实际连通的 ONVIF 端口 */
+            port: number;
+            manufacturer: string;
+            model: string;
+            firmware: string;
+            /** @description 对应的品牌模板 ID（listBrands），没有时不返回 */
+            brand?: string;
+            main: components["schemas"]["OnvifStream"];
+            sub?: components["schemas"]["OnvifStream"];
+            /** @description 全部 H.264 / H.265 码流，供用户手动选择 */
+            streams: components["schemas"]["OnvifStream"][];
+        };
+        OnvifStream: {
+            /**
+             * @description RTSP 地址，不含账号密码
+             * @example rtsp://192.168.1.64:554/stream1
+             */
+            url: string;
+            /** @enum {string} */
+            codec: "H264" | "H265";
+            width: number;
+            height: number;
+            /** @description 摄像头设置的帧率上限，0 表示未知 */
+            fps: number;
+            /** @description ONVIF Profile 的 token */
+            profile: string;
+        };
+        Brand: {
+            /** @example hikvision */
+            id: string;
+            /** @example 海康威视 */
+            name: string;
+            /** @example rtsp://{host}:554/Streaming/Channels/101 */
+            main: string;
+            sub?: string;
+            /** @description 默认用户名 */
+            username?: string;
+            /** @description 密码在哪里查看 */
+            passwordHint?: string;
+            /** @description 常用的 ONVIF 端口 */
+            onvifPort?: number;
+            note?: string;
         };
         ProbeRequest: {
             mainUrl: string;
@@ -1562,6 +1702,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProbeResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    discoverOnvif: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 发现的摄像头，按 IP 排序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveredCamera"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    probeOnvif: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnvifProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description 设备信息和码流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnvifProbeResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBrands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 品牌模板 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Brand"][];
                 };
             };
             default: components["responses"]["Error"];

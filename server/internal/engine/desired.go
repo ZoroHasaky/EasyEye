@@ -37,6 +37,15 @@ type cameraSpec struct {
 	// motionOn 表示开启了移动侦测，motion 是侦测设置
 	motionOn bool
 	motion   motionConf
+	// onvif 是 ONVIF 截图需要的连接信息，不是通过 ONVIF 添加的摄像头为空
+	onvif onvifConf
+}
+
+type onvifConf struct {
+	host     string
+	port     int
+	username string
+	password string
 }
 
 // mode 判断主码流的处理方式。音频编码不确定时先直接拉流，拉到流后根据实际音轨再调整；

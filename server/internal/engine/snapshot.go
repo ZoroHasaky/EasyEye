@@ -13,6 +13,7 @@ import (
 
 	"easyeye/internal/media"
 	"easyeye/internal/mtx"
+	"easyeye/internal/onvif"
 )
 
 const (
@@ -54,9 +55,21 @@ type snapshots struct {
 	cache    map[int64]snapshot
 	inflight map[int64]chan struct{}
 	sem      chan struct{}
+	// onvif 记录各摄像头 ONVIF 截图地址的查询结果。键包含连接信息，改了地址或密码后重新查询
+	onvif map[onvifConf]onvifSnapshot
 }
 
+// onvifSnapshot 是 GetSnapshotUri 的结果。uri 为空表示摄像头不支持（例如 TP-Link，M2-S1 实测），之后直接用 ffmpeg
+type onvifSnapshot struct {
+	uri string
+	at  time.Time
+}
+
+// onvifRetry 是 ONVIF 截图失败后再次尝试的间隔
+const onvifRetry = 10 * time.Minute
+
 // Snapshot 返回摄像头的 JPEG 截图，用于摄像头列表的缩略图（docs/03 §8.3）。
+// 通过 ONVIF 添加的摄像头先用 GetSnapshotUri 从摄像头取 JPEG，服务端不需要解码；不支持或失败时，
 // 从 MediaMTX 读取子码流（没有子码流时读主码流）解码一帧。结果缓存 60 秒；缓存过期时先返回旧图，后台刷新。
 // fresh 为 true 时不用缓存（屏蔽区域编辑器的底图）。同时最多 2 个截图任务。
 func (e *Engine) Snapshot(ctx context.Context, id int64, fresh bool) ([]byte, error) {
@@ -114,9 +127,12 @@ func (e *Engine) takeSnapshot(ctx context.Context, id int64) ([]byte, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	jpeg, err := e.grabFrame(ctx, path)
-	if err != nil {
-		return nil, err
+	jpeg := e.onvifSnapshot(ctx, id)
+	if jpeg == nil {
+		var err error
+		if jpeg, err = e.grabFrame(ctx, path); err != nil {
+			return nil, err
+		}
 	}
 	sn.mu.Lock()
 	sn.cache[id] = snapshot{jpeg: jpeg, at: time.Now()}
@@ -151,4 +167,60 @@ func (e *Engine) grabFrame(ctx context.Context, path string) ([]byte, error) {
 		return nil, ErrStreamUnavailable
 	}
 	return out.Bytes(), nil
+}
+
+// onvifSnapshot 用 ONVIF 从摄像头取截图，不支持或失败时返回 nil。摄像头离线时也返回 nil，由 ffmpeg 给出离线错误。
+func (e *Engine) onvifSnapshot(ctx context.Context, id int64) []byte {
+	e.mu.Lock()
+	s, ok := e.specs[id]
+	online := e.status[id].Online
+	e.mu.Unlock()
+	if !ok || s.onvif.port == 0 || !online {
+		return nil
+	}
+	sn := &e.snap
+	sn.mu.Lock()
+	known, queried := sn.onvif[s.onvif]
+	sn.mu.Unlock()
+	if queried && known.uri == "" && time.Since(known.at) < onvifRetry {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+	defer cancel()
+	c := onvif.NewClient(s.onvif.host, s.onvif.port, s.onvif.username, s.onvif.password, nil)
+	uri := known.uri
+	if uri == "" {
+		_ = c.SyncClock(ctx)
+		profiles, err := c.Profiles(ctx)
+		var token string
+		if err == nil {
+			// 截图用子码流的 Profile 就够了，分辨率低、传输快
+			if main, sub := onvif.ChooseStreams(profiles); sub != nil {
+				token = sub.Token
+			} else if main != nil {
+				token = main.Token
+			}
+		}
+		if token != "" {
+			uri, err = c.SnapshotURI(ctx, token)
+		}
+		sn.mu.Lock()
+		sn.onvif[s.onvif] = onvifSnapshot{uri: uri, at: time.Now()}
+		sn.mu.Unlock()
+		if uri == "" {
+			e.o.Log.Debug("onvif snapshot not available, using ffmpeg", "camera", id, "err", err)
+			return nil
+		}
+	} else {
+		_ = c.SyncClock(ctx)
+	}
+	jpeg, err := c.FetchSnapshot(ctx, uri)
+	if err != nil {
+		e.o.Log.Debug("onvif snapshot failed, using ffmpeg", "camera", id, "err", err)
+		sn.mu.Lock()
+		sn.onvif[s.onvif] = onvifSnapshot{at: time.Now()}
+		sn.mu.Unlock()
+		return nil
+	}
+	return jpeg
 }

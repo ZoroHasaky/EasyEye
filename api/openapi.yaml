@@ -389,6 +389,67 @@ paths:
                 $ref: "#/components/schemas/ProbeResult"
         default:
           $ref: "#/components/responses/Error"
+  /onvif/discover:
+    post:
+      tags: [cameras]
+      operationId: discoverOnvif
+      summary: 局域网发现 ONVIF 摄像头（管理员）
+      description: |
+        组播 WS-Discovery，收集 3 秒内的响应（docs/03 §3.3）。需要 host 网络；bridge 网络下收不到响应，返回空列表，
+        界面应提示改为输入 IP。已经添加过的摄像头（主码流地址的主机相同）added 为 true。
+      responses:
+        "200":
+          description: 发现的摄像头，按 IP 排序
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DiscoveredCamera"
+        default:
+          $ref: "#/components/responses/Error"
+  /onvif/probe:
+    post:
+      tags: [cameras]
+      operationId: probeOnvif
+      summary: 按 IP 用 ONVIF 读取码流地址（管理员）
+      description: |
+        读取设备信息、Profiles 和流地址（docs/03 §3.3）。没有指定端口时依次尝试 80、2020、8000、8080、8899。
+        分辨率最高的作为主码流，其余中优先选 H.264 作为子码流。返回的地址不含账号密码，主机已换成请求中的地址。
+        错误：onvif_unreachable（这个地址上没有 ONVIF 服务）、camera_unauthorized、onvif_no_stream、onvif_error（502）；
+        地址不合规返回 bad_request。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnvifProbeRequest"
+      responses:
+        "200":
+          description: 设备信息和码流
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnvifProbeResult"
+        default:
+          $ref: "#/components/responses/Error"
+  /brands:
+    get:
+      tags: [cameras]
+      operationId: listBrands
+      summary: 品牌 RTSP 地址模板（管理员）
+      description: 地址中的 {host} 换成摄像头的 IP（docs/03 §3.4）。
+      responses:
+        "200":
+          description: 品牌模板
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Brand"
+        default:
+          $ref: "#/components/responses/Error"
   /cameras/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1150,6 +1211,15 @@ components:
         hasPassword:
           type: boolean
           description: 是否保存了密码。密码本身从不返回。只返回给管理员
+        onvifPort:
+          type: integer
+          description: ONVIF 端口，0 表示不是通过 ONVIF 添加的。只返回给管理员
+        brand:
+          type: string
+          description: 只返回给管理员
+        model:
+          type: string
+          description: 只返回给管理员
         recordEnabled:
           type: boolean
         recordAudio:
@@ -1282,6 +1352,18 @@ components:
           minimum: 1
           maximum: 10
           description: 新建时默认 5
+        onvifPort:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          description: 通过 ONVIF 添加时填 onvif/probe 返回的端口，用于截图；0 表示不用 ONVIF
+        brand:
+          type: string
+          maxLength: 64
+          description: 品牌模板 ID 或 ONVIF 返回的厂商名
+        model:
+          type: string
+          maxLength: 64
     CameraStreamInfo:
       type: object
       description: 最近一次连接测试的结果。添加时没有测试过则为空对象
@@ -1334,6 +1416,117 @@ components:
           type: integer
         channels:
           type: integer
+    DiscoveredCamera:
+      type: object
+      required: [host, port, name, model, added]
+      properties:
+        host:
+          type: string
+          examples: [192.168.1.64]
+        port:
+          type: integer
+          description: ONVIF 端口
+        name:
+          type: string
+          description: 设备自报的名称，可能为空
+        model:
+          type: string
+          description: 设备自报的型号，可能为空
+        added:
+          type: boolean
+          description: 已经添加过
+    OnvifProbeRequest:
+      type: object
+      required: [host]
+      properties:
+        host:
+          type: string
+          maxLength: 253
+          description: IP 或主机名，不带端口
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: 不填时依次尝试常见端口
+        username:
+          type: string
+          maxLength: 128
+        password:
+          type: string
+          format: password
+          maxLength: 128
+    OnvifProbeResult:
+      type: object
+      required: [port, manufacturer, model, firmware, main, streams]
+      properties:
+        port:
+          type: integer
+          description: 实际连通的 ONVIF 端口
+        manufacturer:
+          type: string
+        model:
+          type: string
+        firmware:
+          type: string
+        brand:
+          type: string
+          description: 对应的品牌模板 ID（listBrands），没有时不返回
+        main:
+          $ref: "#/components/schemas/OnvifStream"
+        sub:
+          $ref: "#/components/schemas/OnvifStream"
+        streams:
+          type: array
+          description: 全部 H.264 / H.265 码流，供用户手动选择
+          items:
+            $ref: "#/components/schemas/OnvifStream"
+    OnvifStream:
+      type: object
+      required: [url, codec, width, height, fps, profile]
+      properties:
+        url:
+          type: string
+          description: RTSP 地址，不含账号密码
+          examples: [rtsp://192.168.1.64:554/stream1]
+        codec:
+          type: string
+          enum: [H264, H265]
+        width:
+          type: integer
+        height:
+          type: integer
+        fps:
+          type: number
+          description: 摄像头设置的帧率上限，0 表示未知
+        profile:
+          type: string
+          description: ONVIF Profile 的 token
+    Brand:
+      type: object
+      required: [id, name, main]
+      properties:
+        id:
+          type: string
+          examples: [hikvision]
+        name:
+          type: string
+          examples: [海康威视]
+        main:
+          type: string
+          examples: ["rtsp://{host}:554/Streaming/Channels/101"]
+        sub:
+          type: string
+        username:
+          type: string
+          description: 默认用户名
+        passwordHint:
+          type: string
+          description: 密码在哪里查看
+        onvifPort:
+          type: integer
+          description: 常用的 ONVIF 端口
+        note:
+          type: string
     ProbeRequest:
       type: object
       required: [mainUrl]

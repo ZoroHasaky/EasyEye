@@ -23,6 +23,8 @@ func (s *Server) toCamera(c store.Camera, admin bool) Camera {
 	if admin {
 		hasPassword := len(c.PasswordEnc) > 0
 		out.MainUrl, out.SubUrl, out.Username, out.HasPassword = &c.MainUrl, &c.SubUrl, &c.Username, &hasPassword
+		port := int(c.OnvifPort.Int64)
+		out.OnvifPort, out.Brand, out.Model = &port, &c.Brand, &c.Model
 	}
 	if s.engine != nil {
 		if st, ok := s.engine.CameraStatus(c.ID); ok {
@@ -101,6 +103,7 @@ func toInput(in *CameraInput) camera.Input {
 		Name: in.Name, RoomID: in.RoomId, MainURL: in.MainUrl, SubURL: in.SubUrl, Username: in.Username,
 		Password: in.Password, Enabled: in.Enabled, RecordEnabled: in.RecordEnabled, RecordAudio: in.RecordAudio,
 		RetentionDays: in.RetentionDays, MotionEnabled: in.MotionEnabled, MotionSensitivity: in.MotionSensitivity,
+		OnvifPort: in.OnvifPort, Brand: in.Brand, Model: in.Model,
 	}
 }
 
@@ -242,4 +245,66 @@ func (s *Server) ReorderRooms(ctx context.Context, req ReorderRoomsRequestObject
 		return nil, err
 	}
 	return ReorderRooms204Response{}, nil
+}
+
+func (s *Server) DiscoverOnvif(ctx context.Context, _ DiscoverOnvifRequestObject) (DiscoverOnvifResponseObject, error) {
+	found, err := s.cameras.DiscoverOnvif(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(DiscoverOnvif200JSONResponse, len(found))
+	for i, d := range found {
+		out[i] = DiscoveredCamera{Host: d.Host, Port: d.Port, Name: d.Name, Model: d.Model, Added: d.Added}
+	}
+	return out, nil
+}
+
+func (s *Server) ProbeOnvif(ctx context.Context, req ProbeOnvifRequestObject) (ProbeOnvifResponseObject, error) {
+	if req.Body == nil {
+		return nil, apierr.BadRequest("request body is required")
+	}
+	b := req.Body
+	res, err := s.cameras.ProbeOnvif(ctx, camera.OnvifInput{Host: b.Host, Port: deref(b.Port), Username: deref(b.Username), Password: deref(b.Password)})
+	if err != nil {
+		return nil, err
+	}
+	conv := func(st camera.OnvifStream) OnvifStream {
+		return OnvifStream{Url: st.URL, Codec: OnvifStreamCodec(st.Codec), Width: st.Width, Height: st.Height, Fps: float32(st.FPS), Profile: st.Profile}
+	}
+	out := ProbeOnvif200JSONResponse{
+		Port: res.Port, Manufacturer: res.Manufacturer, Model: res.Model, Firmware: res.Firmware,
+		Main: conv(res.Main), Streams: make([]OnvifStream, len(res.Streams)),
+	}
+	if res.Brand != "" {
+		out.Brand = &res.Brand
+	}
+	if res.Sub != nil {
+		sub := conv(*res.Sub)
+		out.Sub = &sub
+	}
+	for i, st := range res.Streams {
+		out.Streams[i] = conv(st)
+	}
+	return out, nil
+}
+
+func (s *Server) ListBrands(context.Context, ListBrandsRequestObject) (ListBrandsResponseObject, error) {
+	list := camera.Brands()
+	out := make(ListBrands200JSONResponse, len(list))
+	for i, b := range list {
+		out[i] = Brand{Id: b.ID, Name: b.Name, Main: b.Main, Sub: opt(b.Sub), Username: opt(b.Username),
+			PasswordHint: opt(b.PasswordHint), Note: opt(b.Note)}
+		if b.OnvifPort != 0 {
+			out[i].OnvifPort = &b.OnvifPort
+		}
+	}
+	return out, nil
+}
+
+// opt 把空字符串转为不返回的字段。
+func opt(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
