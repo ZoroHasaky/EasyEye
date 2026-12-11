@@ -31,6 +31,7 @@ import (
 	"easyeye/internal/identity"
 	"easyeye/internal/logging"
 	"easyeye/internal/mtx"
+	"easyeye/internal/recording"
 	"easyeye/internal/secrets"
 	"easyeye/internal/version"
 )
@@ -132,9 +133,16 @@ func serve() error {
 	ports := mtx.PortsFromBase(cfg.MTXPortBase, cfg.WebRTCPort)
 	cameras := camera.NewService(database, box, camera.Validator{InternalPorts: ports.LoopbackOnly()})
 
+	// 录像索引：MediaMTX 启动前先对账一次，补上服务停止期间的变化（docs/03 §4.3）
+	indexer := recording.NewIndexer(database, cfg.RecordingsDir, log)
+	if err := indexer.Reconcile(ctx); err != nil {
+		log.Warn("recording reconcile", "err", err)
+	}
+	go indexer.Run(ctx)
+
 	eng, err := engine.New(engine.Options{
 		MediaMTX: cfg.MediaMTX, FFmpeg: cfg.FFmpeg, Ports: ports, RunDir: runDir(cfg.RunDir, log),
-		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, ICEInterfaces: iceInterfaces(),
+		RecordingsDir: cfg.RecordingsDir, Cameras: cameras, Segments: indexer, ICEInterfaces: iceInterfaces(),
 		AdditionalHosts: externalHosts(ctx, database), Debug: cfg.LogLevel <= slog.LevelDebug, Log: log,
 	})
 	if err != nil {

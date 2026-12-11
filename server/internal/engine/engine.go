@@ -55,9 +55,17 @@ type Options struct {
 	// AdditionalHosts 是外网访问设置中的公网 IP 或域名
 	AdditionalHosts []string
 	Debug           bool
+	// Segments 接收录像文件的创建和完成事件（*recording.Indexer），可以为空
+	Segments SegmentHandler
 	// NoHooks 不设置 MediaMTX 钩子。只用于测试：测试中 os.Executable 是测试程序本身
 	NoHooks bool
 	Log     *slog.Logger
+}
+
+// SegmentHandler 处理 MediaMTX 的录像钩子。path 是录像文件的绝对路径。
+type SegmentHandler interface {
+	SegmentCreated(ctx context.Context, path string)
+	SegmentCompleted(ctx context.Context, path string)
 }
 
 // Status 是一个摄像头的实时状态（docs/03 §2.5）。
@@ -499,8 +507,17 @@ func (e *Engine) handleHook(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(m[1], 10, 64)
 	switch ev.Event {
 	case "segment-create", "segment-complete":
-		// 录像索引在 M1-S6 接入
 		e.o.Log.Debug("recording segment", "event", ev.Event, "path", ev.Path, "file", filepath.Base(ev.SegmentPath), "duration", ev.SegmentDuration)
+		if e.o.Segments == nil || m[2] != "main" || ev.SegmentPath == "" {
+			return
+		}
+		// 钩子请求已经返回，解析不占用 MediaMTX 的钩子进程
+		ctx := context.WithoutCancel(r.Context())
+		if ev.Event == "segment-create" {
+			e.o.Segments.SegmentCreated(ctx, ev.SegmentPath)
+		} else {
+			e.o.Segments.SegmentCompleted(ctx, ev.SegmentPath)
+		}
 	case "path-available", "path-unavailable":
 		e.o.Log.Info("mediamtx path "+strings.TrimPrefix(ev.Event, "path-"), "path", ev.Path, "source", ev.SourceType)
 		if m[2] != "main_src" {

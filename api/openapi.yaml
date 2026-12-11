@@ -26,6 +26,8 @@ tags:
     description: 登录与会话
   - name: cameras
     description: 摄像头与房间
+  - name: recordings
+    description: 录像时间轴与日历
   - name: media
     description: |
       实时预览的媒体代理（docs/03 §8）。请求体和响应是 SDP 或 LL-HLS 的播放列表、分片，
@@ -379,6 +381,65 @@ paths:
       responses:
         "204":
           description: 已删除
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/{id}/timeline:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [recordings]
+      operationId: getTimeline
+      summary: 时间轴（需要 playback 权限）
+      description: |
+        返回 [from, to) 内有录像的时间段（docs/03 §4.4）。相邻录像文件间隔不超过 2 秒的合并为一段。
+        正在写入的录像，结束时间最多滞后约 10 秒。范围最长 48 小时，否则返回 bad_request。
+        移动片段在 M2-S3 加入，在此之前 motionEvents 总是空数组。
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: 时间轴
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Timeline"
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/{id}/calendar:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [recordings]
+      operationId: getCalendar
+      summary: 有录像的日期（需要 playback 权限）
+      description: 按家庭时区列出某个月中有录像的日期。
+      parameters:
+        - name: month
+          in: query
+          required: true
+          description: 月份，例如 2026-12
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+            examples: ["2026-12"]
+      responses:
+        "200":
+          description: 日历
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Calendar"
         default:
           $ref: "#/components/responses/Error"
   /cameras/{id}/snapshot:
@@ -941,6 +1002,53 @@ components:
             camera_no_video（没有 H.264 或 H.265 视频，details.codecs 列出实际编码）、camera_no_data（10 秒内没有收到关键帧）、
             camera_rtsp_error（其他 RTSP 状态码，details.status）、camera_protocol_error
           $ref: "#/components/schemas/ErrorBody"
+    Timeline:
+      type: object
+      required: [from, to, recordings, motionEvents]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        recordings:
+          type: array
+          description: 有录像的时间段，按时间排序，已裁剪到 [from, to)
+          items:
+            $ref: "#/components/schemas/TimeRange"
+        motionEvents:
+          type: array
+          description: 移动片段（M2-S3）
+          items:
+            $ref: "#/components/schemas/TimeRange"
+    TimeRange:
+      type: object
+      required: [start, end]
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+    Calendar:
+      type: object
+      required: [month, timezone, days]
+      properties:
+        month:
+          type: string
+          examples: ["2026-12"]
+        timezone:
+          type: string
+          description: 划分日期所用的家庭时区
+          examples: [Asia/Shanghai]
+        days:
+          type: array
+          description: 有录像的日期（YYYY-MM-DD），升序
+          items:
+            type: string
+            format: date
     ErrorResponse:
       type: object
       required: [error]

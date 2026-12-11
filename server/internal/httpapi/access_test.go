@@ -85,6 +85,12 @@ func TestOperationAccessMatchesSpec(t *testing.T) {
 	}
 }
 
+// matrixQuery 是必填的查询参数，让请求通过参数校验，真正走到 handler 中的权限检查。
+var matrixQuery = map[string]string{
+	"GetTimeline": "?from=2026-12-11T00:00:00%2B08:00&to=2026-12-12T00:00:00%2B08:00",
+	"GetCalendar": "?month=2026-12",
+}
+
 // 路由权限矩阵（docs/04 §5）：枚举全部接口，分别以未登录、成员、管理员的身份请求，检查访问规则生效。
 func TestRoutePermissionMatrix(t *testing.T) {
 	ts := newTestServer(t)
@@ -110,7 +116,7 @@ func TestRoutePermissionMatrix(t *testing.T) {
 	tokens := map[string]map[string]string{"kid": ts.bearer(t, "kid"), "admin": admin}
 	call := func(op specOp, user string) (int, string) {
 		path := strings.NewReplacer("{id}", "1", "{stream}", "main", "{sid}", "abc", "{file}", "index.m3u8").Replace(op.path)
-		r := req{method: op.method, path: "/api/v1" + path}
+		r := req{method: op.method, path: "/api/v1" + path + matrixQuery[op.id]}
 		if op.method != http.MethodGet && op.method != http.MethodDelete {
 			r.body = map[string]any{}
 		}
@@ -145,6 +151,18 @@ func TestRoutePermissionMatrix(t *testing.T) {
 		}
 		if status, code := call(op, "admin"); status == http.StatusUnauthorized || status == http.StatusForbidden {
 			t.Errorf("admin %s %s: %d %s, want access", op.method, op.path, status, code)
+		}
+	}
+
+	// 已登录接口中涉及单个摄像头的，成员没有权限时得到 404
+	for _, id := range []string{"GetCamera", "GetTimeline", "GetCalendar", "GetCameraSnapshot"} {
+		for _, op := range specOperations(t) {
+			if op.id != id {
+				continue
+			}
+			if status, code := call(op, "kid"); status != http.StatusNotFound || code != "not_found" {
+				t.Errorf("member %s %s: %d %s, want 404", op.method, op.path, status, code)
+			}
 		}
 	}
 
