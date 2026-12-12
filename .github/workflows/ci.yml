@@ -114,8 +114,13 @@ jobs:
           tags: easyeye:ci
       - name: 镜像中的 APK 可以下载
         run: |
-          docker run -d --name ee -p 18800:8800 easyeye:ci
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18800/api/v1/system/info > /dev/null && break; sleep 1; done
+          # 镜像以 1000:1000 运行，数据目录要给它写权限
+          mkdir -p "$RUNNER_TEMP/ee/data" "$RUNNER_TEMP/ee/rec" && sudo chown -R 1000:1000 "$RUNNER_TEMP/ee"
+          docker run -d --name ee -p 18800:8800 --tmpfs /run/easyeye \
+            -v "$RUNNER_TEMP/ee/data:/data" -v "$RUNNER_TEMP/ee/rec:/recordings" easyeye:ci
+          ok=
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:18800/api/v1/system/info > /dev/null && ok=1 && break; sleep 1; done
+          if [ -z "$ok" ]; then docker logs ee; exit 1; fi
           test "$(curl -fs http://127.0.0.1:18800/download/android)" = "$(cat deploy/apk/easyeye.apk)"
           curl -fs http://127.0.0.1:18800/api/v1/system/info | grep -q '"appVersion"'
           docker rm -f ee
