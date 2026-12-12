@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -82,8 +82,17 @@ class ConnectionManager(
     fun start() {
         scope.launch {
             val server = store.current()
-            _state.value = Connection(server, if (server == null) Connection.Status.NO_SERVER else Connection.Status.CONNECTING)
-            triggers.onStart { emit(Unit) }.collectLatest { select() }
+            // 读取期间如果已经添加或移除了服务器，以那次的结果为准：读到的可能是修改之前的内容
+            _state.update {
+                if (it.status != Connection.Status.LOADING) {
+                    it
+                } else {
+                    Connection(server, if (server == null) Connection.Status.NO_SERVER else Connection.Status.CONNECTING)
+                }
+            }
+            // 先订阅再做第一次选择（onSubscription）：用 onStart 时，第一次选择读完状态之后、订阅生效之前
+            // 发出的 reselect() 会丢掉，刚添加的服务器就一直停在“正在连接”
+            triggers.onSubscription { emit(Unit) }.collectLatest { select() }
         }
     }
 
