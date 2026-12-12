@@ -1,7 +1,15 @@
 package com.easyeye.app.ui.nav
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,17 +27,21 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.easyeye.app.server.Connection
 import com.easyeye.app.server.ConnectionManager
 import com.easyeye.app.server.ServerDiscovery
 import com.easyeye.app.ui.cameras.HomeScreen
 import com.easyeye.app.ui.live.LiveScreen
+import com.easyeye.app.ui.me.MeDetailScreen
+import com.easyeye.app.ui.me.MePage
 import com.easyeye.app.ui.onboarding.AddServerScreen
 import com.easyeye.app.ui.onboarding.LoginScreen
 import com.easyeye.app.ui.onboarding.OnboardingViewModel
 import com.easyeye.app.ui.onboarding.RegisterScreen
 import com.easyeye.app.ui.onboarding.ScanScreen
 import com.easyeye.app.ui.playback.PlaybackScreen
+import com.easyeye.app.ui.theme.LocalPalette
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
@@ -69,6 +83,12 @@ data class Playback(
     val at: Long? = null,
 )
 
+/** “我的”里的二级页，[page] 是 [MePage] 的名称。平板上二级页显示在右栏，不经过路由 */
+@Serializable
+data class MeDetail(
+    val page: String,
+)
+
 @HiltViewModel
 class AppViewModel
     @Inject
@@ -77,6 +97,18 @@ class AppViewModel
     ) : ViewModel() {
         val connection = connection.state
     }
+
+/** 页面切换：新页面从右侧滑入并淡入，返回时反向 */
+private object NavMotion {
+    const val MILLIS = 280
+
+    val slide: FiniteAnimationSpec<IntOffset> = tween(MILLIS, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+    val enterFade = fadeIn(tween(MILLIS))
+    val exitFade = fadeOut(tween(MILLIS / 2))
+
+    /** 滑动的距离：页面宽度的六分之一 */
+    fun distance(width: Int) = width / 6
+}
 
 @Composable
 fun AppNav(vm: AppViewModel = hiltViewModel()) {
@@ -104,8 +136,19 @@ fun AppNav(vm: AppViewModel = hiltViewModel()) {
         }
     }
 
-    NavHost(nav, startDestination = Splash) {
-        composable<Splash> { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+    NavHost(
+        nav,
+        startDestination = Splash,
+        enterTransition = { slideInHorizontally(NavMotion.slide) { NavMotion.distance(it) } + NavMotion.enterFade },
+        exitTransition = { NavMotion.exitFade },
+        popEnterTransition = { slideInHorizontally(NavMotion.slide) { -NavMotion.distance(it) } + NavMotion.enterFade },
+        popExitTransition = { slideOutHorizontally(NavMotion.slide) { NavMotion.distance(it) } + NavMotion.exitFade },
+    ) {
+        composable<Splash> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(28.dp), color = LocalPalette.current.primary, strokeWidth = 2.5.dp)
+            }
+        }
         composable<AddServer> {
             // 只在页面可见时搜索局域网中的服务器
             val context = LocalContext.current
@@ -126,7 +169,7 @@ fun AppNav(vm: AppViewModel = hiltViewModel()) {
             )
         }
         composable<Scan> {
-            ScanScreen { text ->
+            ScanScreen(onBack = { nav.popBackStack() }) { text ->
                 nav.popBackStack()
                 onboarding.onScanned(text)
             }
@@ -149,15 +192,25 @@ fun AppNav(vm: AppViewModel = hiltViewModel()) {
                 onRetry = onboarding::retryConnection,
             )
         }
-        composable<Cameras> { HomeScreen(onOpenCamera = { nav.navigate(Live(it.id)) }) }
+        composable<Cameras> {
+            HomeScreen(
+                onOpenCamera = { nav.navigate(Live(it)) },
+                onPlayback = { nav.navigate(Playback(it)) },
+                onOpenMePage = { nav.navigate(MeDetail(it.name)) },
+            )
+        }
         composable<Playback> { PlaybackScreen(onBack = { nav.popBackStack() }) }
-        composable<Live> {
+        composable<Live> { entry ->
             LiveScreen(
+                cameraId = entry.toRoute<Live>().cameraId,
                 onBack = { nav.popBackStack() },
                 // 切换摄像头：替换当前页，返回时回到列表
                 onSwitch = { id -> nav.navigate(Live(id)) { popUpTo<Live> { inclusive = true } } },
                 onPlayback = { id -> nav.navigate(Playback(id)) },
             )
+        }
+        composable<MeDetail> { entry ->
+            MeDetailScreen(page = MePage.of(entry.toRoute<MeDetail>().page), onBack = { nav.popBackStack() })
         }
     }
 }

@@ -1,3 +1,5 @@
 <resources>
-    <color name="ic_launcher_background">#2F6FED</color>
+    <color name="ic_launcher_background">#3370FF</color>
+    <!-- 窗口背景：Compose 画出第一帧之前显示，与主题的画布色一致（ui/theme/Theme.kt） -->
+    <color name="canvas">#F5F5F5</color>
 </resources>

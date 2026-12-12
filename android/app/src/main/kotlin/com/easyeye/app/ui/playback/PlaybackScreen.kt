@@ -7,38 +7,41 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,16 +56,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,26 +87,56 @@ import com.easyeye.app.playback.MediaVodEngine
 import com.easyeye.app.playback.PlaybackController
 import com.easyeye.app.playback.PlaybackState
 import com.easyeye.app.playback.ServerWindowSource
+import com.easyeye.app.ui.components.AppSheet
+import com.easyeye.app.ui.components.Banner
+import com.easyeye.app.ui.components.DockIconButton
+import com.easyeye.app.ui.components.EmptyState
+import com.easyeye.app.ui.components.FlatCard
+import com.easyeye.app.ui.components.OptionRow
+import com.easyeye.app.ui.components.OutlinePill
+import com.easyeye.app.ui.components.OverlayPill
+import com.easyeye.app.ui.components.PageTitle
+import com.easyeye.app.ui.components.RoundIconButton
+import com.easyeye.app.ui.components.Toaster
+import com.easyeye.app.ui.components.Tone
+import com.easyeye.app.ui.components.ToolTile
+import com.easyeye.app.ui.components.TopBar
+import com.easyeye.app.ui.components.VideoCorners
+import com.easyeye.app.ui.components.VideoStatus
+import com.easyeye.app.ui.components.isTablet
+import com.easyeye.app.ui.components.windowSize
 import com.easyeye.app.ui.onboarding.errorText
+import com.easyeye.app.ui.theme.LocalPalette
+import com.easyeye.app.ui.theme.PlayerPalette
+import com.easyeye.app.ui.theme.Radius
+import com.easyeye.app.ui.theme.Space
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 private object Tick {
     const val POSITION_MS = 250L
+
+    /** 还没有播放位置时显示的时刻 */
+    const val NO_CLOCK = "--:--:--"
 }
 
+/** 平板上页面内容的最大宽度，居中显示 */
+private val ContentMaxWidth = 760.dp
+
 /**
- * 录像回放（docs/05 §2.4、§3.4，design/mockups app-a3）。[onBack] 为 null 时是主页的“回放”标签，没有返回按钮；
- * 进入、退出全屏时调用 [onFullscreen]，主页据此隐藏底部标签栏。
+ * 录像回放（docs/05 §2.4、§3.4）。[onBack] 为 null 时是主页的“回放”标签，没有返回按钮；
+ * 进入、退出全屏时调用 [onFullscreen]，主页据此隐藏导航栏。
  */
 @Composable
 fun PlaybackScreen(
@@ -115,11 +150,12 @@ fun PlaybackScreen(
     val message by vm.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
-    val config = LocalConfiguration.current
-    val phone = config.smallestScreenWidthDp < 600
+    val palette = LocalPalette.current
+    val phone = !isTablet()
     var tabletFullscreen by rememberSaveable { mutableStateOf(false) }
-    val landscape = if (phone) config.orientation == Configuration.ORIENTATION_LANDSCAPE else tabletFullscreen
-    val compact = config.screenWidthDp > config.screenHeightDp
+    val fullscreen = if (phone) LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE else tabletFullscreen
+    val window = windowSize()
+    val compact = window.width > window.height
     val scope = rememberCoroutineScope()
 
     val engine =
@@ -142,7 +178,7 @@ fun PlaybackScreen(
     LaunchedEffect(controller, speed) { controller?.setSpeed(speed) }
     LaunchedEffect(muted) { engine.setMuted(muted) }
 
-    val idle = remember { kotlinx.coroutines.flow.MutableStateFlow(PlaybackState.IDLE) }
+    val idle = remember { MutableStateFlow(PlaybackState.IDLE) }
     val state by (controller?.state ?: idle).collectAsStateWithLifecycle()
     var position by remember { mutableStateOf<Long?>(null) }
 
@@ -186,7 +222,7 @@ fun PlaybackScreen(
     message?.let {
         val text = stringResource(if (it == PlaybackViewModel.MSG_NO_NEXT) R.string.pb_no_next_motion else R.string.pb_no_prev_motion)
         LaunchedEffect(it) {
-            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            Toaster.show(text)
             vm.clearMessage()
         }
     }
@@ -197,24 +233,25 @@ fun PlaybackScreen(
     }
     val jump: (Boolean) -> Unit = { forward -> scope.launch { vm.jump(position, forward)?.let(seek) } }
 
-    val toast = { res: Int -> Toast.makeText(context, res, Toast.LENGTH_SHORT).show() }
+    val resources = LocalResources.current
+    val toast = { res: Int, tone: Tone -> Toaster.show(resources.getString(res), tone) }
     val save: () -> Unit = {
         engine.snapshot { bmp ->
             if (bmp == null) {
-                toast(R.string.live_no_frame)
+                toast(R.string.live_no_frame, Tone.WARNING)
             } else {
                 scope.launch {
                     val stamp = position?.let { HomeTime.clock(it, ui.zone).replace(":", "") } ?: ""
                     val name = "${vm.camera?.name.orEmpty()}_${ui.date.format(DateTimeFormatter.BASIC_ISO_DATE)}_$stamp"
                     val ok = withContext(Dispatchers.IO) { Gallery.save(context, bmp, name) }
-                    toast(if (ok) R.string.live_saved else R.string.live_save_failed)
+                    if (ok) toast(R.string.live_saved, Tone.SUCCESS) else toast(R.string.live_save_failed, Tone.DANGER)
                 }
             }
         }
     }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) save() else toast(R.string.live_storage_denied)
+            if (granted) save() else toast(R.string.live_storage_denied, Tone.DANGER)
         }
     val snapshot = {
         val needs =
@@ -223,85 +260,107 @@ fun PlaybackScreen(
         if (needs) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else save()
     }
 
-    // 横屏全屏，与实时预览一致（docs/05 §3.4）
-    DisposableEffect(landscape) {
-        val window = activity?.window
-        if (window != null) {
-            val ctl = WindowCompat.getInsetsController(window, window.decorView)
-            if (landscape) {
+    // 全屏时隐藏系统栏，与实时预览一致（docs/05 §3.4）
+    DisposableEffect(fullscreen) {
+        val w = activity?.window
+        if (w != null) {
+            val ctl = WindowCompat.getInsetsController(w, w.decorView)
+            if (fullscreen) {
                 ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 ctl.hide(WindowInsetsCompat.Type.systemBars())
             } else {
                 ctl.show(WindowInsetsCompat.Type.systemBars())
             }
         }
-        onDispose { window?.let { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars()) } }
+        onDispose { w?.let { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars()) } }
     }
     DisposableEffect(Unit) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
     val toggleFullscreen = {
         if (phone) {
             activity?.requestedOrientation =
-                if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             tabletFullscreen = !tabletFullscreen
         }
     }
-    BackHandler(enabled = landscape) { toggleFullscreen() }
+    BackHandler(enabled = fullscreen) { toggleFullscreen() }
     val reportFullscreen by rememberUpdatedState(onFullscreen)
-    LaunchedEffect(landscape) { reportFullscreen(landscape) }
+    LaunchedEffect(fullscreen) { reportFullscreen(fullscreen) }
     DisposableEffect(Unit) { onDispose { reportFullscreen(false) } }
 
     if (list.loaded && list.cameras.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.cams_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            if (onBack != null) TopBar(stringResource(R.string.pb_title), onBack = onBack) else TabTitle()
+            EmptyState(R.drawable.ic_history, stringResource(R.string.cams_empty), Modifier.padding(Space.Lg))
         }
         return
     }
 
     var showCalendar by remember { mutableStateOf(false) }
     if (showCalendar) {
-        MonthDialog(ui, onMonth = vm::showMonth, onSelect = {
+        MonthSheet(ui, onMonth = vm::showMonth, onSelect = {
             showCalendar = false
             vm.selectDay(it)
         }, onDismiss = { showCalendar = false })
     }
+    var showCameras by remember { mutableStateOf(false) }
+    if (showCameras) {
+        CameraSheet(
+            cameras = list.cameras.map { it.id to it.name },
+            current = cameraId,
+            onSelect = {
+                showCameras = false
+                vm.selectCamera(it, position)
+            },
+            onDismiss = { showCameras = false },
+        )
+    }
 
+    val clock = position?.let { HomeTime.clock(it, ui.zone) } ?: Tick.NO_CLOCK
     // 画面在组合树中的位置不随全屏改变（与实时预览相同，docs/05 §3.5）
-    Column(Modifier.fillMaxSize()) {
-        if (!landscape) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(if (fullscreen) PlayerPalette.canvas else palette.canvas)
+            .then(if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (!fullscreen) {
             Header(
-                title = vm.camera?.name.orEmpty(),
-                cameras = list.cameras.map { it.id to it.name },
+                camera = vm.camera?.name.orEmpty(),
                 onBack = onBack,
-                onCamera = { vm.selectCamera(it, position) },
+                onCamera = { showCameras = true },
                 onCalendar = { showCalendar = true },
             )
             // 平板横屏时屏幕较矮，不显示周历，留出空间给时间轴；日期仍可从右上角的日历选
             if (!compact) WeekStrip(ui, onSelect = vm::selectDay)
         }
-        Box(
-            Modifier.fillMaxWidth().then(if (landscape) Modifier.weight(1f) else Modifier).background(Color.Black),
-            contentAlignment = Alignment.Center,
+        Row(
+            if (fullscreen) {
+                Modifier
+                    .weight(
+                        1f,
+                    ).fillMaxWidth()
+            } else {
+                Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = Space.Lg)
+            },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val mod =
-                if (landscape) Modifier.fillMaxSize() else Modifier.heightIn(max = (config.screenHeightDp * 0.4f).dp).aspectRatio(16f / 9f)
-            Box(mod.testTag("video")) {
-                AndroidView({ engine.view }, Modifier.fillMaxSize())
-                Text(
-                    "${ui.date} ${position?.let { HomeTime.clock(it, ui.zone) } ?: "--:--:--"}",
-                    color = Color.White,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp).testTag("stamp"),
-                )
-                StatusOverlay(state, controller?.error)
+            Box(Modifier.weight(1f).then(if (fullscreen) Modifier.fillMaxHeight() else Modifier), contentAlignment = Alignment.Center) {
+                val mod = if (fullscreen) Modifier.fillMaxSize() else Modifier.heightIn(max = window.height * 0.4f).aspectRatio(16f / 9f)
+                Box(mod.background(PlayerPalette.canvas).testTag("video")) {
+                    AndroidView({ engine.view }, Modifier.fillMaxSize())
+                    OverlayPill("${ui.date} $clock", Modifier.align(Alignment.TopStart).padding(12.dp).testTag("stamp"), mono = true)
+                    StatusOverlay(state, controller?.error)
+                    if (!fullscreen) VideoCorners(Radius.Xl, palette.canvas, palette.line)
+                }
             }
         }
         // 全屏时画面下方保留播放控制和时间轴（不显示缩放按钮，仍可双指缩放）
-        if (landscape) {
+        if (fullscreen) {
             FullscreenBar(
                 state = state,
-                clock = position?.let { HomeTime.clock(it, ui.zone) } ?: "--:--:--",
+                clock = clock,
                 speed = speed,
                 onSpeed = { speed = it },
                 onToggle = { controller?.toggle() },
@@ -317,30 +376,42 @@ fun PlaybackScreen(
                 position,
                 ui.zone,
                 onSeek = seek,
-                modifier = Modifier.background(MaterialTheme.colorScheme.surface).padding(bottom = 4.dp),
+                modifier =
+                    Modifier
+                        .background(PlayerPalette.chrome)
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(start = Space.Md, end = Space.Md, bottom = 4.dp),
                 showZoom = false,
+                onDark = true,
             )
             return@Column
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Text(
-                position?.let { HomeTime.clock(it, ui.zone) } ?: "--:--:--",
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (compact) 28.sp else 36.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = if (compact) 8.dp else 16.dp).testTag("clock"),
-            )
-            Text(
-                subtitle(ui, position),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-            )
-            ui.timelineError?.let {
-                Text(errorText(ApiError(0, it)), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+        // 下方的内容滚动时不贴着画面
+        Spacer(Modifier.height(Space.Sm))
+        Column(
+            Modifier
+                .weight(1f)
+                .widthIn(max = ContentMaxWidth)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = Space.Lg, end = Space.Lg, top = Space.Sm, bottom = Space.Lg),
+            verticalArrangement = Arrangement.spacedBy(Space.Md),
+        ) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    clock,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (compact) 26.sp else 32.sp,
+                    color = palette.text,
+                    modifier = Modifier.testTag("clock"),
+                )
+                Text(subtitle(ui, position), fontSize = 13.sp, color = palette.muted, textAlign = TextAlign.Center)
             }
-            PlaybackTimeline(ui.dayFrom, ui.dayTo, ui.recordings, ui.motion, position, ui.zone, onSeek = seek)
+            ui.timelineError?.let { Banner(errorText(ApiError(0, it)), Tone.DANGER) }
+            FlatCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.Md, vertical = Space.Md)) {
+                PlaybackTimeline(ui.dayFrom, ui.dayTo, ui.recordings, ui.motion, position, ui.zone, onSeek = seek)
+            }
             Controls(
                 state = state,
                 hasMotion = ui.hasMotion,
@@ -348,16 +419,14 @@ fun PlaybackScreen(
                 onNext = { jump(true) },
                 onToggle = { controller?.toggle() },
             )
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                SpeedButton(speed) { speed = it }
-                SmallControl(R.drawable.ic_photo_camera, stringResource(R.string.live_snapshot), "pb-snapshot", snapshot)
-                SmallControl(
-                    if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
-                    stringResource(if (muted) R.string.live_muted else R.string.live_sound_on),
-                    "pb-mute",
-                ) { muted = !muted }
-                SmallControl(R.drawable.ic_fullscreen, stringResource(R.string.live_fullscreen), "pb-fullscreen", toggleFullscreen)
-            }
+            Tools(
+                speed = speed,
+                muted = muted,
+                onSpeed = { speed = it },
+                onSnapshot = snapshot,
+                onMute = { muted = !muted },
+                onFullscreen = toggleFullscreen,
+            )
         }
     }
 }
@@ -380,6 +449,13 @@ private fun subtitle(
 
 private fun weekday(d: DayOfWeek) = d.getDisplayName(TextStyle.SHORT, Locale.CHINA)
 
+private fun speedLabel(speed: Float) = if (speed == 0.5f) "0.5×" else "${speed.toInt()}×"
+
+private fun nextSpeed(speed: Float): Float {
+    val speeds = PlaybackController.SPEEDS
+    return speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+}
+
 @Composable
 private fun StatusOverlay(
     state: PlaybackState,
@@ -394,60 +470,52 @@ private fun StatusOverlay(
             PlaybackState.ERROR -> error?.let { errorText(it) } ?: stringResource(R.string.live_error)
             else -> null
         } ?: return
-    val dim = state == PlaybackState.LOADING || state == PlaybackState.BUFFERING
-    Column(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (dim) 0.35f else 0.7f)),
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (dim) CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.5.dp)
-        Text(text, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp).testTag("pb-status"))
-    }
+    val busy = state == PlaybackState.LOADING || state == PlaybackState.BUFFERING
+    VideoStatus(text, loading = busy, scrim = if (busy) 0.35f else 0.7f, textTag = "pb-status")
 }
 
 @Composable
+private fun TabTitle() {
+    PageTitle(stringResource(R.string.tab_playback), Modifier.padding(start = Space.Lg, end = Space.Lg, top = Space.Md))
+}
+
+/** 标题右侧是摄像头的切换入口和日历按钮。主页标签用大标题，从预览页进入时是带返回的顶栏。 */
+@Composable
 private fun Header(
-    title: String,
-    cameras: List<Pair<Long, String>>,
+    camera: String,
     onBack: (() -> Unit)?,
-    onCamera: (Long) -> Unit,
+    onCamera: () -> Unit,
     onCalendar: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
-                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
-            }
+    val actions: @Composable () -> Unit = {
+        OutlinePill(
+            camera,
+            onCamera,
+            Modifier.testTag("pb-camera"),
+            icon = R.drawable.ic_videocam,
+            trailingIcon = R.drawable.ic_expand_more,
+            maxTextWidth = 120.dp,
+        )
+        RoundIconButton(
+            R.drawable.ic_calendar,
+            contentDescription = stringResource(R.string.pb_calendar),
+            onClick = onCalendar,
+            modifier = Modifier.testTag("calendar"),
+        )
+    }
+    if (onBack != null) {
+        TopBar(stringResource(R.string.pb_title), onBack = onBack) {
+            actions()
+            Spacer(Modifier.width(Space.Sm))
         }
-        Column(Modifier.weight(1f).padding(start = if (onBack == null) 16.dp else 4.dp)) {
-            Box {
-                Row(Modifier.clickable { menu = true }.testTag("pb-camera"), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(" ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    cameras.forEach { (id, name) ->
-                        DropdownMenuItem(text = { Text(name) }, onClick = {
-                            menu = false
-                            onCamera(id)
-                        }, modifier = Modifier.testTag("pb-cam-$id"))
-                    }
-                }
-            }
-            Text(stringResource(R.string.pb_title), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-        }
-        IconButton(onClick = onCalendar, modifier = Modifier.testTag("calendar")) {
-            Icon(painterResource(R.drawable.ic_calendar), contentDescription = stringResource(R.string.pb_calendar))
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(start = Space.Lg, end = Space.Lg, top = Space.Md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.Sm),
+        ) {
+            PageTitle(stringResource(R.string.tab_playback), Modifier.weight(1f))
+            actions()
         }
     }
 }
@@ -458,8 +526,9 @@ private fun WeekStrip(
     ui: PlaybackUi,
     onSelect: (LocalDate) -> Unit,
 ) {
+    val palette = LocalPalette.current
     val monday = ui.date.minusDays((ui.date.dayOfWeek.value - 1).toLong())
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Row(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = Space.Md, vertical = Space.Sm)) {
         for (i in 0 until 7) {
             val d = monday.plusDays(i.toLong())
             val selected = d == ui.date
@@ -467,35 +536,41 @@ private fun WeekStrip(
             Column(
                 Modifier
                     .weight(1f)
+                    .clip(RoundedCornerShape(Radius.Md))
                     .clickable(enabled = !future) { onSelect(d) }
                     .padding(vertical = 4.dp)
                     .testTag("day-$d"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(weekday(d.dayOfWeek).takeLast(1), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(weekday(d.dayOfWeek).takeLast(1), fontSize = 12.sp, color = palette.muted)
                 Box(
-                    Modifier
-                        .padding(top = 4.dp)
-                        .size(40.dp)
-                        .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape),
+                    Modifier.padding(top = 4.dp).size(36.dp).background(if (selected) palette.primary else Color.Transparent, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         d.dayOfMonth.toString(),
-                        fontSize = 18.sp,
+                        fontSize = 15.sp,
+                        fontWeight = if (selected || d == ui.today) FontWeight.SemiBold else FontWeight.Normal,
                         color =
                             when {
                                 selected -> Color.White
-                                future -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                else -> MaterialTheme.colorScheme.onSurface
+                                future -> palette.muted.copy(alpha = 0.45f)
+                                d == ui.today -> palette.primaryText
+                                else -> palette.text
                             },
                     )
                 }
                 Box(
-                    Modifier
-                        .padding(top = 3.dp)
-                        .size(5.dp)
-                        .background(if (d in ui.calendarDays) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape),
+                    Modifier.padding(top = 3.dp).size(4.dp).background(
+                        if (d in
+                            ui.calendarDays
+                        ) {
+                            palette.primary
+                        } else {
+                            Color.Transparent
+                        },
+                        CircleShape,
+                    ),
                 )
             }
         }
@@ -504,82 +579,106 @@ private fun WeekStrip(
 
 /** 月历：标出有录像的日期，没有录像的日期和今天之后的日期不能选（与 Web 的 RecordingCalendar 一致）。 */
 @Composable
-private fun MonthDialog(
+private fun MonthSheet(
     ui: PlaybackUi,
-    onMonth: (java.time.YearMonth) -> Unit,
+    onMonth: (YearMonth) -> Unit,
     onSelect: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalPalette.current
     val month = ui.month
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onMonth(month.minusMonths(1)) }, modifier = Modifier.testTag("prev-month")) { Text("‹") }
-                Text(
-                    stringResource(R.string.pb_month, month.year, month.monthValue),
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                )
-                TextButton(
-                    onClick = { onMonth(month.plusMonths(1)) },
-                    enabled = month < java.time.YearMonth.from(ui.today),
-                    modifier = Modifier.testTag("next-month"),
-                ) { Text("›") }
+    AppSheet(onDismiss = onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(
+                R.drawable.ic_chevron_left,
+                contentDescription = stringResource(R.string.pb_prev_month),
+                onClick = { onMonth(month.minusMonths(1)) },
+                modifier = Modifier.testTag("prev-month"),
+            )
+            Text(
+                stringResource(R.string.pb_month, month.year, month.monthValue),
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.text,
+            )
+            RoundIconButton(
+                R.drawable.ic_chevron_right,
+                contentDescription = stringResource(R.string.pb_next_month),
+                onClick = { onMonth(month.plusMonths(1)) },
+                enabled = month < YearMonth.from(ui.today),
+                modifier = Modifier.testTag("next-month"),
+            )
+        }
+        Spacer(Modifier.height(Space.Md))
+        Row {
+            DayOfWeek.entries.forEach {
+                Text(weekday(it).takeLast(1), Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp, color = palette.muted)
             }
-        },
-        text = {
-            Column {
-                Row {
-                    DayOfWeek.entries.forEach {
-                        Text(
-                            weekday(it).takeLast(1),
-                            Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                val first = month.atDay(1)
-                val lead = first.dayOfWeek.value - 1
-                val rows = (lead + month.lengthOfMonth() + 6) / 7
-                for (r in 0 until rows) {
-                    Row {
-                        for (c in 0 until 7) {
-                            val n = r * 7 + c - lead + 1
-                            val d = if (n in 1..month.lengthOfMonth()) month.atDay(n) else null
-                            val has = d != null && d in ui.calendarDays && d <= ui.today
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .padding(2.dp)
-                                    .background(
-                                        if (d == ui.date) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        CircleShape,
-                                    ).clickable(enabled = has) { d?.let(onSelect) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (d != null) {
-                                    Text(
-                                        d.dayOfMonth.toString(),
-                                        fontWeight = if (has) FontWeight.Bold else FontWeight.Normal,
-                                        color =
-                                            when {
-                                                d == ui.date -> Color.White
-                                                has -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                            },
-                                    )
-                                }
-                            }
+        }
+        Spacer(Modifier.height(Space.Xs))
+        val lead = month.atDay(1).dayOfWeek.value - 1
+        val rows = (lead + month.lengthOfMonth() + 6) / 7
+        for (r in 0 until rows) {
+            Row {
+                for (c in 0 until 7) {
+                    val n = r * 7 + c - lead + 1
+                    val d = if (n in 1..month.lengthOfMonth()) month.atDay(n) else null
+                    val has = d != null && d in ui.calendarDays && d <= ui.today
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(if (d != null && d == ui.date) palette.primary else Color.Transparent)
+                            .clickable(enabled = has) { d?.let(onSelect) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (d != null) {
+                            Text(
+                                d.dayOfMonth.toString(),
+                                fontSize = 14.sp,
+                                fontWeight = if (has) FontWeight.SemiBold else FontWeight.Normal,
+                                color =
+                                    when {
+                                        d == ui.date -> Color.White
+                                        has -> palette.primaryText
+                                        else -> palette.muted.copy(alpha = 0.45f)
+                                    },
+                            )
                         }
                     }
                 }
             }
-        },
-    )
+        }
+        Spacer(Modifier.height(Space.Sm))
+        Text(stringResource(R.string.pb_calendar_hint), fontSize = 12.sp, color = palette.muted)
+    }
+}
+
+/** 换摄像头：保留当前时刻，方便对照同一时间不同角度的画面 */
+@Composable
+private fun CameraSheet(
+    cameras: List<Pair<Long, String>>,
+    current: Long?,
+    onSelect: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppSheet(onDismiss = onDismiss, title = stringResource(R.string.pb_pick_camera)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            cameras.forEach { (id, name) ->
+                OptionRow(
+                    name,
+                    selected = id == current,
+                    onClick = { onSelect(id) },
+                    icon = R.drawable.ic_videocam,
+                    modifier = Modifier.testTag("pb-cam-$id"),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -590,8 +689,9 @@ private fun Controls(
     onNext: () -> Unit,
     onToggle: () -> Unit,
 ) {
+    val palette = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().padding(top = 20.dp),
+        Modifier.fillMaxWidth().padding(top = Space.Xs),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.Top,
     ) {
@@ -602,22 +702,23 @@ private fun Controls(
             onPrev,
         )
         val playing = state == PlaybackState.PLAYING || state == PlaybackState.BUFFERING
-        Surface(
-            onClick = onToggle,
-            enabled = state != PlaybackState.NO_RECORDING && state != PlaybackState.IDLE,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            shadowElevation = 4.dp,
-            modifier = Modifier.size(72.dp).testTag("play"),
+        val enabled = state != PlaybackState.NO_RECORDING && state != PlaybackState.IDLE
+        Box(
+            Modifier
+                .size(64.dp)
+                .alpha(if (enabled) 1f else 0.45f)
+                .clip(CircleShape)
+                .background(palette.primary)
+                .clickable(enabled = enabled, onClick = onToggle)
+                .testTag("play"),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    contentDescription = stringResource(if (playing) R.string.pb_pause else R.string.pb_play),
-                    tint = Color.White,
-                    modifier = Modifier.size(36.dp),
-                )
-            }
+            Icon(
+                painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                contentDescription = stringResource(if (playing) R.string.pb_pause else R.string.pb_play),
+                tint = Color.White,
+                modifier = Modifier.size(34.dp),
+            )
         }
         RoundControl(
             R.drawable.ic_skip_next,
@@ -625,6 +726,75 @@ private fun Controls(
             "next-seg",
             onNext,
         )
+    }
+}
+
+@Composable
+private fun RoundControl(
+    @DrawableRes icon: Int,
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+        Box(
+            Modifier
+                .padding(top = 6.dp)
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(palette.surface)
+                .border(1.dp, palette.line, CircleShape)
+                .clickable(onClick = onClick)
+                .testTag(tag),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), contentDescription = null, tint = palette.text, modifier = Modifier.size(26.dp))
+        }
+        Text(label, fontSize = 12.sp, color = palette.muted, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** 倍速（点击依次切换 0.5×、1×、2×、4×，docs/05 §2.4）、截图、声音、全屏 */
+@Composable
+private fun Tools(
+    speed: Float,
+    muted: Boolean,
+    onSpeed: (Float) -> Unit,
+    onSnapshot: () -> Unit,
+    onMute: () -> Unit,
+    onFullscreen: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile(
+                R.drawable.ic_speed,
+                stringResource(R.string.pb_speed_value, speedLabel(speed)),
+                { onSpeed(nextSpeed(speed)) },
+                Modifier.weight(1f).testTag("speed"),
+            )
+            ToolTile(
+                R.drawable.ic_photo_camera,
+                stringResource(R.string.live_snapshot),
+                onSnapshot,
+                Modifier.weight(1f).testTag("pb-snapshot"),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile(
+                if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                stringResource(if (muted) R.string.live_muted else R.string.live_sound_on),
+                onMute,
+                Modifier.weight(1f).testTag("pb-mute"),
+                highlighted = !muted,
+            )
+            ToolTile(
+                R.drawable.ic_fullscreen,
+                stringResource(R.string.live_fullscreen),
+                onFullscreen,
+                Modifier.weight(1f).testTag("pb-fullscreen"),
+            )
+        }
     }
 }
 
@@ -641,105 +811,56 @@ private fun FullscreenBar(
     onExit: () -> Unit,
 ) {
     val playing = state == PlaybackState.PLAYING || state == PlaybackState.BUFFERING
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onPrev, modifier = Modifier.testTag("fs-prev")) {
-            Icon(painterResource(R.drawable.ic_skip_previous), stringResource(R.string.pb_prev))
-        }
-        IconButton(
-            onClick = onToggle,
-            enabled = state != PlaybackState.NO_RECORDING && state != PlaybackState.IDLE,
-            modifier = Modifier.testTag("fs-play"),
+    Column(Modifier.fillMaxWidth().background(PlayerPalette.chrome)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(PlayerPalette.border))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+                ).padding(horizontal = Space.Sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+            DockIconButton(R.drawable.ic_skip_previous, stringResource(R.string.pb_prev), onPrev, Modifier.testTag("fs-prev"))
+            DockIconButton(
+                if (playing) R.drawable.ic_pause else R.drawable.ic_play,
                 stringResource(if (playing) R.string.pb_pause else R.string.pb_play),
+                onToggle,
+                Modifier.testTag("fs-play"),
+                enabled = state != PlaybackState.NO_RECORDING && state != PlaybackState.IDLE,
             )
-        }
-        IconButton(onClick = onNext, modifier = Modifier.testTag("fs-next")) {
-            Icon(painterResource(R.drawable.ic_skip_next), stringResource(R.string.pb_next))
-        }
-        Text(
-            clock,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            modifier = Modifier.weight(1f).padding(start = 8.dp).testTag("fs-clock"),
-        )
-        val speeds = PlaybackController.SPEEDS
-        TextButton(onClick = { onSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.size]) }, modifier = Modifier.testTag("fs-speed")) {
-            Text(if (speed == 0.5f) "0.5×" else "${speed.toInt()}×", fontWeight = FontWeight.Bold)
-        }
-        IconButton(onClick = onExit, modifier = Modifier.testTag("fs-exit")) {
-            Icon(painterResource(R.drawable.ic_fullscreen_exit), stringResource(R.string.live_exit_fullscreen))
-        }
-    }
-}
-
-@Composable
-private fun RoundControl(
-    @DrawableRes icon: Int,
-    label: String,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 1.dp,
-            modifier = Modifier.size(60.dp).testTag(tag),
-        ) {
-            Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), contentDescription = null) }
-        }
-        Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
-private fun SmallControl(
-    @DrawableRes icon: Int,
-    label: String,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(72.dp).clickable(onClick = onClick).testTag(tag),
-    ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(painterResource(icon), contentDescription = null) }
-        Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-    }
-}
-
-/** 倍速：点击依次切换 0.5×、1×、2×、4×（docs/05 §2.4） */
-@Composable
-private fun SpeedButton(
-    speed: Float,
-    onSpeed: (Float) -> Unit,
-) {
-    val speeds = PlaybackController.SPEEDS
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier =
-            Modifier.width(72.dp).clickable { onSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.size]) }.testTag("speed"),
-    ) {
-        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
+            DockIconButton(R.drawable.ic_skip_next, stringResource(R.string.pb_next), onNext, Modifier.testTag("fs-next"))
             Text(
-                if (speed == 0.5f) "0.5×" else "${speed.toInt()}×",
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                clock,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                color = PlayerPalette.text,
+                modifier = Modifier.weight(1f).padding(start = Space.Sm).testTag("fs-clock"),
+            )
+            val chip = RoundedCornerShape(Radius.Sm)
+            Text(
+                speedLabel(speed),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PlayerPalette.accentText,
+                modifier =
+                    Modifier
+                        .clip(chip)
+                        .background(PlayerPalette.surface)
+                        .border(1.dp, PlayerPalette.border, chip)
+                        .clickable { onSpeed(nextSpeed(speed)) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("fs-speed"),
+            )
+            Spacer(Modifier.width(Space.Xs))
+            DockIconButton(
+                R.drawable.ic_fullscreen_exit,
+                stringResource(R.string.live_exit_fullscreen),
+                onExit,
+                Modifier.testTag("fs-exit"),
             )
         }
-        Text(
-            stringResource(R.string.pb_speed),
-            fontSize = 14.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
     }
 }
 

@@ -9,6 +9,8 @@ import com.easyeye.api.models.Session
 import com.easyeye.api.models.User
 import com.easyeye.app.BuildConfig
 import com.easyeye.app.cameras.CameraRepository
+import com.easyeye.app.data.ThemeMode
+import com.easyeye.app.data.UiPrefs
 import com.easyeye.app.diag.CrashLog
 import com.easyeye.app.me.Versions
 import com.easyeye.app.net.ApiResult
@@ -61,8 +63,14 @@ class MeViewModel
         private val auth: AuthApi,
         private val repo: CameraRepository,
         private val json: Json,
+        private val uiPrefs: UiPrefs,
     ) : AndroidViewModel(app) {
         val conn: StateFlow<Connection> = connection.state
+
+        /** 外观主题：跟随系统、浅色、深色 */
+        val themeMode: StateFlow<ThemeMode> = uiPrefs.themeMode
+
+        fun setThemeMode(mode: ThemeMode) = uiPrefs.setThemeMode(mode)
 
         private val _ui = MutableStateFlow(MeUi())
         val ui: StateFlow<MeUi> = _ui.asStateFlow()

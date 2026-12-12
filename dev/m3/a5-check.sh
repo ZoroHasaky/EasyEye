@@ -20,17 +20,20 @@ tap_id() { local p; p=$(bounds "$1" | center); [ -n "$p" ] && $ADB shell input t
 txt() { nodes | awk -v id="resource-id=\"$1\"" 'f && /text="[^"]+"/ {print; exit} index($0, id) {f=1; if ($0 ~ /text="[^"]+"/) {print; exit}}' | grep -oE 'text="[^"]*"' | sed 's/text=//'; }
 has() { [ -n "$(bounds "$1")" ] && echo 有 || echo 无; }
 shot() { $ADB exec-out screencap -p > "$OUT/$1.png"; }
-# 底部导航栏的上沿：控件要在它上方才能点到
-navtop() { bounds tab-live | sed -E 's/bounds="\[[0-9]+,([0-9]+)\].*/\1/'; }
+# 底部导航栏的上沿：控件要在它上方才能点到。平板和手机横屏时导航栏在左侧，没有这个节点
+navtop() { bounds nav-bar | sed -E 's/bounds="\[[0-9]+,([0-9]+)\].*/\1/'; }
+# 屏幕高度。模拟器改过分辨率时 wm size 有两行（Physical、Override），取后一行
+HEIGHT=$($ADB shell wm size | tr -d '\r' | grep -oE '[0-9]+' | tail -1)
 # 向上滚动，直到控件完整显示在导航栏上方（最多 6 次）
 show() {
   local nt b
-  # 预览页没有底部导航栏，用屏幕底部
-  nt=$(navtop); [ -n "$nt" ] || nt=$($ADB shell wm size | grep -oE '[0-9]+$')
+  # 没有底部导航栏（预览页、导航栏在左侧）时用屏幕底部
+  nt=$(navtop); [ -n "$nt" ] || nt=$HEIGHT
   for _ in 1 2 3 4 5 6; do
     b=$(bounds "$1" | sed -E 's/.*\]\[[0-9]+,([0-9]+)\]"/\1/')
     [ -n "$b" ] && [ "$b" -le "$nt" ] && return
-    $ADB shell input swipe 1000 900 1000 700 300; sleep 0.5
+    # 在画面下方的内容区里滑动：画面本身不滚动
+    $ADB shell input swipe 1000 $(( HEIGHT * 3 / 4 )) 1000 $(( HEIGHT * 5 / 8 )) 300; sleep 0.5
   done
 }
 tap() { show "$1"; tap_id "$1"; }
@@ -96,9 +99,8 @@ $ADB shell input keyevent 4; sleep 1
 
 log "换摄像头（保留时刻）"
 before=$(now)
-# 下拉菜单在单独的窗口里，uiautomator 读不到，按位置点第二项（摄像头名称正下方）
-read -r cx cy <<< "$(bounds pb-camera | center)"
-tap_id pb-camera; sleep 1; $ADB shell input tap "$cx" $(( cy + 193 )); sleep 6
+# 点标题右侧的摄像头名称，在弹出的面板里选第二台（客厅）
+tap_id pb-camera; sleep 2; tap_id pb-cam-2; sleep 6
 log "摄像头: $(txt pb-camera) 时钟: $before → $(now)"
 
 log "进入后台再回来"
