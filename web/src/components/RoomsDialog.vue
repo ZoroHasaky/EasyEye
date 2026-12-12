@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
+import RoundIconButton from '@/components/ui/RoundIconButton.vue'
 import type { Room } from '@/stores/cameras'
 
 // 管理房间：新建、重命名、排序、删除（docs/03 §3.1）。每次修改后通知父页面重新拉取。
@@ -115,14 +116,42 @@ async function move(i: number, d: -1 | 1) {
       />
       <span v-else class="name">{{ r.name }}</span>
       <span class="ops">
-        <NButton size="tiny" quaternary :disabled="i === 0 || busy" @click="move(i, -1)">↑</NButton>
-        <NButton size="tiny" quaternary :disabled="i === rooms.length - 1 || busy" @click="move(i, 1)"
-          >↓</NButton
-        >
-        <NButton size="tiny" quaternary @click="startEdit(r)">{{ t('common.edit') }}</NButton>
+        <RoundIconButton
+          icon="arrow_upward"
+          :label="t('common.moveUp')"
+          variant="plain"
+          :size="30"
+          :icon-size="16"
+          :disabled="i === 0 || busy"
+          @click="move(i, -1)"
+        />
+        <RoundIconButton
+          icon="arrow_downward"
+          :label="t('common.moveDown')"
+          variant="plain"
+          :size="30"
+          :icon-size="16"
+          :disabled="i === rooms.length - 1 || busy"
+          @click="move(i, 1)"
+        />
+        <RoundIconButton
+          icon="edit"
+          :label="t('common.edit')"
+          variant="plain"
+          :size="30"
+          :icon-size="16"
+          @click="startEdit(r)"
+        />
         <NPopconfirm @positive-click="remove(r)">
           <template #trigger>
-            <NButton size="tiny" quaternary type="error">{{ t('common.delete') }}</NButton>
+            <RoundIconButton
+              icon="delete"
+              :label="t('common.delete')"
+              variant="plain"
+              :size="30"
+              :icon-size="16"
+              class="danger"
+            />
           </template>
           {{ t('rooms.deleteConfirm', { name: r.name }) }}
         </NPopconfirm>
@@ -154,7 +183,10 @@ async function move(i: number, d: -1 | 1) {
 .ops {
   margin-left: auto;
   display: flex;
-  gap: 2px;
+  gap: 6px;
+}
+.danger {
+  color: var(--ee-danger);
 }
 </style>
 

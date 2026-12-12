@@ -237,4 +237,32 @@ describe('CamerasView', () => {
     await flushPromises()
     expect(await calls.find((c) => c.method === 'PATCH')?.json()).toEqual({ recordEnabled: false })
   })
+
+  it('turns motion detection off from the list', async () => {
+    const calls = mockApi({
+      'GET /cameras': () => json(200, [camera(1)]),
+      'GET /rooms': () => json(200, []),
+      'PATCH /cameras/1': () => json(200, camera(1, { motionEnabled: false })),
+    })
+    const { wrapper } = await mountView(CamerasView, '/cameras')
+    await wrapper.get('[data-test="motion-1"]').trigger('click')
+    await flushPromises()
+    expect(await calls.find((c) => c.method === 'PATCH')?.json()).toEqual({ motionEnabled: false })
+  })
+
+  it('reorders cameras by dragging a row', async () => {
+    const calls = mockApi({
+      'GET /cameras': () => json(200, [camera(1), camera(2), camera(3)]),
+      'GET /rooms': () => json(200, []),
+      'PUT /cameras/order': () => new Response(null, { status: 204 }),
+    })
+    const { wrapper } = await mountView(CamerasView, '/cameras')
+    // 第三台拖到第一台的位置
+    await wrapper.get('[data-test="row-3"]').trigger('dragstart')
+    await wrapper.get('[data-test="row-1"]').trigger('dragover')
+    expect(wrapper.get('[data-test="row-1"]').classes()).toContain('drop-before')
+    await wrapper.get('[data-test="row-1"]').trigger('drop')
+    await flushPromises()
+    expect(await calls.find((c) => c.method === 'PUT')?.json()).toEqual({ ids: [3, 1, 2] })
+  })
 })

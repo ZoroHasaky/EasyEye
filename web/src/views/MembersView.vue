@@ -8,6 +8,8 @@ import type { components } from '@/api/schema'
 import ManageTabs from '@/components/ManageTabs.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import QrCode from '@/components/QrCode.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import RoundIconButton from '@/components/ui/RoundIconButton.vue'
 import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
 import { formatDateTime } from '@/utils/format'
@@ -232,6 +234,7 @@ async function revokeInvite(i: Invite) {
 const pending = computed(() => invites.value.filter((i) => i.status === 'pending'))
 const done = computed(() => invites.value.filter((i) => i.status !== 'pending'))
 const isSelf = (m: Member) => m.id === session.user?.id
+const initial = (m: Member) => [...(m.displayName || m.username)][0]?.toUpperCase() ?? ''
 </script>
 
 <template>
@@ -240,13 +243,14 @@ const isSelf = (m: Member) => m.id === session.user?.id
     <div class="head">
       <h2>{{ t('members.title') }}</h2>
       <span class="sub">{{ t('members.summary', { n: members.length }) }}</span>
-      <NButton type="primary" class="add" data-test="new-invite" @click="newInvite"
-        >+ {{ t('members.invite') }}</NButton
-      >
+      <NButton type="primary" class="add" data-test="new-invite" @click="newInvite">
+        <template #icon><AppIcon name="person_add" :size="18" /></template>
+        {{ t('members.invite') }}
+      </NButton>
     </div>
     <NAlert v-if="loadError" type="error">{{ loadError }}</NAlert>
 
-    <div class="list">
+    <div class="ee-card list">
       <div
         v-for="m in members"
         :key="m.id"
@@ -254,6 +258,7 @@ const isSelf = (m: Member) => m.id === session.user?.id
         :class="{ disabled: m.disabled }"
         :data-test="`member-${m.username}`"
       >
+        <span class="avatar" :class="{ admin: m.role === 'admin' }">{{ initial(m) }}</span>
         <div class="who">
           <div class="name">
             {{ m.displayName }}
@@ -269,33 +274,56 @@ const isSelf = (m: Member) => m.id === session.user?.id
         <div class="actions">
           <NButton
             v-if="m.role !== 'admin'"
-            size="tiny"
-            quaternary
-            type="primary"
+            size="small"
             :data-test="`edit-perms-${m.username}`"
             @click="editPerms(m)"
           >
             {{ t('members.editPerms') }}
           </NButton>
-          <NButton size="tiny" quaternary @click="showDevices(m)">{{ t('members.devices') }}</NButton>
+          <RoundIconButton
+            icon="devices"
+            :label="t('members.devices')"
+            variant="plain"
+            :size="32"
+            :icon-size="16"
+            @click="showDevices(m)"
+          />
           <template v-if="!isSelf(m)">
-            <NButton size="tiny" quaternary @click="resetPassword(m)">{{
-              t('members.resetPassword')
-            }}</NButton>
-            <NButton size="tiny" quaternary @click="setRole(m, m.role === 'admin' ? 'member' : 'admin')">
-              {{ m.role === 'admin' ? t('members.makeMember') : t('members.makeAdmin') }}
-            </NButton>
-            <NButton
-              size="tiny"
-              quaternary
+            <RoundIconButton
+              icon="key"
+              :label="t('members.resetPassword')"
+              variant="plain"
+              :size="32"
+              :icon-size="16"
+              @click="resetPassword(m)"
+            />
+            <RoundIconButton
+              icon="manage_accounts"
+              :label="m.role === 'admin' ? t('members.makeMember') : t('members.makeAdmin')"
+              variant="plain"
+              :size="32"
+              :icon-size="16"
+              @click="setRole(m, m.role === 'admin' ? 'member' : 'admin')"
+            />
+            <RoundIconButton
+              :icon="m.disabled ? 'how_to_reg' : 'block'"
+              :label="m.disabled ? t('members.enable') : t('members.disable')"
+              variant="plain"
+              :size="32"
+              :icon-size="16"
               :data-test="`toggle-${m.username}`"
               @click="setDisabled(m, !m.disabled)"
-            >
-              {{ m.disabled ? t('members.enable') : t('members.disable') }}
-            </NButton>
+            />
             <NPopconfirm @positive-click="remove(m)">
               <template #trigger>
-                <NButton size="tiny" quaternary type="error">{{ t('common.delete') }}</NButton>
+                <RoundIconButton
+                  icon="delete"
+                  :label="t('common.delete')"
+                  variant="plain"
+                  :size="32"
+                  :icon-size="16"
+                  class="danger"
+                />
               </template>
               {{ t('members.deleteConfirm', { name: m.displayName }) }}
             </NPopconfirm>
@@ -306,25 +334,35 @@ const isSelf = (m: Member) => m.id === session.user?.id
 
     <h3>{{ t('members.invites') }}</h3>
     <p v-if="!invites.length" class="muted">{{ t('members.noInvites') }}</p>
-    <div v-for="i in [...pending, ...done]" :key="i.id" class="row invite" :data-test="`invite-${i.id}`">
-      <div class="who">
-        <div class="name">
-          <NTag size="small" :type="i.status === 'pending' ? 'success' : 'default'" :bordered="false">
-            {{ t(`members.status.${i.status}`) }}
-          </NTag>
-          <span v-if="i.status === 'used'">{{
-            t('members.usedBy', { name: i.usedBy ?? t('members.deletedUser') })
-          }}</span>
-          <span v-else class="muted">{{ t('members.expires', { time: formatDateTime(i.expiresAt) }) }}</span>
+    <div v-else class="ee-card list">
+      <div v-for="i in [...pending, ...done]" :key="i.id" class="row invite" :data-test="`invite-${i.id}`">
+        <div class="who">
+          <div class="name">
+            <NTag size="small" :type="i.status === 'pending' ? 'success' : 'default'" :bordered="false">
+              {{ t(`members.status.${i.status}`) }}
+            </NTag>
+            <span v-if="i.status === 'used'">{{
+              t('members.usedBy', { name: i.usedBy ?? t('members.deletedUser') })
+            }}</span>
+            <span v-else class="muted">{{
+              t('members.expires', { time: formatDateTime(i.expiresAt) })
+            }}</span>
+          </div>
+          <div class="perms">
+            {{ i.permissions.map((p) => cameraName(p.cameraId)).join('、') || t('members.noCameras') }}
+          </div>
         </div>
-        <div class="perms">
-          {{ i.permissions.map((p) => cameraName(p.cameraId)).join('、') || t('members.noCameras') }}
+        <div class="actions">
+          <NButton
+            v-if="i.status === 'pending'"
+            size="small"
+            quaternary
+            type="error"
+            @click="revokeInvite(i)"
+          >
+            {{ t('members.revoke') }}
+          </NButton>
         </div>
-      </div>
-      <div class="actions">
-        <NButton v-if="i.status === 'pending'" size="tiny" quaternary type="error" @click="revokeInvite(i)">
-          {{ t('members.revoke') }}
-        </NButton>
       </div>
     </div>
 
@@ -485,18 +523,36 @@ h3 {
 .add {
   margin-left: auto;
 }
-.list,
-.invite {
-  border-radius: 6px;
-}
 .row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--ee-line);
+  min-height: 64px;
+  padding: 10px var(--ee-s4);
 }
-.row.disabled .who {
+.row + .row {
+  border-top: 1px solid var(--ee-line);
+}
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  font-weight: 600;
+  color: var(--ee-muted);
+  background: var(--ee-field);
+  border-radius: 50%;
+}
+.avatar.admin {
+  color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+}
+.danger {
+  color: var(--ee-danger);
+}
+.row.disabled .who,
+.row.disabled .avatar {
   opacity: 0.55;
 }
 .who {
@@ -520,8 +576,9 @@ h3 {
 .actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 6px;
 }
 .perm-table {
   width: 100%;
