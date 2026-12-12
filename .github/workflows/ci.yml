@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@v4
       # 内置 APK：权限故意设成 0600，检查镜像中非 root 用户仍能读到（NAS 上的 ACL 问题，docs/07 §7）
       - name: 放入测试用的 APK
-        run: printf 'PK ci' > deploy/apk/easyeye.apk && chmod 600 deploy/apk/easyeye.apk
+        run: echo 'fake apk for ci' > deploy/apk/easyeye.apk && chmod 600 deploy/apk/easyeye.apk
       - uses: docker/setup-buildx-action@v3
       - name: 构建镜像（不推送）
         uses: docker/build-push-action@v6
