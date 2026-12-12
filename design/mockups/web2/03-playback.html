@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 回放</title>
+<link rel="stylesheet" href="../../../web/src/styles/tokens.css">
+<link rel="stylesheet" href="../assets/v2.css">
+</head>
+<body>
+<div class="shell" id="app"></div>
+<script src="../assets/icons-material.js"></script>
+<script src="../assets/data.js"></script>
+<script src="../assets/v2.js"></script>
+<script>
+// 回放：画面、播放控制、时间轴在左；右侧是这一天的移动片段，点一段就跳过去，正在播的那一段高亮。
+// 摄像头和日期在标题栏里选，日历是从日期按钮弹出的。没有录像的时段也列在片段之间。
+const cur = cam('入户门')
+const hm = (t) => fmtH(t)
+const items = [
+  ...DAY.motions.map(([a, b, k]) => ({ a, b, k })),
+  ...DAY.gaps.map(([a, b]) => ({ a, b, gap: true })),
+].sort((p, q) => p.a - q.a)
+const rowHTML = (m) =>
+  m.gap
+    ? `<div class="mgap">${ic('videocam_off', 's14')}${hm(m.a)} – ${hm(m.b)} 摄像头离线，没有录像</div>`
+    : `<a class="mrow${DAY.play >= m.a && DAY.play <= m.b ? ' on' : ''}"><span class="bar" style="opacity:${(0.45 + 0.55 * m.k).toFixed(2)}"></span><span class="t">${hm(m.a)} – ${hm(m.b)}</span><span class="d">${fmtDur(m.b - m.a)}</span></a>`
+document.getElementById('app').innerHTML = `${railHTML('回放')}
+<div class="main">
+  <header class="head">
+    <h1>回放</h1>
+    <button class="pill">${ic('videocam', 's16 lead')}${cur.name}${ic('expand_more', 's16 muted')}</button>
+    <span class="sep"></span>
+    <button class="rbtn">${ic('chevron_left', 's18')}</button>
+    <button class="pill">${ic('calendar_month', 's16 lead')}12月10日 周四 · 今天${ic('expand_more', 's16 muted')}</button>
+    <button class="rbtn" disabled>${ic('chevron_right', 's18')}</button>
+    <span class="grow"></span>
+    ${serverPill()}
+  </header>
+  <div class="body">
+    <div class="split">
+      <div class="col">
+        <div class="vbox">${sceneImg(cur)}<div class="osd">${PLAY}</div></div>
+        <div class="vbar">
+          <button class="btn secondary">${ic('skip_previous', 's18')}上一个移动</button>
+          <button class="rbtn play">${ic('pause', 's24')}</button>
+          <button class="btn secondary">下一个移动${ic('skip_next', 's18')}</button>
+          <span class="grow"></span>
+          <div class="seg"><button>0.5×</button><button class="on">1×</button><button>2×</button><button>4×</button></div>
+          <button class="rbtn lg">${ic('volume_up')}</button>
+          <button class="rbtn lg">${ic('photo_camera')}</button>
+          <button class="rbtn lg">${ic('fullscreen')}</button>
+        </div>
+        <div class="card" style="padding:14px 16px 6px">
+          <div class="row" style="gap:14px;margin-bottom:8px">
+            <div class="clock">${fmtH(DAY.play, true)}</div>
+            <div><div style="font-weight:500">12月10日 周四</div><div class="muted" style="font-size:12px;line-height:16px">${playingMotion()}</div></div>
+            <span class="grow"></span>
+            <div class="legend"><span><i style="background:var(--ee-rec-bar)"></i>有录像</span><span><i style="background:var(--ee-motion)"></i>移动</span><span><i style="background:var(--ee-line)"></i>无录像</span></div>
+            <div class="seg"><button class="on">24 小时</button><button>1 小时</button><button>10 分钟</button></div>
+          </div>
+          <div id="tl"></div>
+        </div>
+      </div>
+      <aside class="card panel" style="align-self:start;max-height:100%">
+        <div class="card-h">移动片段<small>今天 ${DAY.motions.length} 段</small></div>
+        <div class="scroll">${items.map(rowHTML).join('')}</div>
+      </aside>
+    </div>
+  </div>
+</div>`
+timeline2(document.getElementById('tl'), {
+  from: 0, to: 24, now: DAY.now, play: DAY.play, gaps: DAY.gaps, motions: DAY.motions, tick: 1, label: 2, h: 52,
+})
+</script>
+</body>
+</html>

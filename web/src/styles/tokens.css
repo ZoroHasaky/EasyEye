@@ -1,0 +1,134 @@
+/*
+ * 设计变量（docs/05 §3.7）。取值与 App 的 ui/theme/Theme.kt 一致，页面和组件里只用这些变量，不写色值。
+ * 浅色是默认值；<html data-theme="dark"> 时换成深色。跟随系统时由脚本按系统设置写这个属性。
+ * 界面渲染图（design/mockups/web2）直接引用这个文件。
+ */
+:root {
+  color-scheme: light;
+
+  /* 主色：主按钮填充、选中描边 / 链接和选中的图标文字 / 选中态浅底 */
+  --ee-primary: #3370ff;
+  --ee-primary-hover: #2b62e6;
+  --ee-primary-pressed: #2456cc;
+  --ee-primary-text: #285edb;
+  --ee-primary-soft: #eef3ff;
+  --ee-on-primary: #fff;
+
+  /* 画布、卡片（导航栏、弹层）、输入框和分段控件的轨道 */
+  --ee-canvas: #f5f5f5;
+  --ee-surface: #fff;
+  --ee-surface-subtle: #fafafa;
+  --ee-field: #f5f5f5;
+  --ee-line: #e5e5e5;
+  --ee-line-strong: #d4d4d4;
+  --ee-hover: rgb(0 0 0 / 4%);
+
+  --ee-text: #171717;
+  --ee-muted: #737373;
+
+  --ee-success: #156b41;
+  --ee-success-soft: #e7f6ee;
+  --ee-warning: #b45309;
+  --ee-warning-soft: #fef3c7;
+  --ee-danger: #b92530;
+  --ee-danger-soft: #fcecee;
+
+  /* 缩略图、画面的底色，两种主题下都是深色 */
+  --ee-stage: #141414;
+  /* 时间轴上有录像的区间 */
+  --ee-rec-bar: rgb(51 112 255 / 45%);
+  /* 只有弹层有很弱的投影，卡片没有 */
+  --ee-shadow-float: 0 12px 32px rgb(0 0 0 / 10%), 0 2px 6px rgb(0 0 0 / 6%);
+
+  /* 状态点和时间轴上的移动片段：画在缩略图和画面上，两种主题相同 */
+  --ee-st-recording: #ef4444;
+  --ee-st-online: #34d399;
+  --ee-st-waiting: #fbbf24;
+  --ee-st-idle: #9e9e9e;
+  --ee-motion: #f59e0b;
+
+  /* 画面上的叠加层和全屏播放的控制条：固定深色，不随主题变化 */
+  --ee-player-canvas: #000;
+  --ee-player-chrome: #121212;
+  --ee-player-chrome-elevated: #1a1a1a;
+  --ee-player-surface: #222;
+  --ee-player-surface-active: #2e2e2e;
+  --ee-player-border: #2b2b2b;
+  --ee-player-border-subtle: rgb(255 255 255 / 15%);
+  --ee-player-text: #f5f5f5;
+  --ee-player-muted: #a3a3a3;
+  --ee-player-accent: #3370ff;
+  --ee-player-accent-text: #6b9bff;
+  --ee-player-scrim: rgb(0 0 0 / 60%);
+  --ee-player-pill: rgb(0 0 0 / 62%);
+
+  /* 间距：4px 网格 */
+  --ee-s1: 4px;
+  --ee-s2: 8px;
+  --ee-s3: 12px;
+  --ee-s4: 16px;
+  --ee-s5: 20px;
+  --ee-s6: 24px;
+
+  /* 圆角：小标签 8，按钮和输入框 12，卡片 16，画面和弹层 20 */
+  --ee-r-sm: 8px;
+  --ee-r-md: 12px;
+  --ee-r-lg: 16px;
+  --ee-r-xl: 20px;
+  --ee-r-pill: 999px;
+
+  /* 控件高度：紧凑 32，常规 40，手机上的主按钮 48 */
+  --ee-h-sm: 32px;
+  --ee-h-md: 40px;
+  --ee-h-lg: 48px;
+
+  /* 字号 / 行高：页面大标题、区块标题、卡片标题、正文、辅助说明 */
+  --ee-fs-title: 24px;
+  --ee-lh-title: 32px;
+  --ee-fs-section: 18px;
+  --ee-lh-section: 26px;
+  --ee-fs-card: 15px;
+  --ee-lh-card: 22px;
+  --ee-fs-body: 14px;
+  --ee-lh-body: 20px;
+  --ee-fs-caption: 12px;
+  --ee-lh-caption: 16px;
+
+  --ee-font:
+    'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', system-ui,
+    sans-serif;
+  /* 时刻、地址、指纹用等宽字体；后面的中文字体用于其中夹带的汉字，否则会落到宋体 */
+  --ee-mono:
+    ui-monospace, 'SF Mono', 'Cascadia Mono', 'Roboto Mono', Menlo, Consolas, 'PingFang SC',
+    'Microsoft YaHei UI', monospace;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ee-primary-hover: #4d83ff;
+  --ee-primary-pressed: #2b62e6;
+  --ee-primary-text: #6b9bff;
+  --ee-primary-soft: #262626;
+
+  --ee-canvas: #0a0a0a;
+  --ee-surface: #161616;
+  --ee-surface-subtle: #1c1c1c;
+  --ee-field: #222;
+  --ee-line: #292929;
+  --ee-line-strong: #3a3a3a;
+  --ee-hover: rgb(255 255 255 / 6%);
+
+  --ee-text: #f5f5f5;
+  --ee-muted: #9e9e9e;
+
+  --ee-success: #6ee7b7;
+  --ee-success-soft: #133126;
+  --ee-warning: #fbbf24;
+  --ee-warning-soft: #332510;
+  --ee-danger: #ff8e96;
+  --ee-danger-soft: #3a1a20;
+
+  --ee-stage: #0a0a0a;
+  --ee-shadow-float: 0 12px 32px rgb(0 0 0 / 50%), 0 2px 6px rgb(0 0 0 / 40%);
+}
