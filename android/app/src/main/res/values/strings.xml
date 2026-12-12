@@ -213,4 +213,5 @@
     <string name="update_required_title">请更新 App</string>
     <string name="update_required_body">服务器要求 App 至少为 %1$s，当前是 %2$s。更新后才能正常使用。</string>
     <string name="update_later">稍后</string>
+    <string name="add_found">在局域网中发现</string>
 </resources>

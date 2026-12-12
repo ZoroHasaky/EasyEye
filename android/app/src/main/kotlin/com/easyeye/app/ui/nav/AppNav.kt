@@ -6,8 +6,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.easyeye.app.server.Connection
 import com.easyeye.app.server.ConnectionManager
+import com.easyeye.app.server.ServerDiscovery
 import com.easyeye.app.ui.cameras.HomeScreen
 import com.easyeye.app.ui.live.LiveScreen
 import com.easyeye.app.ui.onboarding.AddServerScreen
@@ -104,8 +107,14 @@ fun AppNav(vm: AppViewModel = hiltViewModel()) {
     NavHost(nav, startDestination = Splash) {
         composable<Splash> { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         composable<AddServer> {
+            // 只在页面可见时搜索局域网中的服务器
+            val context = LocalContext.current
+            val discovery = remember { ServerDiscovery(context.applicationContext) }
+            val found by remember { discovery.servers() }.collectAsStateWithLifecycle(emptyList())
             AddServerScreen(
                 state = ob,
+                found = found,
+                onFound = onboarding::connectFound,
                 onAddress = onboarding::setAddress,
                 onConnect = onboarding::connect,
                 onScan = {
