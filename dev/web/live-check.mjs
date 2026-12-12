@@ -68,11 +68,7 @@ const send = (method, params = {}) =>
     ws.send(JSON.stringify({ id, method, params }))
   })
 const evaluate = async (expr) => {
-  const r = await send('Runtime.evaluate', {
-    expression: expr,
-    returnByValue: true,
-    awaitPromise: true,
-  })
+  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })
   if (r.exceptionDetails)
     throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
   return r.result.value
@@ -104,11 +100,7 @@ const hover = async (sel) => {
   const r = await evaluate(
     `(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`,
   )
-  await send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved',
-    x: r.x,
-    y: r.y,
-  })
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y })
 }
 const states = () =>
   evaluate(
@@ -149,10 +141,7 @@ try {
   await hover(`[data-test="tile-${target.id}"]`)
   await sleep(400)
   const after = await evaluate(opacity)
-  check('controls on hover', before === '0' && after === '1', {
-    before,
-    after,
-  })
+  check('controls on hover', before === '0' && after === '1', { before, after })
   await shot('01-grid-hover')
 
   // 双击进单画面：主码流
