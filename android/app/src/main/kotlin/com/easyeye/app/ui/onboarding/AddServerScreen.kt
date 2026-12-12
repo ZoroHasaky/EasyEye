@@ -1,6 +1,7 @@
 package com.easyeye.app.ui.onboarding
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,13 +45,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.easyeye.app.R
 import com.easyeye.app.server.Candidate
+import com.easyeye.app.server.FoundServer
 import com.easyeye.app.server.ServerIdentity
 import java.net.URI
 
-/** 添加服务器（design/mockups app-a4）。局域网发现在 M3-A7 加入。 */
+/** 添加服务器（design/mockups app-a4）：扫码、局域网发现、手动输入。 */
 @Composable
 fun AddServerScreen(
     state: OnboardingState,
+    found: List<FoundServer>,
+    onFound: (String) -> Unit,
     onAddress: (String) -> Unit,
     onConnect: () -> Unit,
     onScan: () -> Unit,
@@ -98,6 +103,38 @@ fun AddServerScreen(
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(stringResource(R.string.add_scan), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(stringResource(R.string.add_scan_help), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                }
+            }
+        }
+
+        // 局域网中发现的服务器（docs/05 §3.3）。服务器在 bridge 网络下不广播，这时列表为空，不显示这一段
+        if (found.isNotEmpty()) {
+            Text(
+                stringResource(R.string.add_found),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
+            )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                found.forEachIndexed { i, f ->
+                    if (i > 0) HorizontalDivider()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !state.busy) { onFound(f.address) }
+                            .padding(16.dp)
+                            .testTag("found-$i"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text(hostPort(f.address), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        }
+                        Text(stringResource(R.string.add_connect), color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }

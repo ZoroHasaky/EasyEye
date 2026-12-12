@@ -50,6 +50,12 @@ class OnboardingViewModel
 
         fun setAddress(value: String) = _state.update { it.copy(address = value, error = null) }
 
+        /** 点击局域网中发现的服务器：与手动输入地址相同，仍要核对指纹（docs/05 §3.3） */
+        fun connectFound(address: String) {
+            _state.update { it.copy(address = address, error = null) }
+            connect()
+        }
+
         fun clearError() = _state.update { it.copy(error = null) }
 
         /** 手动输入地址后点“连接”。 */
