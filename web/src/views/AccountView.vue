@@ -18,8 +18,8 @@ import { formatDateTime } from '@/utils/format'
 
 type Session = components['schemas']['Session']
 
-// “我的”（docs/05 §2.2）：账号和退出登录、外观主题、我的设备（注销其他设备）、修改密码、
-// 关于（服务器公钥指纹、登录二维码）。手机上没有“管理”标签，管理员从这里进管理页面。
+// “我的”（docs/05 §2.2，样子参照 App 的“我的”）：账号和连接方式、外观主题、我的设备（注销其他设备）、修改密码、
+// 关于（服务器公钥指纹、登录二维码）、退出登录。手机上没有“管理”标签，管理员从这里进管理页面。
 const { t, te } = useI18n()
 const router = useRouter()
 const message = useMessage()
@@ -27,8 +27,10 @@ const session = useSessionStore()
 const cams = useCamerasStore()
 
 const displayName = computed(() => session.user?.displayName || session.user?.username || '')
-const initial = computed(() => [...displayName.value][0]?.toUpperCase() ?? '')
 const isAdmin = computed(() => session.user?.role === 'admin')
+const via = computed(
+  () => `${t(session.info?.connection.external ? 'server.external' : 'server.lan')} · ${location.host}`,
+)
 
 async function logout() {
   cams.disconnect()
@@ -64,6 +66,7 @@ async function revoke(d: Session) {
   message.success(t('devices.revoked'))
   await loadDevices()
 }
+const deviceIcon = (d: Session): IconName => (d.client === 'android' ? 'smartphone' : 'computer')
 
 const current = ref('')
 const next = ref('')
@@ -106,19 +109,21 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
   <div class="ee-body">
     <section class="page" data-test="account-page">
       <div class="ee-card profile">
-        <span class="avatar">{{ initial }}</span>
         <div class="who">
-          <div class="display-name">{{ displayName }}</div>
-          <div class="muted">
-            {{ session.user?.username }} · {{ t(isAdmin ? 'user.admin' : 'user.member') }}
+          <span class="avatar"><AppIcon name="person" :size="24" /></span>
+          <div class="ee-grow">
+            <div class="display-name">{{ displayName }}</div>
+            <div class="ee-muted">
+              {{ session.user?.username }} · {{ t(isAdmin ? 'user.admin' : 'user.member') }}
+            </div>
           </div>
         </div>
-        <NButton data-test="logout" @click="logout">{{ t('user.logout') }}</NButton>
+        <div class="via"><AppIcon name="sensors" :size="18" class="via-icon" />{{ via }}</div>
       </div>
 
       <nav v-if="isAdmin" class="ee-card manage" :aria-label="t('nav.manage')">
-        <RouterLink v-for="m in manage" :key="m.name" :to="{ name: m.name }" class="manage-row">
-          <span class="badge"><AppIcon :name="m.icon" :size="18" /></span>
+        <RouterLink v-for="m in manage" :key="m.name" :to="{ name: m.name }" class="menu-row">
+          <AppIcon :name="m.icon" class="menu-icon" />
           <span class="ee-grow">{{ m.label }}</span>
           <span v-if="m.alert" class="ee-dot waiting" />
           <AppIcon name="chevron_right" :size="18" class="ee-muted" />
@@ -132,12 +137,16 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
           :label="t('theme.title')"
           @update:model-value="setMode"
         />
-        <p class="muted help">{{ t('theme.help') }}</p>
+        <p class="ee-muted help">{{ t('theme.help') }}</p>
       </NCard>
 
       <NCard :title="t('devices.title')" size="small" class="card">
-        <div v-for="d in devices" :key="d.id" class="row" :data-test="`device-${d.id}`">
-          <div class="who">
+        <template #header-extra>
+          <span class="ee-muted count">{{ t('devices.count', { n: devices.length }) }}</span>
+        </template>
+        <div v-for="d in devices" :key="d.id" class="device" :data-test="`device-${d.id}`">
+          <span class="badge"><AppIcon :name="deviceIcon(d)" :size="18" /></span>
+          <div class="ee-grow">
             <div class="name">
               {{ d.deviceName || t(`devices.client.${d.client}`) }}
               <NTag size="small" :bordered="false">{{ t(`devices.client.${d.client}`) }}</NTag>
@@ -145,13 +154,13 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
                 t('devices.current')
               }}</NTag>
             </div>
-            <div class="muted">
+            <div class="ee-muted sub">
               {{ t('devices.lastSeen', { time: formatDateTime(d.lastSeenAt), ip: d.ip }) }}
             </div>
           </div>
           <NButton
             v-if="!d.current"
-            size="tiny"
+            size="small"
             quaternary
             type="error"
             :data-test="`revoke-${d.id}`"
@@ -163,17 +172,12 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
       </NCard>
 
       <NCard :title="t('account.password')" size="small" class="card">
-        <NForm
-          label-placement="left"
-          label-width="96"
-          :show-feedback="false"
-          class="form"
-          @submit.prevent="changePassword"
-        >
+        <NForm :show-feedback="false" class="form" @submit.prevent="changePassword">
           <NFormItem :label="t('account.current')">
             <NInput
               v-model:value="current"
               type="password"
+              show-password-on="click"
               :input-props="{ autocomplete: 'current-password' }"
               data-test="pw-current"
             />
@@ -182,6 +186,7 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
             <NInput
               v-model:value="next"
               type="password"
+              show-password-on="click"
               :input-props="{ autocomplete: 'new-password' }"
               data-test="pw-new"
             />
@@ -190,11 +195,13 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
             <NInput
               v-model:value="confirm"
               type="password"
+              show-password-on="click"
               :input-props="{ autocomplete: 'new-password' }"
               data-test="pw-confirm"
             />
           </NFormItem>
-          <NFormItem label=" ">
+          <NAlert v-if="pwError" type="error" :show-icon="false" data-test="pw-error">{{ pwError }}</NAlert>
+          <div class="pw-actions">
             <NButton
               type="primary"
               attr-type="submit"
@@ -204,28 +211,33 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
             >
               {{ t('account.change') }}
             </NButton>
-            <span class="muted inline">{{ t('account.changeHelp') }}</span>
-          </NFormItem>
+            <span class="ee-muted">{{ t('account.changeHelp') }}</span>
+          </div>
         </NForm>
-        <NAlert v-if="pwError" type="error" :show-icon="false" data-test="pw-error">{{ pwError }}</NAlert>
       </NCard>
 
       <NCard :title="t('about.title')" size="small" class="card" data-test="about">
         <div class="about">
           <QrCode :value="loginLink" :size="160" />
-          <dl>
-            <dt>{{ t('about.server') }}</dt>
-            <dd>{{ session.info?.name }}</dd>
-            <dt>{{ t('about.version') }}</dt>
-            <dd>{{ session.info?.version }}</dd>
-            <dt>{{ t('about.fingerprint') }}</dt>
-            <dd class="mono" data-test="fingerprint">{{ fingerprint }}</dd>
-            <dt>{{ t('about.address') }}</dt>
-            <dd class="mono">{{ loginLink.split('/?')[0] }}</dd>
-          </dl>
+          <div class="ee-grow">
+            <dl>
+              <dt>{{ t('about.server') }}</dt>
+              <dd>{{ session.info?.name }}</dd>
+              <dt>{{ t('about.version') }}</dt>
+              <dd>{{ session.info?.version }}</dd>
+              <dt>{{ t('about.fingerprint') }}</dt>
+              <dd class="ee-mono" data-test="fingerprint">{{ fingerprint }}</dd>
+              <dt>{{ t('about.address') }}</dt>
+              <dd class="ee-mono">{{ loginLink.split('/?')[0] }}</dd>
+            </dl>
+            <p class="ee-muted help">{{ t('about.help') }}</p>
+          </div>
         </div>
-        <p class="muted">{{ t('about.help') }}</p>
       </NCard>
+
+      <button type="button" class="ee-card logout" data-test="logout" @click="logout">
+        {{ t('user.logout') }}
+      </button>
     </section>
   </div>
 </template>
@@ -233,99 +245,115 @@ const loginLink = computed(() => `${location.origin}/?fp=${session.info?.fingerp
 <style scoped>
 .page {
   max-width: 760px;
-}
-.card,
-.profile,
-.manage {
-  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ee-s4);
 }
 .profile {
+  padding: var(--ee-s4);
+}
+.who {
   display: flex;
   align-items: center;
   gap: var(--ee-s3);
-  padding: var(--ee-s4);
 }
 .avatar {
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  font-size: var(--ee-fs-section);
-  font-weight: 600;
+  width: 48px;
+  height: 48px;
   color: var(--ee-primary-text);
   background: var(--ee-primary-soft);
   border-radius: 50%;
 }
 .display-name {
-  font-size: var(--ee-fs-card);
-  line-height: var(--ee-lh-card);
+  font-size: var(--ee-fs-section);
+  line-height: var(--ee-lh-section);
   font-weight: 600;
+}
+.via {
+  display: flex;
+  align-items: center;
+  gap: var(--ee-s2);
+  margin-top: var(--ee-s3);
+  padding-top: var(--ee-s3);
+  font-size: 13px;
+  color: var(--ee-muted);
+  border-top: 1px solid var(--ee-line);
+}
+.via-icon {
+  color: var(--ee-success);
 }
 /* 管理页面的入口：手机上没有“管理”标签，所以只在手机上显示 */
 .manage {
   display: none;
-  padding: var(--ee-s1) var(--ee-s4);
+  padding: 0 var(--ee-s4);
 }
-.manage-row {
+.menu-row {
   display: flex;
   align-items: center;
   gap: var(--ee-s3);
-  min-height: 52px;
+  min-height: 56px;
+  font-size: var(--ee-fs-card);
   font-weight: 500;
   text-decoration: none;
 }
-.manage-row + .manage-row {
+.menu-row + .menu-row {
+  border-top: 1px solid var(--ee-line);
+}
+.menu-icon {
+  color: var(--ee-primary-text);
+}
+.help {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.count {
+  font-size: 13px;
+}
+.device {
+  display: flex;
+  align-items: center;
+  gap: var(--ee-s3);
+  padding: 10px 0;
+}
+.device + .device {
   border-top: 1px solid var(--ee-line);
 }
 .badge {
   flex: none;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   color: var(--ee-primary-text);
   background: var(--ee-primary-soft);
-  border-radius: 9px;
-}
-.help {
-  margin: 10px 0 0;
-}
-@media (max-width: 599px) {
-  .manage {
-    display: block;
-  }
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--ee-line);
-}
-.row:last-child {
-  border-bottom: none;
-}
-.who {
-  flex: 1;
+  border-radius: 10px;
 }
 .name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  font-weight: 500;
 }
-.muted {
-  color: var(--ee-muted);
-  font-size: 13px;
-}
-.inline {
-  margin-left: 12px;
+.sub {
+  margin-top: 2px;
+  font-size: 12px;
 }
 .form {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-bottom: 8px;
+  max-width: 360px;
+}
+.pw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
 }
 .about {
   display: flex;
@@ -344,8 +372,22 @@ dt {
 }
 dd {
   margin: 0;
+  word-break: break-all;
 }
-.mono {
-  font-family: var(--ee-mono);
+.logout {
+  height: 52px;
+  font: inherit;
+  font-size: var(--ee-fs-card);
+  font-weight: 500;
+  color: var(--ee-danger);
+  cursor: pointer;
+}
+.logout:hover {
+  background: var(--ee-danger-soft);
+}
+@media (max-width: 599px) {
+  .manage {
+    display: block;
+  }
 }
 </style>

@@ -62,7 +62,9 @@ export default {
   login: {
     title: '登录',
     username: '用户名',
+    usernamePlaceholder: '输入用户名',
     password: '密码',
+    passwordPlaceholder: '输入密码',
     remember: '30 天内免登录',
     submit: '登录',
     forgot: '忘记密码？',
@@ -304,6 +306,7 @@ export default {
   },
   devices: {
     title: '我的设备',
+    count: '{n} 台',
     none: '没有登录中的设备',
     current: '当前设备',
     client: { web: '浏览器', android: 'Android App' },
@@ -331,6 +334,7 @@ export default {
   },
   invite: {
     title: '加入“{name}”',
+    invalidTitle: '邀请用不了',
     expires: '邀请 {time} 前有效',
     app: '下载 Android App',
     browser: '在浏览器中注册',
