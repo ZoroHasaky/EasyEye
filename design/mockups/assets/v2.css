@@ -18,7 +18,7 @@ b, strong { font-weight: 600; }
 /* ---------- 框架：桌面是左侧导航栏，手机是底部标签栏 ---------- */
 .shell { display: grid; grid-template-columns: 76px minmax(0, 1fr); height: 100%; }
 .rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0 14px; background: var(--ee-surface); border-right: 1px solid var(--ee-line); }
-.logo { width: 40px; height: 40px; border-radius: 11px; background: var(--ee-primary); display: grid; place-items: center; margin-bottom: 14px; flex: none; }
+.logo { width: 40px; height: 40px; margin-bottom: 14px; flex: none; }
 .nav-item { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ee-muted); }
 .nav-item .ind { width: 52px; height: 32px; border-radius: var(--ee-r-pill); display: grid; place-items: center; }
 .nav-item.on { color: var(--ee-primary-text); font-weight: 600; }

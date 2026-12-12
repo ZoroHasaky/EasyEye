@@ -6,8 +6,8 @@ document.documentElement.dataset.theme =
 const ic = (name, cls = '') =>
   `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${EE_ICONS[name]}</svg>`
 
-// 房子里面一只眼睛，画在主色的圆角方块上
-const LOGO = `<div class="logo"><svg viewBox="0 0 64 64" width="40" height="40"><path d="M14 30.5 32 15.5l18 15V47a3.5 3.5 0 0 1-3.5 3.5h-29A3.5 3.5 0 0 1 14 47z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M20.5 38.5Q32 27.5 43.5 38.5 32 49.5 20.5 38.5z" fill="#fff"/><circle cx="32" cy="38.5" r="4.6" fill="#3370ff"/><circle cx="33.6" cy="37" r="1.4" fill="#fff"/></svg></div>`
+// 品牌图标（屋顶造型小摄像头与光学镜头，与 web/public/logo.svg 一致）
+const LOGO = `<div class="logo"><img src="../assets/logo.svg" alt="" width="40" height="40"></div>`
 
 const navItem = ([i, t], active, alert) =>
   `<a class="nav-item${t === active ? ' on' : ''}${alert === t ? ' alert' : ''}"><span class="ind">${ic(i, 's22')}</span>${t}</a>`

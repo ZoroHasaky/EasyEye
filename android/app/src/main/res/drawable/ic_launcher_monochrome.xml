@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 单色主题图标：机身中以负空间镂空镜头环和状态灯，避免着色后变成实心色块 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M49.5,34.88Q54,31.73 58.5,34.88L72.68,45.45Q75.94,47.93 75.94,52.2V66.38Q75.94,74.81 67.5,74.81H40.5Q32.06,74.81 32.06,66.38V52.2Q32.06,47.93 35.32,45.45ZM42.75,58.95a11.25,11.25 0,1 1,22.5 0a11.25,11.25 0,1 1,-22.5 0ZM66.15,50.18a2.25,2.25 0,1 1,4.5 0a2.25,2.25 0,1 1,-4.5 0Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48.82,58.95a5.18,5.18 0,1 1,10.36 0a5.18,5.18 0,1 1,-10.36 0Z" />
+</vector>

@@ -1,22 +1,98 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 房子里有一只眼睛（图形与 design/mockups/assets/logo.svg 一致，颜色是 App 的品牌色），图形放在 108dp 画布中间 66dp 的安全区内 -->
+<!-- 屋顶造型家用小摄像头与光学镀膜镜头（与 web/public/logo.svg 一致），图形放在 108dp 画布中间 66dp 的安全区内 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:pathData="M33,51.5L54,34L75,51.5V71.5A4,4 0,0 1,71 75.5H37A4,4 0,0 1,33 71.5Z"
-        android:strokeWidth="4.5"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineJoin="round" />
+    <!-- 屋顶造型纯白机身 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M40.5,61Q54,48.2 67.5,61Q54,73.8 40.5,61Z" />
+        android:pathData="M49.5,34.88Q54,31.73 58.5,34.88L72.68,45.45Q75.94,47.93 75.94,52.2V66.38Q75.94,74.81 67.5,74.81H40.5Q32.06,74.81 32.06,66.38V52.2Q32.06,47.93 35.32,45.45Z" />
+    <!-- 镜头外浅蓝金属圈 -->
     <path
-        android:fillColor="#3370FF"
-        android:pathData="M54,61m-5.4,0a5.4,5.4 0,1 1,10.8 0a5.4,5.4 0,1 1,-10.8 0" />
+        android:fillColor="#DCE7FF"
+        android:pathData="M54,58.95m-13.05,0a13.05,13.05 0,1 1,26.1 0a13.05,13.05 0,1 1,-26.1 0" />
+    <!-- 深邃光学镀膜镜片 -->
+    <path android:pathData="M54,58.95m-10.91,0a10.91,10.91 0,1 1,21.82 0a10.91,10.91 0,1 1,-21.82 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="61.64"
+                android:endY="68.77"
+                android:startX="46.36"
+                android:startY="50.22"
+                android:type="linear">
+                <item
+                    android:color="#FF2854B8"
+                    android:offset="0" />
+                <item
+                    android:color="#FF132B68"
+                    android:offset="0.52" />
+                <item
+                    android:color="#FF0A173A"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 镜片左上柔和镀膜光泽 -->
+    <path android:pathData="M54,58.95m-10.91,0a10.91,10.91 0,1 1,21.82 0a10.91,10.91 0,1 1,-21.82 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="58.36"
+                android:endY="65.5"
+                android:startX="43.09"
+                android:startY="48.04"
+                android:type="linear">
+                <item
+                    android:color="#528AB8FF"
+                    android:offset="0" />
+                <item
+                    android:color="#008AB8FF"
+                    android:offset="0.6" />
+                <item
+                    android:color="#008AB8FF"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 内光圈镀膜蓝环 -->
     <path
+        android:pathData="M54,58.95m-7.88,0a7.88,7.88 0,1 1,15.76 0a7.88,7.88 0,1 1,-15.76 0"
+        android:strokeAlpha="0.65"
+        android:strokeColor="#5992FF"
+        android:strokeWidth="1.35" />
+    <!-- 镜头深核 -->
+    <path android:pathData="M54,58.95m-5.18,0a5.18,5.18 0,1 1,10.36 0a5.18,5.18 0,1 1,-10.36 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="52.97"
+                android:centerY="57.5"
+                android:gradientRadius="6.42"
+                android:type="radial">
+                <item
+                    android:color="#FF224DBA"
+                    android:offset="0" />
+                <item
+                    android:color="#FF0E2052"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FF060F26"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 光学玻璃双反光 -->
+    <path
+        android:fillAlpha="0.96"
         android:fillColor="#FFFFFF"
-        android:pathData="M55.9,59.2m-1.6,0a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0" />
+        android:pathData="M57.71,55.24m-2.48,0a2.48,2.48 0,1 1,4.96 0a2.48,2.48 0,1 1,-4.96 0" />
+    <path
+        android:fillAlpha="0.82"
+        android:fillColor="#8DB8FF"
+        android:pathData="M50.63,62.44m-1.07,0a1.07,1.07 0,1 1,2.14 0a1.07,1.07 0,1 1,-2.14 0" />
+    <!-- 右上角状态指示灯 -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M68.4,50.18m-2.25,0a2.25,2.25 0,1 1,4.5 0a2.25,2.25 0,1 1,-4.5 0" />
 </vector>

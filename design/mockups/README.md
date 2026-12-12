@@ -77,7 +77,7 @@
 
 Android 一列是渲染图里的取值；App 现在用的颜色见 05 §3.7。
 
-Logo 是房子里面一只眼睛（[assets/logo.svg](assets/logo.svg)），对应“易家看”。
+Logo 是屋顶造型的家用小摄像头与镀膜光学镜头（[assets/logo.svg](assets/logo.svg)），对应“易家看”。
 
 ## 重新导出
 
