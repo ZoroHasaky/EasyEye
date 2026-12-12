@@ -94,11 +94,27 @@ export function formatClock(ms: number, timeZone: string): string {
   return `${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`
 }
 
-/** 日期的中文显示，例如“12月10日 星期四”。 */
-export function formatDay(d: string): string {
+/** 日期的短写法，例如“12月10日 周四”。 */
+export function formatDayShort(d: string): string {
   const { year, month, day } = parseDate(d)
-  const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long', timeZone: 'UTC' }).format(
+  const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'short', timeZone: 'UTC' }).format(
     Date.UTC(year, month - 1, day),
   )
   return `${month}月${day}日 ${weekday}`
+}
+
+/** 这一天所在的一周，周一到周日 */
+export function weekOf(d: string): string[] {
+  const { year, month, day } = parseDate(d)
+  const monday = addDays(d, -((new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7))
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i))
+}
+
+/** 时长：不到 1 分钟写秒，不到 1 小时写分钟，否则写小时和分钟 */
+export function formatDuration(ms: number): string {
+  const sec = Math.max(1, Math.round(ms / 1000))
+  if (sec < 60) return `${sec} 秒`
+  const min = Math.round(sec / 60)
+  if (min < 60) return `${min} 分钟`
+  return `${Math.floor(min / 60)} 小时 ${min % 60} 分`
 }

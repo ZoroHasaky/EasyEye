@@ -67,7 +67,7 @@ describe('PlaybackView', () => {
     // 每次请求都用家庭时区，包括第一次（设备时区可能不同，例如 CI 是 UTC）
     const tls = calls.filter((c) => c.url.includes('/cameras/1/timeline'))
     expect(tls.map(query)).toEqual([{ from: '2026-12-09T16:00:00.000Z', to: '2026-12-10T16:00:00.000Z' }])
-    expect(wrapper.get('[data-test="day-title"]').text()).toBe('12月10日 星期四')
+    expect(wrapper.get('[data-test="day-title"]').text()).toBe('12月10日 周四 · 今天')
     expect(wrapper.text()).toContain('这一天共录像 10 小时 0 分')
     // 日历：有录像的日期可选
     expect(wrapper.get('[data-test="day-2026-12-09"]').attributes('disabled')).toBeUndefined()
@@ -121,6 +121,10 @@ describe('PlaybackView', () => {
     const { wrapper, router } = await mountView(PlaybackView, `/playback/1?date=2026-12-10&t=${t}`)
     await flushPromises()
     expect(wrapper.get('[data-test="next-seg"]').text()).toContain('下一个移动')
+    // 右侧列出这一天的移动片段：时刻按家庭时区，后面是时长
+    const rows = wrapper.findAll('[data-test="motion-row"]')
+    expect(rows.map((r) => r.text())).toEqual(['09:00 – 09:0020 秒'])
+    expect(wrapper.get('[data-test="motion-list"]').text()).toContain('今天 1 段')
     // 下一个：这一天的时间轴上就有，跳到开始前 2 秒
     await wrapper.get('[data-test="next-seg"]').trigger('click')
     await flushPromises()
@@ -133,6 +137,51 @@ describe('PlaybackView', () => {
     expect(query(asked).direction).toBe('backward')
     expect(router.currentRoute.value.query.date).toBe('2026-12-09')
     expect(router.currentRoute.value.query.t).toBe(String(Date.parse('2026-12-09T09:59:58Z')))
+  })
+
+  it('plays a motion event picked from the list and shows gaps between recordings', async () => {
+    const ev = (id: number, start: string, end: string) => ({ id, start, end, peak: 0.2, ongoing: false })
+    const calls = mockApi({
+      'GET /cameras': () => json(200, [camera(1, { name: '入户门' })]),
+      'GET /rooms': () => json(200, []),
+      'GET /cameras/1/calendar': () =>
+        json(200, { month: '2026-12', timezone: 'Asia/Shanghai', days: ['2026-12-10'] }),
+      'GET /cameras/1/timeline': () =>
+        json(200, {
+          from: '2026-12-09T16:00:00Z',
+          to: '2026-12-10T16:00:00Z',
+          // 02:00～02:30（当地 10:00～10:30）之间没有录像
+          recordings: [
+            { start: '2026-12-09T22:00:00Z', end: '2026-12-10T02:00:00Z' },
+            { start: '2026-12-10T02:30:00Z', end: '2026-12-10T08:00:00Z' },
+          ],
+          motionEvents: [
+            ev(5, '2026-12-10T01:00:00Z', '2026-12-10T01:02:00Z'),
+            ev(6, '2026-12-10T03:00:00Z', '2026-12-10T03:00:40Z'),
+          ],
+        }),
+      'GET /cameras/1/playback': () =>
+        json(200, {
+          windowStart: '2026-12-09T22:00:00Z',
+          windowEnd: '2026-12-09T23:00:00Z',
+          offset: 0,
+          live: false,
+          playlist: '/api/v1/media/cameras/1/vod/1-9/index.m3u8',
+        }),
+    })
+    const { wrapper } = await mountView(PlaybackView, '/playback/1?date=2026-12-10')
+    await flushPromises()
+    const list = wrapper.get('[data-test="motion-list"]')
+    expect(list.findAll('[data-test="motion-row"], [data-test="motion-gap"]').map((r) => r.text())).toEqual([
+      '09:00 – 09:022 分钟',
+      '10:00 – 10:30 没有录像',
+      '11:00 – 11:0040 秒',
+    ])
+    // 点一段：从开始前 2 秒播放
+    await list.findAll('[data-test="motion-row"]')[1]!.trigger('click')
+    await flushPromises()
+    const pb = calls.filter((c) => c.url.includes('/playback')).at(-1)!
+    expect(query(pb).at).toBe('2026-12-10T02:59:58.000Z')
   })
 
   it('keeps the time when switching cameras', async () => {

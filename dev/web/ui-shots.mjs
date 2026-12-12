@@ -134,8 +134,14 @@ async function capture(name, page, ids, variant) {
   await go(typeof page.path === 'function' ? page.path(ids) : page.path)
   const ok = await waitFor(page.ready, 12000)
   await sleep(page.settle ?? 300)
+  // PRE：截图前在页面里执行的表达式（例如点开一个弹出的面板）
+  if (process.env.PRE) {
+    await evaluate(process.env.PRE).catch((e) => console.log('     PRE: ' + e.message))
+    await sleep(400)
+  }
   const { data } = await send('Page.captureScreenshot', { format: 'png' })
-  const file = join(shots, `${name}-${variant}.png`)
+  const suffix = process.env.SUFFIX ? `-${process.env.SUFFIX}` : ''
+  const file = join(shots, `${name}${suffix}-${variant}.png`)
   writeFileSync(file, Buffer.from(data, 'base64'))
   console.log(`${ok ? 'ok  ' : 'WAIT'} ${file}`)
   // PROBE：截图后在页面里执行的表达式，打印结果（例如量一下元素的位置和大小）
