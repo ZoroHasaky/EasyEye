@@ -15,6 +15,8 @@ export const useCamerasStore = defineStore('cameras', () => {
   const rooms = ref<Room[]>([])
   const loaded = ref(false)
   const alert = ref<StorageAlert>()
+  /** 实时推送是否连着。断开后自动重连，这期间摄像头状态不会更新 */
+  const connected = ref(false)
 
   const onlineCount = computed(() => cameras.value.filter((c) => c.enabled && c.status?.online).length)
 
@@ -59,18 +61,34 @@ export const useCamerasStore = defineStore('cameras', () => {
     stream = new EventStream(eventsUrl(), {
       onEvent: handle,
       onOpen: () => {
+        connected.value = true
         // 第一次连上时页面已经拉取过列表；重连后重新拉取，期间的增删改才不会漏掉
         if (opened) void load().catch(() => undefined)
         opened = true
       },
+      onClose: () => (connected.value = false),
     })
   }
 
   function disconnect() {
     stream?.close()
     stream = undefined
+    connected.value = false
     alert.value = undefined
   }
 
-  return { cameras, rooms, loaded, alert, onlineCount, load, byId, roomName, handle, connect, disconnect }
+  return {
+    cameras,
+    rooms,
+    loaded,
+    alert,
+    connected,
+    onlineCount,
+    load,
+    byId,
+    roomName,
+    handle,
+    connect,
+    disconnect,
+  }
 })

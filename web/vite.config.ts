@@ -14,11 +14,14 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    // 开发时接口转发到本机的服务端；要连别的实例时设置 EASYEYE_DEV_API，例如 http://192.168.1.10:8800
     proxy: {
-      '/api': { target: 'http://127.0.0.1:8800', ws: true },
+      '/api': { target: process.env.EASYEYE_DEV_API ?? 'http://127.0.0.1:8800', ws: true },
     },
   },
   test: {
     environment: 'jsdom',
+    // 测试里样式文件默认当作空文件。设计变量是从 tokens.css 的原文解析的（src/theme/tokens.ts），要读到内容
+    css: { include: [/\/styles\/tokens\.css/] },
   },
 })

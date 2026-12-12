@@ -242,7 +242,7 @@ function use() {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .empty {
   padding: 12px 0;
@@ -251,7 +251,7 @@ function use() {
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--ee-border, rgba(255, 255, 255, 0.09));
+  border: 1px solid var(--ee-line);
   border-radius: 6px;
   max-height: 220px;
   overflow: auto;
@@ -264,11 +264,11 @@ function use() {
   cursor: pointer;
 }
 .found li + li {
-  border-top: 1px solid var(--ee-border, rgba(255, 255, 255, 0.09));
+  border-top: 1px solid var(--ee-line);
 }
 .found li:hover,
 .found li.active {
-  background: rgba(99, 179, 237, 0.12);
+  background: var(--ee-primary-soft);
 }
 .ip {
   font-variant-numeric: tabular-nums;
@@ -276,7 +276,7 @@ function use() {
 }
 .name {
   flex: 1;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
 }
 .form {
@@ -293,6 +293,6 @@ function use() {
   width: 120px;
 }
 .muted {
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 </style>

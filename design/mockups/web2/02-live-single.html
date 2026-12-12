@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 实况（单画面）</title>
+<link rel="stylesheet" href="../../../web/src/styles/tokens.css">
+<link rel="stylesheet" href="../assets/v2.css">
+</head>
+<body>
+<div class="shell" id="app"></div>
+<script src="../assets/icons-material.js"></script>
+<script src="../assets/data.js"></script>
+<script src="../assets/v2.js"></script>
+<script>
+// 实况：单画面（布局选 1，或在宫格里双击某一格）。画面上不压任何东西，操作在画面下面一行；
+// 下方是摄像头信息和管理员的开关，右侧切换摄像头。
+const cur = cam('客厅')
+const crow = (c) => `<a class="crow${c === cur ? ' on' : ''}">
+  <span class="${cls(c, 'th')}">${thumbInner(c)}</span>
+  <span><div class="nm">${c.name}</div><div class="sub"><span class="dot ${dotOf(c)}"></span>${stateOf(c)} · ${c.room}</div></span>
+</a>`
+document.getElementById('app').innerHTML = `${railHTML('实况')}
+<div class="main">
+  ${liveHeadHTML(1)}
+  <div class="body">
+    <div class="split">
+      <div class="col">
+        <div class="${cls(cur, 'vbox')}">${sceneImg(cur)}<div class="osd">${NOW}</div></div>
+        <div class="vbar">
+          <h2>${cur.name}</h2>
+          <span class="spill"><span class="dot recording"></span>录像中</span>
+          <span class="grow"></span>
+          <button class="rbtn lg">${ic('volume_off')}</button>
+          <button class="rbtn lg">${ic('photo_camera')}</button>
+          <div class="seg"><button class="on">高清</button><button>流畅</button></div>
+          <button class="btn secondary">${ic('history', 's18')}回放</button>
+          <button class="rbtn lg">${ic('fullscreen')}</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div class="card">
+            <div class="card-h">摄像头信息</div>
+            <div style="padding:0 16px 10px">
+              <div class="irow"><span class="k">高清码流</span><span class="v">${cur.codec} · ${cur.res} · 25 帧</span></div>
+              <div class="irow"><span class="k">流畅码流</span><span class="v">H.264 · 640×360 · 15 帧</span></div>
+              <div class="irow"><span class="k">当前码率</span><span class="v mono">${cur.mbps.toFixed(1)} Mbps</span></div>
+              <div class="irow"><span class="k">连接方式</span><span class="v">WebRTC · 局域网</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h">摄像头设置<span class="grow"></span><a class="link">更多设置</a></div>
+            <div style="padding:0 16px 8px">
+              <div class="srow">${ic('videocam')}<div class="grow"><div class="t">7×24 录像</div><div class="d">保留 30 天，已用 ${cur.used}</div></div><span class="sw on"></span></div>
+              <div class="srow">${ic('directions_run')}<div class="grow"><div class="t">移动侦测</div><div class="d">灵敏度中，屏蔽了 1 个区域</div></div><span class="sw on"></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside class="card panel" style="align-self:start;max-height:100%">
+        <div class="card-h">切换摄像头<small>${CAMS.filter((c) => c.st === 'on').length} / ${CAMS.length} 在线</small></div>
+        <div class="scroll">${CAMS.map(crow).join('')}</div>
+      </aside>
+    </div>
+  </div>
+</div>`
+</script>
+</body>
+</html>

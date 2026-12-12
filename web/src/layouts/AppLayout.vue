@@ -1,104 +1,98 @@
 <script setup lang="ts">
-import { NAlert, NAvatar, NButton, NDropdown, useMessage } from 'naive-ui'
+import { NAlert } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import type { IconName } from '@/icons/material'
 import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
 import { LOGO_URL } from '@/utils/assets'
-import { formatDateTime } from '@/utils/format'
 
-// 登录后的页面外壳：顶部导航、服务器名称、用户菜单（渲染图 design/mockups/png/web-01-live.png）
+// 登录后的页面外壳（docs/05 §2.2，渲染图 design/mockups/png/web2-01-live-light.png）。
+// 桌面是左侧的窄导航栏：实况、回放、管理（只有管理员有），最下面是“我的”；
+// 手机是底部标签栏：实况、回放、我的，和 App 相同，管理的入口在“我的”里。
+// 各页面自己画标题栏（components/PageHeader.vue）和主体。
 const { t } = useI18n()
-const router = useRouter()
-const message = useMessage()
+const route = useRoute()
 const session = useSessionStore()
 const cams = useCamerasStore()
 
-// 导航项随页面逐步补齐（docs/05 §2.2）。摄像头管理只有管理员可见
+const isAdmin = computed(() => session.user?.role === 'admin')
+// 存储提示（录像盘空间不足、已满）只有管理员处理得了，所以只给管理员看
+const alert = computed(() => (isAdmin.value ? cams.alert : undefined))
+
+interface NavItem {
+  /** 点击后去的页面 */
+  to: string
+  /** 哪些页面算在这一项下面 */
+  routes: string[]
+  icon: IconName
+  label: string
+  /** 手机上不显示 */
+  desktopOnly?: boolean
+  /** 右上角的提示圆点：桌面在“管理”上，手机没有“管理”，在“我的”上 */
+  alert?: 'desktop' | 'phone'
+}
 const nav = computed(() => {
-  const items = [
-    { name: 'live', label: t('nav.live') },
-    { name: 'playback', label: t('nav.playback') },
+  const items: NavItem[] = [
+    { to: 'live', routes: ['live'], icon: 'videocam', label: t('nav.live') },
+    { to: 'playback', routes: ['playback'], icon: 'history', label: t('nav.playback') },
   ]
-  if (session.user?.role === 'admin') {
-    items.push({ name: 'cameras', label: t('nav.cameras') })
-    items.push({ name: 'members', label: t('nav.members') })
+  if (isAdmin.value) {
+    items.push({
+      to: 'cameras',
+      routes: ['cameras', 'members', 'system'],
+      icon: 'settings',
+      label: t('nav.manage'),
+      desktopOnly: true,
+      alert: alert.value ? 'desktop' : undefined,
+    })
   }
-  items.push({ name: 'system', label: t('nav.system') })
+  items.push({
+    to: 'account',
+    routes: ['account'],
+    icon: 'person',
+    label: t('nav.me'),
+    alert: alert.value ? 'phone' : undefined,
+  })
   return items
 })
+const isActive = (item: NavItem) => item.routes.includes(String(route.name))
 
 // 实时推送：摄像头状态、存储提示、会话注销
 onMounted(() => cams.connect())
 onBeforeUnmount(() => cams.disconnect())
-
-const alertText = computed(() => {
-  const a = cams.alert
-  if (!a) return ''
-  if (a.level === 'critical') return t('alert.critical')
-  if (!a.deletedBefore) return t('alert.warningNoTime')
-  return t('alert.warning', { time: formatDateTime(a.deletedBefore) })
-})
-
-const displayName = computed(() => session.user?.displayName || session.user?.username || '')
-const initial = computed(() => [...displayName.value][0]?.toUpperCase() ?? '')
-const menu = computed(() => [
-  { key: 'account', label: t('user.account') },
-  { key: 'logout', label: t('user.logout') },
-])
-
-async function onMenu(key: string) {
-  if (key === 'account') {
-    await router.push({ name: 'account' })
-    return
-  }
-  if (key !== 'logout') return
-  cams.disconnect()
-  await session.logout()
-  message.success(t('user.loggedOut'))
-  await router.replace({ name: 'login' })
-}
 </script>
 
 <template>
   <div class="shell">
-    <header class="top">
-      <RouterLink to="/" class="brand">
-        <img :src="LOGO_URL" alt="" width="32" height="32" />
-        <span class="name">{{ t('app.name') }}</span>
-        <span class="en">{{ t('app.nameEn') }}</span>
+    <nav class="nav">
+      <RouterLink to="/" class="logo" :aria-label="t('app.name')">
+        <img :src="LOGO_URL" alt="" width="40" height="40" />
       </RouterLink>
-      <nav class="nav">
-        <RouterLink
-          v-for="item in nav"
-          :key="item.name"
-          :to="{ name: item.name }"
-          class="nav-item"
-          active-class="active"
-        >
-          {{ item.label }}
-        </RouterLink>
-      </nav>
-      <div class="right">
-        <span class="server" data-test="server-name">{{ session.info?.name }}</span>
-        <NDropdown :options="menu" trigger="click" @select="onMenu">
-          <NButton quaternary class="user" data-test="user-menu">
-            <NAvatar round size="small" class="avatar">{{ initial }}</NAvatar>
-            <span class="user-name">{{ displayName }}</span>
-          </NButton>
-        </NDropdown>
-      </div>
-    </header>
-    <NAlert
-      v-if="alertText"
-      :type="cams.alert?.level === 'critical' ? 'error' : 'warning'"
-      class="storage-alert"
-      data-test="storage-alert"
-    >
-      {{ alertText }}
-    </NAlert>
-    <main class="content">
+      <RouterLink
+        v-for="item in nav"
+        :key="item.to"
+        :to="{ name: item.to }"
+        class="nav-item"
+        :class="[
+          { on: isActive(item), 'desktop-only': item.desktopOnly, last: item.to === 'account' },
+          item.alert && `alert-${item.alert}`,
+        ]"
+        :aria-current="isActive(item) ? 'page' : undefined"
+        :data-test="`nav-${item.to}`"
+      >
+        <span class="ind"><AppIcon :name="item.icon" :size="22" /></span>
+        {{ item.label }}
+      </RouterLink>
+    </nav>
+    <main class="main">
+      <!-- 录像已经停了的情况在每个页面顶部都提示；空间不足但还在录的情况只在“管理”上显示圆点 -->
+      <NAlert v-if="alert?.level === 'critical'" type="error" class="critical" data-test="storage-alert">
+        {{ t('alert.critical') }}
+        <RouterLink :to="{ name: 'system' }" class="ee-link">{{ t('alert.view') }}</RouterLink>
+      </NAlert>
       <RouterView />
     </main>
   </div>
@@ -106,109 +100,129 @@ async function onMenu(key: string) {
 
 <style scoped>
 .shell {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-.top {
-  display: flex;
-  align-items: center;
-  gap: 32px;
-  height: 56px;
-  padding: 0 20px;
-  background: #14171d;
-  border-bottom: 1px solid #242a35;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-.name {
-  font-size: 18px;
-  font-weight: 600;
-}
-.en {
-  font-size: 13px;
-  color: var(--ee-text-2);
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
 }
 .nav {
   display: flex;
-  gap: 4px;
-  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 0 14px;
+  background: var(--ee-surface);
+  border-right: 1px solid var(--ee-line);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.logo {
+  flex: none;
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+}
+.logo img {
+  display: block;
 }
 .nav-item {
+  flex: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  padding: 0 14px;
-  color: var(--ee-text-2);
+  gap: 3px;
+  width: 64px;
+  padding: 4px 0;
+  font-size: var(--ee-fs-caption);
+  line-height: var(--ee-lh-caption);
+  font-weight: 500;
+  color: var(--ee-muted);
   text-decoration: none;
-  border-bottom: 2px solid transparent;
 }
-.nav-item:hover {
-  color: var(--ee-text);
+/* “我的”在导航栏的最下面 */
+.nav-item.last {
+  margin-top: auto;
 }
-.nav-item.active {
-  color: #7ca8ff;
-  border-bottom-color: #4f8cff;
+.ind {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 32px;
+  border-radius: var(--ee-r-pill);
 }
-.right {
-  margin-left: auto;
+.nav-item:hover .ind {
+  background: var(--ee-hover);
+}
+.nav-item.on {
+  font-weight: 600;
+  color: var(--ee-primary-text);
+}
+.nav-item.on .ind {
+  background: var(--ee-primary-soft);
+}
+.nav-item.alert-desktop .ind::after,
+.nav-item.alert-phone .ind::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  background: var(--ee-st-waiting);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ee-surface);
+}
+.nav-item.alert-phone .ind::after {
+  display: none;
+}
+.main {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
-.server {
-  padding: 4px 12px;
-  border: 1px solid #242a35;
-  border-radius: 999px;
-  color: var(--ee-text-2);
-  font-size: 13px;
+.critical {
+  flex: none;
+  margin: var(--ee-s3) var(--ee-s6) 0;
 }
-.avatar {
-  background: #4f8cff;
-  margin-right: 8px;
-}
-.storage-alert {
-  border-radius: 0;
-}
-.content {
-  flex: 1;
-  padding: 20px;
-}
-@media (max-width: 640px) {
-  .top {
-    gap: 8px;
-    padding: 0 8px;
+
+/* 手机：导航栏移到底部，变成三个标签 */
+@media (max-width: 599px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
-  .name,
-  .en,
-  .server,
-  .user-name {
+  .nav {
+    order: 1;
+    flex-direction: row;
+    gap: 0;
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+    border-right: 0;
+    border-top: 1px solid var(--ee-line);
+    overflow: visible;
+  }
+  .logo,
+  .nav-item.desktop-only {
     display: none;
   }
-  /* 导航项放不下时横向滚动，不换行 */
-  .nav {
-    flex: 1;
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
   .nav-item {
-    flex: none;
-    padding: 0 10px;
-    white-space: nowrap;
+    flex: 1;
+    width: auto;
   }
-  .right {
-    margin-left: 0;
+  .nav-item.last {
+    margin-top: 0;
   }
-  .user {
-    padding: 0 4px;
+  .ind {
+    width: 60px;
   }
-  .avatar {
-    margin-right: 0;
+  .nav-item.alert-phone .ind::after {
+    display: block;
+    right: 16px;
+  }
+  .critical {
+    margin: var(--ee-s2) var(--ee-s4) 0;
   }
 }
 </style>

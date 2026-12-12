@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>易家看 · 手机 · 实况</title>
+<link rel="stylesheet" href="../../../web/src/styles/tokens.css">
+<link rel="stylesheet" href="../assets/v2.css">
+</head>
+<body>
+<div id="app" style="height:100%"></div>
+<script src="../assets/icons-material.js"></script>
+<script src="../assets/data.js"></script>
+<script src="../assets/v2.js"></script>
+<script>
+// 手机浏览器（iPhone 上的家人用 Safari）：和 App 一样是底部标签栏和截图卡片，点卡片才开始播放，不一上来就拉好几路流。
+const count = (r) => CAMS.filter((c) => c.room === r).length
+const card = (c) => `<a class="ccard">
+  <span class="${cls(c, 'thumb')}">${thumbInner(c)}<span class="opill sm"><span class="dot ${dotOf(c)}"></span>${stateOf(c)}</span></span>
+  <span class="info">
+    <span class="name">${c.name}</span>
+    <span class="room">${ic('meeting_room', 's14')}${c.room}</span>
+    <span class="bot">${c.st === 'off' ? '<span class="muted" style="font-size:12px">摄像头离线</span>' : `<span class="chip">${ic('play_arrow', 's14')}实时画面</span>`}
+      <button class="rbtn plain" style="width:28px;height:28px">${ic('history', 's16')}</button></span>
+  </span>
+</a>`
+document.getElementById('app').innerHTML = `<div class="phone">
+  <header class="head"><h1>实况</h1><span class="grow"></span>${serverPill()}</header>
+  <div class="row" style="padding:0 16px 12px;gap:8px;flex:none">
+    <div class="fpills" style="flex:1;min-width:0;overflow:hidden">
+      <a class="fpill on">全部 <i>${CAMS.length}</i></a>
+      ${ROOMS.map((r) => `<a class="fpill">${r} <i>${count(r)}</i></a>`).join('')}
+    </div>
+    <button class="rbtn">${ic('view_agenda', 's18')}</button>
+  </div>
+  <div class="scroll" style="display:flex;flex-direction:column;gap:12px">${CAMS.map(card).join('')}</div>
+  ${tabbarHTML('实况')}
+</div>`
+</script>
+</body>
+</html>

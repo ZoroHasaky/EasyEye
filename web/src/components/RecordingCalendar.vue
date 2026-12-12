@@ -104,7 +104,7 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   color: inherit;
   font-size: 18px;
   background: none;
-  border: 1px solid #2a303b;
+  border: 1px solid var(--ee-line);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -124,12 +124,12 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
 .wd {
   padding: 4px 0;
   font-size: 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .day {
   position: relative;
   height: 36px;
-  color: #5c6371;
+  color: var(--ee-muted);
   font: inherit;
   font-size: 14px;
   background: none;
@@ -149,19 +149,19 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   height: 4px;
   margin-left: -2px;
   border-radius: 50%;
-  background: #4f8cff;
+  background: var(--ee-primary);
 }
 .day.has:hover {
-  background: #1b2029;
+  background: var(--ee-hover);
 }
 .day.out {
   opacity: 0.45;
 }
 .day.sel {
-  color: #fff;
-  background: #4f8cff;
+  color: var(--ee-on-primary);
+  background: var(--ee-primary);
 }
 .day.sel::after {
-  background: #fff;
+  background: var(--ee-on-primary);
 }
 </style>

@@ -108,7 +108,7 @@ const rows = computed(() => {
 }
 .box {
   padding: 12px 16px;
-  border: 1px solid #242a35;
+  border: 1px solid var(--ee-line);
   border-radius: 8px;
 }
 .title {
@@ -126,14 +126,14 @@ const rows = computed(() => {
 .label {
   flex: none;
   width: 64px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .ok {
-  color: #34c37b;
+  color: var(--ee-success);
   font-weight: normal;
 }
 .bad {
-  color: #f07178;
+  color: var(--ee-danger);
   font-weight: normal;
 }
 </style>

@@ -7,7 +7,9 @@ import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import CameraDialog from '@/components/CameraDialog.vue'
+import ManageTabs from '@/components/ManageTabs.vue'
 import MaskEditor from '@/components/MaskEditor.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import RoomsDialog from '@/components/RoomsDialog.vue'
 import { useCamerasStore, type Camera } from '@/stores/cameras'
 import { snapshotUrl } from '@/utils/snapshot'
@@ -157,9 +159,10 @@ const editBitrate = computed(() => {
 </script>
 
 <template>
-  <section class="page">
+  <PageHeader :title="t('nav.manage')"><ManageTabs /></PageHeader>
+  <section class="ee-body">
     <header class="head">
-      <h1>{{ t('cameras.title') }}</h1>
+      <h2>{{ t('cameras.title') }}</h2>
       <span class="summary">
         {{ t('cameras.summary', { total: cams.cameras.length, online: cams.onlineCount }) }}
       </span>
@@ -271,22 +274,21 @@ const editBitrate = computed(() => {
 </template>
 
 <style scoped>
-.page {
-  max-width: 1280px;
-  margin: 0 auto;
-}
 .head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
-  margin-bottom: 16px;
+  min-height: 48px;
+  margin-bottom: 8px;
 }
-h1 {
+h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--ee-fs-section);
+  line-height: var(--ee-lh-section);
+  font-weight: 600;
 }
 .summary {
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .actions {
   margin-left: auto;
@@ -299,9 +301,9 @@ h1 {
   place-items: center;
 }
 .table {
-  background: #14171d;
-  border: 1px solid #242a35;
-  border-radius: 8px;
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-lg);
   overflow-x: auto;
 }
 .tr {
@@ -311,21 +313,21 @@ h1 {
   gap: 12px;
   min-width: 1040px;
   padding: 8px 16px;
-  border-bottom: 1px solid #242a35;
+  border-bottom: 1px solid var(--ee-line);
 }
 .tr:last-child {
   border-bottom: none;
 }
 .th {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .c-thumb {
   width: 96px;
   height: 54px;
   border-radius: 4px;
   overflow: hidden;
-  background: #000;
+  background: var(--ee-stage);
 }
 .th .c-thumb {
   height: auto;
@@ -348,7 +350,7 @@ h1 {
 }
 .muted {
   font-size: 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .c-ops {
   display: flex;
@@ -361,15 +363,15 @@ h1 {
   margin-right: 6px;
   border-radius: 50%;
   vertical-align: middle;
-  background: #6b7280;
+  background: var(--ee-st-idle);
 }
 .dot.rec {
-  background: #f05252;
+  background: var(--ee-st-recording);
 }
 .dot.ok {
-  background: #34c37b;
+  background: var(--ee-st-online);
 }
 .dot.wait {
-  background: #f5a524;
+  background: var(--ee-st-waiting);
 }
 </style>

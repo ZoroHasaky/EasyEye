@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>易家看 · 手机 · 回放</title>
+<link rel="stylesheet" href="../../../web/src/styles/tokens.css">
+<link rel="stylesheet" href="../assets/v2.css">
+</head>
+<body>
+<div id="app" style="height:100%"></div>
+<script src="../assets/icons-material.js"></script>
+<script src="../assets/data.js"></script>
+<script src="../assets/v2.js"></script>
+<script>
+// 手机浏览器的回放：和 App 的顺序相同。摄像头在标题栏里换（不再藏在日期按钮后面），一周的日期直接可点，日历按钮看整月。
+const cur = cam('入户门')
+// 2026 年 12 月 7 日是星期一；7～10 日有录像，10 日是今天
+const week = ['一', '二', '三', '四', '五', '六', '日'].map((w) => `<div class="w">${w}</div>`).join('') +
+  [7, 8, 9, 10, 11, 12, 13].map((d) => `<div class="d${d <= 10 ? ' has' : ' x'}${d === 10 ? ' sel' : ''}">${d}</div>`).join('')
+const tool = (i, t) => `<a class="card tool"><span class="badge">${ic(i, 's18')}</span>${t}</a>`
+const side = (i, t) => `<div style="text-align:center"><button class="rbtn" style="width:48px;height:48px">${ic(i)}</button><div class="muted" style="font-size:12px;margin-top:6px">${t}</div></div>`
+document.getElementById('app').innerHTML = `<div class="phone">
+  <header class="head"><h1>回放</h1><span class="grow"></span>
+    <button class="pill">${ic('videocam', 's16 lead')}${cur.name}${ic('expand_more', 's16 muted')}</button>
+    <button class="rbtn">${ic('calendar_month', 's18')}</button></header>
+  <div class="scroll">
+    <div class="week">${week}</div>
+    <div class="vbox" style="margin-top:20px">${sceneImg(cur)}<div class="osd">${PLAY}</div></div>
+    <div style="text-align:center;margin:14px 0 12px">
+      <div class="clock" style="font-size:34px;line-height:40px">${fmtH(DAY.play, true)}</div>
+      <div class="muted" style="font-size:13px">12月10日 周四 · ${playingMotion()}</div>
+    </div>
+    <div class="card" style="padding:10px 12px 12px">
+      <div id="tl"></div>
+      <div class="seg" style="display:flex;margin-top:8px">
+        <button class="on" style="flex:1">24 小时</button><button style="flex:1">1 小时</button><button style="flex:1">10 分钟</button>
+      </div>
+    </div>
+    <div class="row" style="justify-content:center;align-items:flex-start;gap:40px;margin-top:16px">
+      ${side('skip_previous', '上一个移动')}
+      <button class="rbtn play" style="width:64px;height:64px;margin-top:-8px">${ic('pause', 's28')}</button>
+      ${side('skip_next', '下一个移动')}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px">
+      ${tool('speed', '倍速 1×')}${tool('photo_camera', '截图')}${tool('volume_up', '声音')}${tool('fullscreen', '全屏')}
+    </div>
+  </div>
+  ${tabbarHTML('回放')}
+</div>`
+timeline2(document.getElementById('tl'), {
+  from: 0, to: 24, now: DAY.now, play: DAY.play, gaps: DAY.gaps, motions: DAY.motions, tick: 2, label: 4, h: 40,
+})
+</script>
+</body>
+</html>

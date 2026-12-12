@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 实况（宫格）</title>
+<link rel="stylesheet" href="../../../web/src/styles/tokens.css">
+<link rel="stylesheet" href="../assets/v2.css">
+</head>
+<body>
+<div class="shell" id="app"></div>
+<script src="../assets/icons-material.js"></script>
+<script src="../assets/data.js"></script>
+<script src="../assets/v2.js"></script>
+<script>
+// 实况：9 宫格铺满窗口。鼠标停在“客厅”上；“后院”正在连接（先垫截图），“阳台”离线，最后一格是添加摄像头。
+document.getElementById('app').innerHTML = `${railHTML('实况')}
+<div class="main">
+  ${liveHeadHTML(3)}
+  <div class="body">
+    <div class="stage">
+      <div class="wall" style="--cols:3;--rows:3">
+        ${CAMS.map((c) => tile2(c, { hover: c.name === '客厅' })).join('')}
+        <a class="add-tile">${ic('add', 's24')}添加摄像头</a>
+      </div>
+    </div>
+  </div>
+</div>`
+</script>
+</body>
+</html>

@@ -1,14 +1,14 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminUser, apiError, json, mockApi, systemInfo } from '@/test/utils'
-import { guard, safeRedirect } from './router'
+import { createAppRouter, guard, safeRedirect } from './router'
 
 const to = (name: string, opts: { query?: Record<string, unknown>; public?: boolean } = {}) => ({
   name,
   fullPath: `/${name}`,
   meta: {
     public: opts.public ?? (name === 'login' || name === 'setup'),
-    admin: name === 'cameras' || name === 'members',
+    admin: name === 'cameras' || name === 'members' || name === 'system',
   },
   query: opts.query ?? {},
 })
@@ -52,6 +52,14 @@ describe('route guard', () => {
     expect(await guard(to('cameras'))).toEqual({ name: 'live' })
     expect(await guard(to('live'))).toBe(true)
     expect(await guard(to('members'))).toEqual({ name: 'live' })
+    expect(await guard(to('system'))).toEqual({ name: 'live' })
+  })
+
+  it('marks the pages under “管理” as admin-only', () => {
+    const routes = createAppRouter().getRoutes()
+    const admin = (name: string) => routes.find((r) => r.name === name)?.meta.admin
+    expect(['cameras', 'members', 'system'].map(admin)).toEqual([true, true, true])
+    expect(['live', 'playback', 'account'].map(admin)).toEqual([undefined, undefined, undefined])
   })
 
   it('lets the page show the error when the server is unreachable', async () => {

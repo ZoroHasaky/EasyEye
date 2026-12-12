@@ -242,14 +242,14 @@ async function save() {
 <style scoped>
 .help {
   margin: 0 0 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
   line-height: 1.6;
 }
 .canvas {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--ee-stage);
   border-radius: 6px;
   overflow: hidden;
   user-select: none;
@@ -267,7 +267,7 @@ async function save() {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--ee-text-2);
+  color: var(--ee-player-muted);
   font-size: 13px;
 }
 svg {
@@ -279,26 +279,26 @@ svg {
   touch-action: none;
 }
 .mask {
-  fill: rgba(240, 113, 120, 0.35);
-  stroke: #f07178;
+  fill: rgb(239 68 68 / 35%);
+  stroke: var(--ee-st-recording);
   stroke-width: 3;
   vector-effect: non-scaling-stroke;
   cursor: pointer;
 }
 .mask.selected {
-  fill: rgba(240, 113, 120, 0.5);
+  fill: rgb(239 68 68 / 50%);
   stroke: #fff;
 }
 .drawing {
   fill: none;
-  stroke: #f5a524;
+  stroke: var(--ee-st-waiting);
   stroke-width: 2;
   stroke-dasharray: 6 4;
   vector-effect: non-scaling-stroke;
 }
 .vertex {
   fill: #fff;
-  stroke: #f07178;
+  stroke: var(--ee-st-recording);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
   cursor: move;
@@ -307,7 +307,7 @@ svg {
   opacity: 0.7;
 }
 .drawing-vertex {
-  stroke: #f5a524;
+  stroke: var(--ee-st-waiting);
   cursor: pointer;
 }
 .tools {
@@ -320,7 +320,7 @@ svg {
 .count {
   margin-left: auto;
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .error {
   margin-top: 12px;

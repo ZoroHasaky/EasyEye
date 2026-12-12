@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>易家看 · 管理（摄像头）</title>
+<link rel="stylesheet" href="../../../web/src/styles/tokens.css">
+<link rel="stylesheet" href="../assets/v2.css">
+</head>
+<body>
+<div class="shell" id="app"></div>
+<script src="../assets/icons-material.js"></script>
+<script src="../assets/data.js"></script>
+<script src="../assets/v2.js"></script>
+<script>
+// 管理：摄像头、家庭成员、系统合在一个区域里，用标题旁的标签切换。只有管理员看得到。
+// “系统”上的小圆点表示有提示要处理（这里示意录像盘空间不足），不再用通栏的提示条。
+// 摄像头列表：拖动排序，录像和侦测直接开关，编辑、屏蔽区域是图标按钮，删除收在“更多”里。
+const rowHTML = (c) => `<div class="tr">
+  <span class="muted">${ic('drag_indicator', 's18')}</span>
+  <span class="cam"><span class="${cls(c, 'th2')}">${thumbInner(c)}</span><span><div style="font-weight:600">${c.name}</div><div class="muted" style="font-size:12px;line-height:16px">${c.codec} · ${c.res}</div></span></span>
+  <span>${c.room}</span>
+  <span><span class="spill"><span class="dot ${dotOf(c)}"></span>${stateOf(c)}</span></span>
+  <span class="row" style="gap:10px"><span class="sw${NOREC.has(c.name) ? '' : ' on'}"></span><span class="muted" style="font-size:12px">保留 30 天 · ${c.used}</span></span>
+  <span><span class="sw${NOREC.has(c.name) ? '' : ' on'}"></span></span>
+  <span class="row" style="justify-content:flex-end;gap:6px"><button class="rbtn plain">${ic('edit', 's18')}</button><button class="rbtn plain">${ic('highlight_alt', 's18')}</button><button class="rbtn plain">${ic('more_horiz', 's18')}</button></span>
+</div>`
+document.getElementById('app').innerHTML = `${railHTML('管理', '管理')}
+<div class="main">
+  <header class="head">
+    <h1>管理</h1>
+    <div class="fpills"><a class="fpill on">摄像头</a><a class="fpill">家庭成员</a><a class="fpill alert">系统</a></div>
+    <span class="grow"></span>
+    ${serverPill()}
+  </header>
+  <div class="body">
+    <div class="row" style="height:48px;margin-bottom:8px;gap:10px">
+      <b style="font-size:18px;line-height:26px">摄像头</b>
+      <span class="muted">共 ${CAMS.length} 台，${CAMS.filter((c) => c.st === 'on').length} 台在线</span>
+      <span class="grow"></span>
+      <button class="btn secondary">${ic('meeting_room', 's18')}管理房间</button>
+      <button class="btn primary">${ic('add', 's18')}添加摄像头</button>
+    </div>
+    <div class="card atable">
+      <div class="tr th"><span></span><span>摄像头</span><span>房间</span><span>状态</span><span>7×24 录像</span><span>移动侦测</span><span></span></div>
+      ${CAMS.map(rowHTML).join('')}
+    </div>
+    <p class="muted" style="margin-top:12px;font-size:12px">拖动每行左侧的手柄调整顺序，实况和回放里按这个顺序显示。</p>
+  </div>
+</div>`
+</script>
+</body>
+</html>

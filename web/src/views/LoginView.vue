@@ -86,15 +86,18 @@ async function submit() {
 </template>
 
 <style scoped>
+/* 卡片居中；窗口比卡片矮时整页滚动（用 margin: auto 居中，内容超出时顶部不会被截掉） */
 .page {
-  min-height: 80vh;
-  display: grid;
-  place-items: center;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
   padding: 24px 16px;
 }
 .card {
   width: 100%;
   max-width: 380px;
+  margin: auto;
 }
 .alert {
   margin-bottom: 16px;
@@ -110,12 +113,12 @@ async function submit() {
 }
 .help {
   margin: -8px 0 20px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
   line-height: 1.7;
 }
 code {
-  font-family: Consolas, 'JetBrains Mono', monospace;
+  font-family: var(--ee-mono);
   font-size: 12px;
   word-break: break-all;
   color: var(--ee-text);

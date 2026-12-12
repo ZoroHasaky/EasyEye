@@ -1,19 +1,32 @@
-:root {
-  --ee-bg: #0d0f13;
-  --ee-text: #e8eaef;
-  --ee-text-2: #a3aab8;
-  font-family:
-    'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', system-ui,
-    sans-serif;
-  color: var(--ee-text);
-  background: var(--ee-bg);
-  -webkit-font-smoothing: antialiased;
+/* 全局基础样式。颜色、字号都取自 tokens.css。 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
-* {
-  box-sizing: border-box;
+html,
+body,
+#app {
+  height: 100%;
 }
 
 body {
   margin: 0;
+  font: var(--ee-fs-body) / var(--ee-lh-body) var(--ee-font);
+  color: var(--ee-text);
+  background: var(--ee-canvas);
+  -webkit-font-smoothing: antialiased;
+  /* 页面本身不滚动，由各页面里面的区域滚动，导航栏和标题栏始终可见 */
+  overflow: hidden;
+}
+
+a {
+  color: inherit;
+}
+
+/* 用键盘移动焦点时显示描边，鼠标点击时不显示 */
+:focus-visible {
+  outline: 2px solid var(--ee-primary);
+  outline-offset: 2px;
 }

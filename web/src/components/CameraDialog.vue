@@ -472,7 +472,7 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
 }
 .help {
   font-size: 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .inline {
   margin-left: 12px;
@@ -485,7 +485,7 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .probe.stale {
   opacity: 0.5;

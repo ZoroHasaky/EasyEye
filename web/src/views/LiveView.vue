@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import CameraPlayer from '@/components/CameraPlayer.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { hasSub, type Stream } from '@/player/caps'
 import { useCamerasStore, type Camera } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
@@ -176,200 +177,203 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="loading" class="center"><NSpin /></div>
-  <section v-else-if="loadError" class="center">
-    <NEmpty :description="loadError" data-test="load-error">
-      <template #extra>
-        <NButton @click="load">{{ t('common.retry') }}</NButton>
-      </template>
-    </NEmpty>
-  </section>
-  <section v-else-if="cams.cameras.length === 0" class="center">
-    <NEmpty :description="t('live.empty')" size="large" data-test="empty">
-      <template #extra>
-        <div class="help">{{ isAdmin ? t('live.emptyHelp') : t('live.emptyMember') }}</div>
-        <RouterLink v-if="isAdmin" :to="{ name: 'cameras', query: { add: '1' } }">
-          <NButton type="primary" class="add-first">{{ t('live.addCamera') }}</NButton>
-        </RouterLink>
-      </template>
-    </NEmpty>
-  </section>
-  <div v-else class="live">
-    <aside class="side">
-      <div class="side-head">
-        <span class="side-title">{{ t('live.cameras') }}</span>
-        <span class="count" data-test="online-count">
-          {{ t('live.onlineCount', { online: cams.onlineCount, total: cams.cameras.length }) }}
-        </span>
-      </div>
-      <NInput v-model:value="search" :placeholder="t('common.search')" clearable size="small" />
-      <div class="side-list">
-        <div v-for="g in groups" :key="g.id" class="group">
-          <div class="group-name">{{ g.name }}</div>
-          <button
-            v-for="c in g.cameras"
-            :key="c.id"
-            type="button"
-            class="cam"
-            :class="{ active: c.id === selectedId, disabled: !c.enabled }"
-            :data-test="`side-${c.id}`"
-            @click="open(c)"
-          >
-            <img
-              v-if="c.enabled && c.status?.online"
-              class="thumb"
-              :src="snapshotUrl(c.id)"
-              alt=""
-              loading="lazy"
-            />
-            <span v-else class="thumb" />
-            <span class="cam-text">
-              <span class="cam-name">{{ c.name }}</span>
-              <span class="cam-status" :class="status(c).kind">{{ status(c).text }}</span>
-            </span>
-          </button>
-        </div>
-        <div v-if="groups.length === 0" class="no-match">{{ t('live.noMatch') }}</div>
-      </div>
-      <RouterLink v-if="isAdmin" :to="{ name: 'cameras', query: { add: '1' } }" class="side-add">
-        <NButton block secondary>+ {{ t('live.addCamera') }}</NButton>
-      </RouterLink>
-    </aside>
-
-    <section class="main">
-      <!-- 单画面 -->
-      <template v-if="current">
-        <div class="toolbar">
-          <NButton size="small" data-test="back" @click="back">← {{ t('live.back') }}</NButton>
-          <span class="single-name">{{ current.name }}</span>
-          <span v-if="subNoAudio" class="hint" data-test="sub-no-audio">{{ t('player.subNoAudio') }}</span>
-        </div>
-        <div ref="stage" class="stage single" :class="{ fs: fullscreen }">
-          <CameraPlayer
-            :key="current.id"
-            ref="single"
-            :camera="current"
-            :stream="stream"
-            :muted="muted"
-            data-test="single"
-            @dblclick="toggleFullscreen()"
-          >
-            <template #controls>
-              <NButton size="tiny" quaternary data-test="mute" @click="muted = !muted">
-                {{ muted ? t('player.unmute') : t('player.mute') }}
-              </NButton>
-              <NButton size="tiny" quaternary data-test="screenshot" @click="screenshot(single)">
-                {{ t('player.screenshot') }}
-              </NButton>
-              <NButtonGroup v-if="hasSub(current)" size="tiny">
-                <NButton
-                  :type="stream === 'main' ? 'primary' : 'default'"
-                  data-test="stream-main"
-                  @click="stream = 'main'"
-                >
-                  {{ t('player.main') }}
-                </NButton>
-                <NButton
-                  :type="stream === 'sub' ? 'primary' : 'default'"
-                  data-test="stream-sub"
-                  @click="stream = 'sub'"
-                >
-                  {{ t('player.sub') }}
-                </NButton>
-              </NButtonGroup>
-              <NButton size="tiny" quaternary data-test="fullscreen" @click="toggleFullscreen()">
-                {{ fullscreen ? t('live.exitFullscreen') : t('live.fullscreen') }}
-              </NButton>
-            </template>
-          </CameraPlayer>
-        </div>
-      </template>
-
-      <!-- 宫格 -->
-      <template v-else>
-        <div class="toolbar">
-          <NButtonGroup size="small">
-            <NButton
-              v-for="n in LAYOUTS"
-              :key="n"
-              :type="layout === n ? 'primary' : 'default'"
-              :title="t('live.layout', { n })"
-              :data-test="`layout-${n}`"
-              @click="layout = n"
-            >
-              <span class="layout-icon" :style="{ '--n': Math.sqrt(n) }">
-                <i v-for="i in n" :key="i" />
-              </span>
-            </NButton>
-          </NButtonGroup>
-          <div v-if="roomsInUse.length" class="rooms">
-            <NTag :checked="room === 'all'" checkable data-test="room-all" @update:checked="room = 'all'">
-              {{ t('live.all') }}
-            </NTag>
-            <NTag
-              v-for="r in roomsInUse"
-              :key="r.id"
-              :checked="room === r.id"
-              checkable
-              :data-test="`room-${r.id}`"
-              @update:checked="room = r.id"
-            >
-              {{ r.name }}
-            </NTag>
-          </div>
-          <span class="hint grid-hint">{{ t('live.gridHint') }}</span>
-          <div v-if="pages > 1" class="pager">
-            <NButton size="small" :disabled="page === 0" @click="page--">‹</NButton>
-            <span>{{ t('live.page', { page: page + 1, pages }) }}</span>
-            <NButton size="small" :disabled="page >= pages - 1" @click="page++">›</NButton>
-          </div>
-          <NButton size="small" data-test="grid-fullscreen" @click="toggleFullscreen()">
-            {{ fullscreen ? t('live.exitFullscreen') : t('live.fullscreen') }}
-          </NButton>
-        </div>
-        <div
-          ref="stage"
-          class="stage grid"
-          :class="{ fs: fullscreen }"
-          :style="{ '--cols': Math.sqrt(layout) }"
-        >
-          <CameraPlayer
-            v-for="c in pageCams"
-            :key="c.id"
-            :ref="(el) => (tiles[c.id] = el as Player | null)"
-            :camera="c"
-            stream="sub"
-            grid
-            :data-test="`tile-${c.id}`"
-            @dblclick="open(c)"
-          >
-            <template #controls>
-              <NButton size="tiny" quaternary class="wide-only" @click="screenshot(tiles[c.id])">
-                {{ t('player.screenshot') }}
-              </NButton>
-              <NButton size="tiny" quaternary :data-test="`enlarge-${c.id}`" @click="open(c)">
-                {{ t('player.enlarge') }}
-              </NButton>
-            </template>
-          </CameraPlayer>
-          <RouterLink v-if="showAddTile" :to="{ name: 'cameras', query: { add: '1' } }" class="add-tile">
-            <span class="plus">+</span>
-            <span>{{ t('live.addCamera') }}</span>
-          </RouterLink>
-        </div>
-      </template>
+  <PageHeader :title="t('nav.live')" />
+  <div class="ee-body">
+    <div v-if="loading" class="center"><NSpin /></div>
+    <section v-else-if="loadError" class="center">
+      <NEmpty :description="loadError" data-test="load-error">
+        <template #extra>
+          <NButton @click="load">{{ t('common.retry') }}</NButton>
+        </template>
+      </NEmpty>
     </section>
+    <section v-else-if="cams.cameras.length === 0" class="center">
+      <NEmpty :description="t('live.empty')" size="large" data-test="empty">
+        <template #extra>
+          <div class="help">{{ isAdmin ? t('live.emptyHelp') : t('live.emptyMember') }}</div>
+          <RouterLink v-if="isAdmin" :to="{ name: 'cameras', query: { add: '1' } }">
+            <NButton type="primary" class="add-first">{{ t('live.addCamera') }}</NButton>
+          </RouterLink>
+        </template>
+      </NEmpty>
+    </section>
+    <div v-else class="live">
+      <aside class="side">
+        <div class="side-head">
+          <span class="side-title">{{ t('live.cameras') }}</span>
+          <span class="count" data-test="online-count">
+            {{ t('live.onlineCount', { online: cams.onlineCount, total: cams.cameras.length }) }}
+          </span>
+        </div>
+        <NInput v-model:value="search" :placeholder="t('common.search')" clearable size="small" />
+        <div class="side-list">
+          <div v-for="g in groups" :key="g.id" class="group">
+            <div class="group-name">{{ g.name }}</div>
+            <button
+              v-for="c in g.cameras"
+              :key="c.id"
+              type="button"
+              class="cam"
+              :class="{ active: c.id === selectedId, disabled: !c.enabled }"
+              :data-test="`side-${c.id}`"
+              @click="open(c)"
+            >
+              <img
+                v-if="c.enabled && c.status?.online"
+                class="thumb"
+                :src="snapshotUrl(c.id)"
+                alt=""
+                loading="lazy"
+              />
+              <span v-else class="thumb" />
+              <span class="cam-text">
+                <span class="cam-name">{{ c.name }}</span>
+                <span class="cam-status" :class="status(c).kind">{{ status(c).text }}</span>
+              </span>
+            </button>
+          </div>
+          <div v-if="groups.length === 0" class="no-match">{{ t('live.noMatch') }}</div>
+        </div>
+        <RouterLink v-if="isAdmin" :to="{ name: 'cameras', query: { add: '1' } }" class="side-add">
+          <NButton block secondary>+ {{ t('live.addCamera') }}</NButton>
+        </RouterLink>
+      </aside>
+
+      <section class="main">
+        <!-- 单画面 -->
+        <template v-if="current">
+          <div class="toolbar">
+            <NButton size="small" data-test="back" @click="back">← {{ t('live.back') }}</NButton>
+            <span class="single-name">{{ current.name }}</span>
+            <span v-if="subNoAudio" class="hint" data-test="sub-no-audio">{{ t('player.subNoAudio') }}</span>
+          </div>
+          <div ref="stage" class="stage single" :class="{ fs: fullscreen }">
+            <CameraPlayer
+              :key="current.id"
+              ref="single"
+              :camera="current"
+              :stream="stream"
+              :muted="muted"
+              data-test="single"
+              @dblclick="toggleFullscreen()"
+            >
+              <template #controls>
+                <NButton size="tiny" quaternary data-test="mute" @click="muted = !muted">
+                  {{ muted ? t('player.unmute') : t('player.mute') }}
+                </NButton>
+                <NButton size="tiny" quaternary data-test="screenshot" @click="screenshot(single)">
+                  {{ t('player.screenshot') }}
+                </NButton>
+                <NButtonGroup v-if="hasSub(current)" size="tiny">
+                  <NButton
+                    :type="stream === 'main' ? 'primary' : 'default'"
+                    data-test="stream-main"
+                    @click="stream = 'main'"
+                  >
+                    {{ t('player.main') }}
+                  </NButton>
+                  <NButton
+                    :type="stream === 'sub' ? 'primary' : 'default'"
+                    data-test="stream-sub"
+                    @click="stream = 'sub'"
+                  >
+                    {{ t('player.sub') }}
+                  </NButton>
+                </NButtonGroup>
+                <NButton size="tiny" quaternary data-test="fullscreen" @click="toggleFullscreen()">
+                  {{ fullscreen ? t('live.exitFullscreen') : t('live.fullscreen') }}
+                </NButton>
+              </template>
+            </CameraPlayer>
+          </div>
+        </template>
+
+        <!-- 宫格 -->
+        <template v-else>
+          <div class="toolbar">
+            <NButtonGroup size="small">
+              <NButton
+                v-for="n in LAYOUTS"
+                :key="n"
+                :type="layout === n ? 'primary' : 'default'"
+                :title="t('live.layout', { n })"
+                :data-test="`layout-${n}`"
+                @click="layout = n"
+              >
+                <span class="layout-icon" :style="{ '--n': Math.sqrt(n) }">
+                  <i v-for="i in n" :key="i" />
+                </span>
+              </NButton>
+            </NButtonGroup>
+            <div v-if="roomsInUse.length" class="rooms">
+              <NTag :checked="room === 'all'" checkable data-test="room-all" @update:checked="room = 'all'">
+                {{ t('live.all') }}
+              </NTag>
+              <NTag
+                v-for="r in roomsInUse"
+                :key="r.id"
+                :checked="room === r.id"
+                checkable
+                :data-test="`room-${r.id}`"
+                @update:checked="room = r.id"
+              >
+                {{ r.name }}
+              </NTag>
+            </div>
+            <span class="hint grid-hint">{{ t('live.gridHint') }}</span>
+            <div v-if="pages > 1" class="pager">
+              <NButton size="small" :disabled="page === 0" @click="page--">‹</NButton>
+              <span>{{ t('live.page', { page: page + 1, pages }) }}</span>
+              <NButton size="small" :disabled="page >= pages - 1" @click="page++">›</NButton>
+            </div>
+            <NButton size="small" data-test="grid-fullscreen" @click="toggleFullscreen()">
+              {{ fullscreen ? t('live.exitFullscreen') : t('live.fullscreen') }}
+            </NButton>
+          </div>
+          <div
+            ref="stage"
+            class="stage grid"
+            :class="{ fs: fullscreen }"
+            :style="{ '--cols': Math.sqrt(layout) }"
+          >
+            <CameraPlayer
+              v-for="c in pageCams"
+              :key="c.id"
+              :ref="(el) => (tiles[c.id] = el as Player | null)"
+              :camera="c"
+              stream="sub"
+              grid
+              :data-test="`tile-${c.id}`"
+              @dblclick="open(c)"
+            >
+              <template #controls>
+                <NButton size="tiny" quaternary class="wide-only" @click="screenshot(tiles[c.id])">
+                  {{ t('player.screenshot') }}
+                </NButton>
+                <NButton size="tiny" quaternary :data-test="`enlarge-${c.id}`" @click="open(c)">
+                  {{ t('player.enlarge') }}
+                </NButton>
+              </template>
+            </CameraPlayer>
+            <RouterLink v-if="showAddTile" :to="{ name: 'cameras', query: { add: '1' } }" class="add-tile">
+              <span class="plus">+</span>
+              <span>{{ t('live.addCamera') }}</span>
+            </RouterLink>
+          </div>
+        </template>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .center {
-  min-height: 60vh;
+  min-height: 100%;
   display: grid;
   place-items: center;
 }
 .help {
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .add-first {
   margin-top: 16px;
@@ -377,8 +381,7 @@ onBeforeUnmount(() => {
 .live {
   display: flex;
   gap: 20px;
-  margin: -20px;
-  min-height: calc(100vh - 56px);
+  min-height: 100%;
 }
 .side {
   flex: none;
@@ -386,9 +389,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 20px 16px;
-  background: #11141a;
-  border-right: 1px solid #242a35;
+  padding: 16px;
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-lg);
 }
 .side-head {
   display: flex;
@@ -401,7 +405,7 @@ onBeforeUnmount(() => {
 }
 .count {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .side-list {
   flex: 1;
@@ -410,7 +414,7 @@ onBeforeUnmount(() => {
 .group-name {
   margin: 12px 4px 6px;
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .cam {
   display: flex;
@@ -428,7 +432,7 @@ onBeforeUnmount(() => {
 }
 .cam:hover,
 .cam.active {
-  background: #1b2029;
+  background: var(--ee-hover);
 }
 .cam.disabled {
   opacity: 0.5;
@@ -440,7 +444,7 @@ onBeforeUnmount(() => {
   height: 40px;
   border-radius: 4px;
   object-fit: cover;
-  background: #000;
+  background: var(--ee-stage);
 }
 .cam-text {
   display: flex;
@@ -454,7 +458,7 @@ onBeforeUnmount(() => {
 }
 .cam-status {
   font-size: 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .cam-status::before {
   content: '';
@@ -464,20 +468,20 @@ onBeforeUnmount(() => {
   margin-right: 5px;
   border-radius: 50%;
   vertical-align: middle;
-  background: #6b7280;
+  background: var(--ee-st-idle);
 }
 .cam-status.rec::before {
-  background: #f05252;
+  background: var(--ee-st-recording);
 }
 .cam-status.ok::before {
-  background: #34c37b;
+  background: var(--ee-st-online);
 }
 .cam-status.wait::before {
-  background: #f5a524;
+  background: var(--ee-st-waiting);
 }
 .no-match {
   padding: 16px 4px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
 }
 .side-add {
@@ -486,7 +490,6 @@ onBeforeUnmount(() => {
 .main {
   flex: 1;
   min-width: 0;
-  padding: 20px 20px 20px 0;
 }
 .toolbar {
   display: flex;
@@ -502,7 +505,7 @@ onBeforeUnmount(() => {
 }
 .hint {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .grid-hint {
   margin-left: auto;
@@ -534,11 +537,11 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .stage.single {
-  max-width: calc((100vh - 160px) * 16 / 9);
+  max-width: calc((100vh - 180px) * 16 / 9);
 }
 .stage.fs {
   max-width: none;
-  background: #000;
+  background: var(--ee-player-canvas);
   display: flex;
   align-items: center;
 }
@@ -557,14 +560,14 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   text-decoration: none;
-  border: 1px dashed #3a4150;
+  border: 1px dashed var(--ee-line-strong);
   border-radius: 6px;
 }
 .add-tile:hover {
   color: var(--ee-text);
-  border-color: #4f8cff;
+  border-color: var(--ee-primary);
 }
 .plus {
   font-size: 28px;
@@ -574,9 +577,6 @@ onBeforeUnmount(() => {
 @media (max-width: 760px) {
   .side {
     display: none;
-  }
-  .main {
-    padding: 12px;
   }
   .stage.grid {
     grid-template-columns: repeat(min(var(--cols), 2), minmax(0, 1fr));

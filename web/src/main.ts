@@ -5,8 +5,12 @@ import { setUnauthorizedHandler } from './api/client'
 import { i18n } from './i18n'
 import { createAppRouter } from './router'
 import { useSessionStore } from './stores/session'
+import { initTheme } from './theme/mode'
+import './styles/tokens.css'
 import './styles/base.css'
+import './styles/ui.css'
 
+initTheme()
 const pinia = createPinia()
 const router = createAppRouter()
 createApp(App).use(pinia).use(i18n).use(router).mount('#app')

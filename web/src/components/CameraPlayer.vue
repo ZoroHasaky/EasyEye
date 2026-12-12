@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NSpin, NTooltip } from 'naive-ui'
+import { darkTheme, NConfigProvider, NSpin, NTooltip } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { planPlayback, type Stream } from '@/player/caps'
@@ -7,7 +7,10 @@ import { PlayerController, type FallbackReason, type Method, type PlayerState } 
 import { saveScreenshot } from '@/player/screenshot'
 import type { Camera } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
+import { naiveOverrides } from '@/theme/naive'
 import { snapshotUrl } from '@/utils/snapshot'
+
+const ON_VIDEO = naiveOverrides('dark')
 
 // 一路实时画面（docs/05 §2.3）：封装播放器状态机，只播放可见的格子，标签页在后台 30 秒后关闭连接。
 const props = withDefaults(
@@ -213,9 +216,12 @@ defineExpose({ screenshot, state, method, playingStream })
         <span class="cam-name">{{ camera.name }}</span>
         <span v-if="state === 'playing' && method === 'hls'" class="tag">LL-HLS</span>
       </span>
-      <span class="controls" @dblclick.stop>
-        <slot name="controls" />
-      </span>
+      <!-- 画面上的按钮固定用深色主题的样子，不随页面的浅色 / 深色变化 -->
+      <NConfigProvider :theme="darkTheme" :theme-overrides="ON_VIDEO" abstract>
+        <span class="controls" @dblclick.stop>
+          <slot name="controls" />
+        </span>
+      </NConfigProvider>
     </div>
   </div>
 </template>
@@ -225,14 +231,15 @@ defineExpose({ screenshot, state, method, playingStream })
   position: relative;
   container-type: inline-size;
   aspect-ratio: 16 / 9;
-  background: #000;
+  color: var(--ee-player-text);
+  background: var(--ee-stage);
   border-radius: 6px;
   overflow: hidden;
   border: 2px solid transparent;
   user-select: none;
 }
 .player.selected {
-  border-color: #4f8cff;
+  border-color: var(--ee-primary);
 }
 .video {
   position: absolute;
@@ -240,7 +247,7 @@ defineExpose({ screenshot, state, method, playingStream })
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: #000;
+  background: var(--ee-stage);
 }
 .video.hidden {
   visibility: hidden;
@@ -255,14 +262,14 @@ defineExpose({ screenshot, state, method, playingStream })
   gap: 8px;
   padding: 16px;
   text-align: center;
-  background: #0d0f13;
+  background: var(--ee-stage);
 }
 .o-title {
   font-size: 15px;
 }
 .o-help {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-player-muted);
 }
 .notice {
   position: absolute;
@@ -271,8 +278,8 @@ defineExpose({ screenshot, state, method, playingStream })
   right: 8px;
   padding: 4px 8px;
   font-size: 12px;
-  color: #ffd27a;
-  background: rgb(0 0 0 / 55%);
+  color: var(--ee-st-waiting);
+  background: var(--ee-player-pill);
   border-radius: 4px;
   white-space: nowrap;
   overflow: hidden;
@@ -306,14 +313,14 @@ defineExpose({ screenshot, state, method, playingStream })
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #f05252;
+  background: var(--ee-st-recording);
 }
 .tag {
   flex: none;
   padding: 0 4px;
   font-size: 11px;
-  color: var(--ee-text-2);
-  border: 1px solid #3a4150;
+  color: var(--ee-player-muted);
+  border: 1px solid var(--ee-player-border-subtle);
   border-radius: 3px;
 }
 .controls {

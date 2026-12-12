@@ -1,0 +1,191 @@
+/*
+ * 公共样式类（docs/05 §3.7 里的组件形态）：页面主体、卡片、胶囊、状态点等，各页面直接用类名。
+ * 需要交互逻辑的小组件（图标、圆形按钮、分段控件）在 components/ui。
+ */
+
+/* 页面主体：标题栏下面的区域，内容超出时在这里滚动 */
+.ee-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--ee-s6) var(--ee-s6);
+}
+
+/* 卡片：没有阴影，用细描边和画布区分 */
+.ee-card {
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-lg);
+}
+
+.ee-muted {
+  color: var(--ee-muted);
+}
+.ee-mono {
+  font-family: var(--ee-mono);
+}
+.ee-grow {
+  flex: 1;
+}
+.ee-link {
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ee-primary-text);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ee-link:hover {
+  text-decoration: underline;
+}
+/* 竖分隔线，用在标题栏的两组操作之间 */
+.ee-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--ee-s1);
+  background: var(--ee-line);
+}
+
+/* 描边胶囊：服务器、当前摄像头、日期 */
+.ee-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ee-text);
+  white-space: nowrap;
+  text-decoration: none;
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
+}
+button.ee-pill,
+a.ee-pill {
+  cursor: pointer;
+}
+button.ee-pill:hover,
+a.ee-pill:hover {
+  border-color: var(--ee-line-strong);
+}
+
+/* 筛选胶囊：房间筛选、“管理”下的页面切换。选中的一个是白底描边 */
+.ee-fpills {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.ee-fpill {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ee-muted);
+  white-space: nowrap;
+  text-decoration: none;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--ee-r-pill);
+  cursor: pointer;
+}
+.ee-fpill:hover {
+  color: var(--ee-text);
+}
+.ee-fpill.on {
+  font-weight: 600;
+  color: var(--ee-text);
+  background: var(--ee-surface);
+  border-color: var(--ee-line-strong);
+}
+/* 数量 */
+.ee-fpill i {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--ee-muted);
+}
+/* 有提示要处理（例如录像盘空间不足）时，右上角有一个小圆点 */
+.ee-fpill.alert::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  background: var(--ee-st-waiting);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ee-canvas);
+}
+
+/* 状态点：录像中、在线、正在连接；默认是离线 / 停用的灰色 */
+.ee-dot {
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--ee-st-idle);
+  border-radius: 50%;
+}
+.ee-dot.recording {
+  background: var(--ee-st-recording);
+}
+.ee-dot.online {
+  background: var(--ee-st-online);
+}
+.ee-dot.waiting {
+  background: var(--ee-st-waiting);
+}
+
+/* 状态标签 */
+.ee-spill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  font-size: var(--ee-fs-caption);
+  line-height: var(--ee-lh-caption);
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--ee-field);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
+}
+.ee-spill.ok {
+  color: var(--ee-success);
+  background: var(--ee-success-soft);
+  border-color: transparent;
+}
+.ee-spill.warn {
+  color: var(--ee-warning);
+  background: var(--ee-warning-soft);
+  border-color: transparent;
+}
+.ee-spill.bad {
+  color: var(--ee-danger);
+  background: var(--ee-danger-soft);
+  border-color: transparent;
+}
+
+/* 对话框是弹层，圆角比卡片大一级 */
+.n-modal.n-card {
+  border-radius: var(--ee-r-xl);
+}
+
+/* 手机：页面左右边距 16 */
+@media (max-width: 599px) {
+  .ee-body {
+    padding: 0 var(--ee-s4) var(--ee-s4);
+  }
+}
