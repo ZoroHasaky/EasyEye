@@ -84,7 +84,7 @@ fun MeScreen(
     val theme by vm.themeMode.collectAsStateWithLifecycle()
     LifecycleStartEffect(Unit) {
         vm.onStart()
-        onStopOrDispose { }
+        onStopOrDispose { vm.onStop() }
     }
     MeMessages(vm)
     var showPassword by remember { mutableStateOf(false) }

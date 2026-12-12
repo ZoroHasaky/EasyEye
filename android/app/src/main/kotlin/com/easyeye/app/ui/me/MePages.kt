@@ -93,7 +93,7 @@ fun MeDetailScreen(
 ) {
     LifecycleStartEffect(Unit) {
         vm.onStart()
-        onStopOrDispose { }
+        onStopOrDispose { vm.onStop() }
     }
     MeMessages(vm)
     MeDetail(page, vm, onBack)
@@ -384,8 +384,16 @@ private fun SessionsPage(
 ) {
     val palette = LocalPalette.current
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val conn by vm.conn.collectAsStateWithLifecycle()
     PageScaffold(stringResource(R.string.me_devices), onBack) {
-        ui.sessionsError?.let { Banner(errorText(ApiError(0, it)), Tone.DANGER) }
+        // 连不上服务器时不去加载（MeViewModel.onStart），在这里说明原因；连上之后列表自己加载出来
+        if (conn.status == Connection.Status.UNREACHABLE) {
+            Banner(stringResource(R.string.cams_unreachable), Tone.DANGER, Modifier.testTag("sessions-unreachable")) {
+                TextLink(stringResource(R.string.retry), vm::retryConnection)
+            }
+        } else {
+            ui.sessionsError?.let { Banner(errorText(ApiError(0, it)), Tone.DANGER) }
+        }
         if (ui.sessions.isNotEmpty()) {
             RowCard {
                 ui.sessions.forEachIndexed { i, s ->
