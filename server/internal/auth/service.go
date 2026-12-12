@@ -293,13 +293,14 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 	}
 	username := strings.ToLower(strings.TrimSpace(req.Username))
 	key := req.IP.String() + "|" + username
-	if d := s.limiter.locked(key); d > 0 {
+	if d := s.limiter.begin(key); d > 0 {
 		return LoginResult{}, rateLimited(d)
 	}
 
 	user, err := s.q.GetUserByUsername(ctx, username)
 	found := err == nil && user.Disabled == 0
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.limiter.cancel(key)
 		return LoginResult{}, err
 	}
 	hash := dummyHash()
@@ -308,6 +309,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 	}
 	ok, err := s.hasher.Verify(ctx, req.Password, hash)
 	if err != nil {
+		s.limiter.cancel(key)
 		return LoginResult{}, err
 	}
 	if !ok || !found {

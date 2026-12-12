@@ -147,6 +147,7 @@ func (e *Engine) grabFrame(ctx context.Context, path string) ([]byte, error) {
 	c := e.auth.Issue(mtx.Grant{Action: mtx.ActionRead, Path: path})
 	defer e.auth.Revoke(c)
 	u := url.URL{Scheme: "rtsp", User: c.Userinfo(), Host: fmt.Sprintf("127.0.0.1:%d", e.o.Ports.RTSP), Path: "/" + path}
+	// #nosec G204 -- 固定的 ffmpeg，参数数组，不经过 shell；地址是 MediaMTX 的回环地址
 	cmd := exec.CommandContext(ctx, e.o.FFmpeg,
 		"-hide_banner", "-loglevel", "error", "-nostats",
 		"-rtsp_transport", "tcp", "-i", u.String(),

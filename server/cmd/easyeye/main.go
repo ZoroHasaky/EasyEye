@@ -194,7 +194,10 @@ func serve() error {
 		Addr:              cfg.HTTPAddr(),
 		Handler:           httpapi.NewRouter(server, cfg.TrustedProxies),
 		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
+		// 读取请求体的上限时间，防止慢速发送占住连接。请求体最大 1 MiB（WHEP 的 SDP 64 KiB）；
+		// WebSocket 升级后连接由 gorilla/websocket 接管，不受影响
+		ReadTimeout: 30 * time.Second,
+		IdleTimeout: 2 * time.Minute,
 		// 不设 WriteTimeout：LL-HLS 和回放分片是长时间的流式响应
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
@@ -312,13 +315,14 @@ func hook(args []string) error {
 		"segmentDuration": os.Getenv("MTX_SEGMENT_DURATION"),
 		"sourceType":      os.Getenv("MTX_SOURCE_TYPE"),
 	})
+	// #nosec G704 -- 地址是服务进程自己写给 MediaMTX 的内部接口（127.0.0.1），不来自用户输入
 	req, err := http.NewRequest(http.MethodPost, os.Getenv("EASYEYE_HOOK_URL"), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Hook-Token", os.Getenv("EASYEYE_HOOK_TOKEN"))
-	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req) // #nosec G704 -- 同上
 	if err != nil {
 		return err
 	}

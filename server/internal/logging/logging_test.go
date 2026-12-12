@@ -16,6 +16,13 @@ func TestRedact(t *testing.T) {
 		"http://admin@10.0.0.2/onvif":                                 "http://***@10.0.0.2/onvif",
 		"rtsp://192.168.1.64:554/stream":                              "rtsp://192.168.1.64:554/stream",
 		"no url here":                                                 "no url here",
+		// MediaMTX、ffmpeg 的输出中可能带令牌参数和认证头
+		"GET /cam_1_main/index.m3u8?token=abc123&x=1": "GET /cam_1_main/index.m3u8?token=***&x=1",
+		"url /x?a=1&access_token=eyJh.b.c done":       "url /x?a=1&access_token=*** done",
+		"header Authorization: Bearer s3cretTok more": "header Authorization: *** more",
+		`req {"authorization":"Basic dXNlcjpwYXNz"}`:  `req {"authorization":"***"}`,
+		"Cookie: easyeye_session=abcdef; other":       "Cookie: ***; other",
+		"tokens counted: 3":                           "tokens counted: 3",
 	}
 	for in, want := range cases {
 		if got := Redact(in); got != want {

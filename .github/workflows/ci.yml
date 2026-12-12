@@ -1,4 +1,4 @@
-# docs/07 §6。发布流水线（release.yml）在 M4-6 加入。
+# docs/07 §6。发布流水线见 release.yml。
 name: ci
 
 on:
@@ -43,6 +43,9 @@ jobs:
       - run: go test -race ./...
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      # docs/04 §10。只报高、中危且置信度高的问题；逐条核对过的例外在代码中用 #nosec 注明原因
+      - name: gosec
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.22.11 -quiet -severity medium -confidence high -exclude-dir=internal/webui -exclude-dir=cmd/easyeye-lab -exclude-dir=tools -exclude=G104,G115,G304 ./...
 
   web:
     runs-on: ubuntu-latest
@@ -66,6 +69,9 @@ jobs:
           pnpm gen:api
           git diff --exit-code -- src/api/schema.d.ts
       - run: pnpm lint
+      # docs/04 §10。只检查打包进产品的依赖；开发依赖（测试工具等）的问题不影响用户
+      - name: pnpm audit
+        run: pnpm audit --prod --audit-level moderate
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
@@ -101,4 +107,14 @@ jobs:
           context: .
           file: deploy/Dockerfile
           push: false
+          load: true
           tags: easyeye:ci
+      # docs/07 §6：Trivy 扫描镜像。CI 中只报告，发现可修复的高危漏洞时由发布流水线中止发布
+      - name: Trivy 扫描
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: easyeye:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          format: table

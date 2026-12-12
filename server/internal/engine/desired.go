@@ -3,6 +3,8 @@ package engine
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"easyeye/internal/camera"
 	"easyeye/internal/mtx"
@@ -12,6 +14,20 @@ import (
 func MainPath(id int64) string   { return fmt.Sprintf("cam_%d_main", id) }
 func SubPath(id int64) string    { return fmt.Sprintf("cam_%d_sub", id) }
 func SourcePath(id int64) string { return fmt.Sprintf("cam_%d_main_src", id) }
+
+// CameraOfPath 从 MediaMTX 路径（cam_<ID>_main、cam_<ID>_sub）中取出摄像头 ID。
+func CameraOfPath(path string) (int64, bool) {
+	rest, ok := strings.CutPrefix(path, "cam_")
+	if !ok {
+		return 0, false
+	}
+	num, _, ok := strings.Cut(rest, "_")
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(num, 10, 64)
+	return id, err == nil && id > 0
+}
 
 // relayMode 决定主码流是否经过 ffmpeg 中继（docs/02 §5.2）。
 type relayMode int
