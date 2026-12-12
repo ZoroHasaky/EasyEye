@@ -34,6 +34,8 @@ type Config struct {
 	FFmpeg   string
 	// RunDir 存放生成的 mediamtx.yml（含摄像头密码），应在 tmpfs 上
 	RunDir string
+	// APKPath 是镜像内置的 Android App（docs/05 §3.6），由 /download/android 提供
+	APKPath string
 }
 
 func FromEnv() (Config, error) {
@@ -51,9 +53,10 @@ func parse(getenv func(string) string) (Config, error) {
 		MediaMTX:      "mediamtx",
 		FFmpeg:        "ffmpeg",
 		RunDir:        "/run/easyeye",
+		APKPath:       "/usr/share/easyeye/easyeye.apk",
 	}
 	for key, dst := range map[string]*string{
-		"EASYEYE_MEDIAMTX": &c.MediaMTX, "EASYEYE_FFMPEG": &c.FFmpeg, "EASYEYE_RUN_DIR": &c.RunDir,
+		"EASYEYE_MEDIAMTX": &c.MediaMTX, "EASYEYE_FFMPEG": &c.FFmpeg, "EASYEYE_RUN_DIR": &c.RunDir, "EASYEYE_APK": &c.APKPath,
 	} {
 		if v := getenv(key); v != "" {
 			*dst = v

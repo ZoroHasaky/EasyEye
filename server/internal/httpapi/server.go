@@ -66,6 +66,8 @@ type Deps struct {
 	Storage StorageManager
 	// DefaultTimezone 是初始化向导中预填的家庭时区，取容器的 TZ
 	DefaultTimezone string
+	// APKPath 是镜像内置的 Android App，由 /download/android 提供；文件不存在时不提供
+	APKPath string
 }
 
 // Server 实现由 api/openapi.yaml 生成的 StrictServerInterface。
@@ -84,6 +86,7 @@ type Server struct {
 	authz           *authz.Checker
 	defaultTimezone string
 	local           sysinfo.LocalPrefixes
+	apkPath         string
 }
 
 func NewServer(d Deps) *Server {
@@ -92,7 +95,7 @@ func NewServer(d Deps) *Server {
 		tz = "Asia/Shanghai"
 	}
 	s := &Server{db: d.DB, auth: d.Auth, cameras: d.Cameras, engine: d.Engine, identity: d.Identity, log: d.Log,
-		recordingsDir: d.RecordingsDir, liveRecordings: d.LiveRecordings, storage: d.Storage, defaultTimezone: tz}
+		recordingsDir: d.RecordingsDir, liveRecordings: d.LiveRecordings, storage: d.Storage, defaultTimezone: tz, apkPath: d.APKPath}
 	s.hub = &hub{s: s, conns: map[*wsConn]struct{}{}}
 	s.authz = authz.NewChecker(d.DB.Queries(), d.Log)
 	d.Auth.SetOnUsersChanged(s.onUsersChanged)
@@ -119,6 +122,11 @@ func (s *Server) GetSystemInfo(ctx context.Context, req GetSystemInfoRequestObje
 		PublicKey:     s.identity.PublicKeyBase64(),
 		Fingerprint:   s.identity.Fingerprint,
 		Connection:    s.connection(ctx),
+		MinAppVersion: ptr(MinAppVersion),
+	}
+	// 内置的 APK 与服务器一起构建，版本号相同（docs/07 §1）
+	if s.apkAvailable() {
+		info.AppVersion = ptr(version.Version)
 	}
 	if req.Params.Nonce != nil {
 		sig, err := s.identity.SignNonce(*req.Params.Nonce)
@@ -300,6 +308,7 @@ func NewRouter(s *Server, trustedProxies []netip.Prefix) http.Handler {
 	r.Use(httpx.RealIP(trustedProxies), httpx.AccessLog(s.log), httpx.Recover(s.log), httpx.SecurityHeaders)
 	r.MethodNotAllowed(methodNotAllowed)
 	r.Get("/healthz", s.healthz)
+	r.Get("/download/android", s.downloadAndroid)
 
 	r.Route(basePath, func(api chi.Router) {
 		api.Use(httpx.LimitBody(maxBodyBytes), noStore, withHost)

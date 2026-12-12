@@ -187,7 +187,7 @@ func serve() error {
 
 	server := httpapi.NewServer(httpapi.Deps{
 		DB: database, Auth: authSvc, Cameras: cameras, Engine: eng, Identity: ident, Log: log,
-		RecordingsDir: cfg.RecordingsDir, LiveRecordings: indexer, Storage: storage, DefaultTimezone: os.Getenv("TZ"),
+		RecordingsDir: cfg.RecordingsDir, LiveRecordings: indexer, Storage: storage, DefaultTimezone: os.Getenv("TZ"), APKPath: cfg.APKPath,
 	})
 	motions.OnChange(server.NotifyMotion)
 	srv := &http.Server{

@@ -14,6 +14,16 @@ fun interface InfoProbe {
         server: ServerRecord,
         timeoutMs: Long,
     ): ProbeResult?
+
+    enum class Verdict { OK, UNREACHABLE, MISMATCH }
+}
+
+/** 添加地址时的校验：区分连不上和不是这台服务器（docs/05 §3.2 地址管理） */
+fun interface AddressVerifier {
+    suspend fun verify(
+        address: String,
+        server: ServerRecord,
+    ): InfoProbe.Verdict
 }
 
 data class ProbeResult(
@@ -22,6 +32,9 @@ data class ProbeResult(
     val name: String,
     val version: String,
     val apiVersion: Int,
+    /** 服务器内置的 App 版本，可从 /download/android 下载；没有内置时为 null（docs/05 §3.6） */
+    val appVersion: String? = null,
+    val minAppVersion: String? = null,
 )
 
 /**

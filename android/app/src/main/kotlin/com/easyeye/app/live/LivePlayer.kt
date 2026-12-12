@@ -98,15 +98,24 @@ class LivePlayer(
 
     val state: State get() = machine.state
 
+    /**
+     * 开始播放。[webRtcFailedBefore] 为 true 时当前地址上 WebRTC 之前没能出画面（例如只有 HTTPS 反代），
+     * 直接用 LL-HLS（docs/05 §3.2）。
+     */
     fun play(
         cameraId: Long,
         stream: Stream,
+        webRtcFailedBefore: Boolean = false,
     ) {
         stop()
         this.cameraId = cameraId
         this.stream = stream
+        machine.preferHls(webRtcFailedBefore)
         start()
     }
+
+    /** WebRTC 在当前地址上没能出画面时调用，由页面记下这个地址 */
+    var onWebRtcFailed: () -> Unit = {}
 
     fun setMuted(value: Boolean) {
         muted = value
@@ -187,6 +196,7 @@ class LivePlayer(
 
     private fun rtcFailed() {
         if (machine.onWebRtcFailed(unavailable = !rtcAvailable)) {
+            if (rtcAvailable) onWebRtcFailed()
             cancelTimers()
             startHls()
         }

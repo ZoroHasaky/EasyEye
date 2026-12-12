@@ -39,6 +39,8 @@ import kotlinx.serialization.Contextual
  * @param fingerprint 公钥指纹，SPKI DER 的 SHA-256，64 位小写十六进制。界面显示前 16 位，每 4 位一组
  * @param connection
  * @param signature 请求带 nonce 时才有。对 UTF-8 字符串 `easyeye-info-v1|<nonce>|<serverId>` 的 ECDSA P-256 SHA-256 签名， ASN.1 DER 编码后再 Base64 编码。nonce 取请求中的原值 
+ * @param appVersion 镜像内置的 Android App 版本号（与服务器版本相同），可从 /download/android 下载。没有内置 APK 时省略（docs/05 §3.6）
+ * @param minAppVersion 服务器要求的 App 最低版本，App 低于它时提示更新
  */
 @Serializable
 
@@ -77,7 +79,15 @@ data class SystemInfo (
 
     /* 请求带 nonce 时才有。对 UTF-8 字符串 `easyeye-info-v1|<nonce>|<serverId>` 的 ECDSA P-256 SHA-256 签名， ASN.1 DER 编码后再 Base64 编码。nonce 取请求中的原值  */
     @SerialName(value = "signature")
-    val signature: kotlin.String? = null
+    val signature: kotlin.String? = null,
+
+    /* 镜像内置的 Android App 版本号（与服务器版本相同），可从 /download/android 下载。没有内置 APK 时省略（docs/05 §3.6） */
+    @SerialName(value = "appVersion")
+    val appVersion: kotlin.String? = null,
+
+    /* 服务器要求的 App 最低版本，App 低于它时提示更新 */
+    @SerialName(value = "minAppVersion")
+    val minAppVersion: kotlin.String? = null
 
 ) {
 

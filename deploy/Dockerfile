@@ -45,7 +45,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=mediamtx /usr/local/bin/mediamtx /usr/local/bin/mediamtx
 COPY --from=server /out/easyeye /usr/local/bin/easyeye
-# APK 打包进镜像供 /download/android 下载，在 M3-A6 接入发布流水线后加入
+# 内置的 Android App，供 /download/android 下载（deploy/apk/README.md）。没有 APK 时这个目录里只有说明文件
+COPY deploy/apk/ /usr/share/easyeye/
 ENV EASYEYE_DATA_DIR=/data EASYEYE_RECORDINGS_DIR=/recordings
 VOLUME ["/data", "/recordings"]
 # 默认以非 root 运行；compose 中用 PUID/PGID 覆盖（docs/04 §9）

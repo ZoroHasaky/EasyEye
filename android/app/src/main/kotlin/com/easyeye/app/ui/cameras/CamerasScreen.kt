@@ -18,22 +18,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,7 +37,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,11 +68,10 @@ fun CamerasScreen(
     isAdmin: Boolean,
     onRoom: (Long?) -> Unit,
     onRetry: () -> Unit,
-    onLogout: () -> Unit,
     onOpen: (Camera) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Header(list, conn, onRetry, onLogout)
+        Header(list, conn, onRetry)
         val rooms = list.usedRooms
         if (rooms.isNotEmpty()) {
             LazyRow(
@@ -125,10 +116,7 @@ private fun Header(
     list: CameraList,
     conn: Connection,
     onRetry: () -> Unit,
-    onLogout: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -153,35 +141,6 @@ private fun Header(
                 }
             }
         }
-        Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.testTag("menu")) {
-                Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.cams_menu))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.logout)) },
-                    onClick = {
-                        menu = false
-                        confirm = true
-                    },
-                    modifier = Modifier.testTag("logout"),
-                )
-            }
-        }
-    }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.logout)) },
-            text = { Text(stringResource(R.string.logout_confirm)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    onLogout()
-                }, modifier = Modifier.testTag("logout-ok")) { Text(stringResource(R.string.logout)) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
-        )
     }
 }
 

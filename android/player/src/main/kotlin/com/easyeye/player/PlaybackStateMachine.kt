@@ -121,6 +121,15 @@ class PlaybackStateMachine {
         return true
     }
 
+    /**
+     * 当前地址上 WebRTC 之前已经失败过（docs/05 §3.2）：直接用 LL-HLS，不再等超时。
+     * 提示与 WebRTC 失败时相同。换了地址时由调用方新建状态机或传 false。
+     */
+    fun preferHls(on: Boolean) {
+        preferHls = on
+        fallback = if (on) fallback ?: Fallback.WEBRTC_FAILED else null
+    }
+
     fun stop() {
         state = State.Idle
         attempt = 0
