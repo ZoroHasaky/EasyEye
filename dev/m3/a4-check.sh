@@ -17,8 +17,25 @@ by_text() { dump | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | cent
 by_id() { dump | grep -oE "resource-id=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | center; }
 tap_text() { local p; p=$(by_text "$1"); [ -n "$p" ] && $ADB shell input tap $p; }
 tap_id() { local p; p=$(by_id "$1"); [ -n "$p" ] && $ADB shell input tap $p; }
-# 切换摄像头列表在页面下方，先滚动到底
-switch_to() { $ADB shell input swipe 1000 1100 1000 300 300; sleep 1; tap_id "switch-$1"; }
+# 切换摄像头的一行在页面下方，先滚动到底。手机上一屏放不下所有摄像头：把这一行滑回开头，再向左找。
+# 平板横屏是双栏，没有这一行，点左栏的摄像头卡片
+switch_to() {
+  local b y x0 y0 x1 y1
+  $ADB shell input swipe 1000 1100 1000 300 300; sleep 1
+  y=$(dump | grep -oE 'resource-id="switch-[0-9]+"[^>]*bounds="[^"]*"' | head -1 | center | awk '{print $2}')
+  if [ -z "$y" ]; then tap_id "camera-$1"; return; fi
+  $ADB shell input swipe 300 "$y" 1000 "$y" 200; $ADB shell input swipe 300 "$y" 1000 "$y" 200; sleep 1
+  for _ in 1 2 3 4 5 6; do
+    b=$(dump | grep -oE "resource-id=\"switch-$1\"[^>]*bounds=\"[^\"]*\"" | head -1 |
+      sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+    read -r x0 y0 x1 y1 <<< "$b"
+    # 露出一半以上才点，只露出一条边时容易点偏
+    if [ -n "$b" ] && [ $(( x1 - x0 )) -ge 200 ]; then
+      $ADB shell input tap $(( (x0 + x1) / 2 )) $(( (y0 + y1) / 2 )); return
+    fi
+    $ADB shell input swipe 900 "$y" 400 "$y" 300; sleep 1
+  done
+}
 shot() { $ADB exec-out screencap -p > "$OUT/$1.png"; }
 # 预览页上的提示文字（连接中、离线等），没有时为空
 overlay() { dump | grep -oE '<node[^>]*resource-id="overlay"[^>]*>' | grep -oE 'text="[^"]*"' | head -1; }
@@ -73,7 +90,8 @@ log "客厅出画面: $(wait_playing) ms"
 
 log "全屏"
 tap_id fullscreen; sleep 3
-# 手机上全屏会转成横屏；平板上只隐藏按钮区。两种情况下截图按钮都不在界面上
+# 手机上全屏会转成横屏，平板上画面占满窗口。全屏时操作在画面右侧的深色栏里（fs-snapshot 等），
+# 下方的快捷操作（snapshot 等）不在界面上
 log "全屏后: $($ADB shell dumpsys window | grep -oE 'mCurrentRotation=[^ ]+' | head -1); 截图按钮: $(by_id snapshot)"
 shot 04-fullscreen
 $ADB shell input keyevent 4; sleep 3

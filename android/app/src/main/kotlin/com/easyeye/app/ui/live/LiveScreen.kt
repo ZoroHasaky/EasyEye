@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.easyeye.app.ui.live
 
 import android.Manifest
@@ -5,11 +7,9 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,28 +18,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,14 +53,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -74,6 +73,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.easyeye.api.models.Camera
+import com.easyeye.api.models.VideoInfo
 import com.easyeye.app.R
 import com.easyeye.app.di.ServerHttpEntryPoint
 import com.easyeye.app.live.Gallery
@@ -83,9 +83,36 @@ import com.easyeye.app.live.PlayerUi
 import com.easyeye.app.live.Stream
 import com.easyeye.app.net.ApiError
 import com.easyeye.app.net.ApiHost
+import com.easyeye.app.ui.components.DockButton
+import com.easyeye.app.ui.components.DockDivider
+import com.easyeye.app.ui.components.EmptyState
+import com.easyeye.app.ui.components.FlatCard
+import com.easyeye.app.ui.components.Hairline
+import com.easyeye.app.ui.components.HudPill
+import com.easyeye.app.ui.components.InfoRow
+import com.easyeye.app.ui.components.OverlayIconButton
+import com.easyeye.app.ui.components.OverlayPill
+import com.easyeye.app.ui.components.SectionHeader
+import com.easyeye.app.ui.components.SideDock
+import com.easyeye.app.ui.components.StatusPill
+import com.easyeye.app.ui.components.SwitchRow
+import com.easyeye.app.ui.components.Toaster
+import com.easyeye.app.ui.components.Tone
+import com.easyeye.app.ui.components.ToolTile
+import com.easyeye.app.ui.components.TopBar
+import com.easyeye.app.ui.components.VideoCorners
+import com.easyeye.app.ui.components.VideoStatus
+import com.easyeye.app.ui.components.isTablet
+import com.easyeye.app.ui.components.windowSize
 import com.easyeye.app.ui.onboarding.errorText
+import com.easyeye.app.ui.theme.LocalPalette
+import com.easyeye.app.ui.theme.PlayerPalette
+import com.easyeye.app.ui.theme.Radius
+import com.easyeye.app.ui.theme.Space
+import com.easyeye.app.ui.theme.StatusColor
 import com.easyeye.player.PlaybackStateMachine.Fallback
 import com.easyeye.player.PlaybackStateMachine.State
+import com.easyeye.player.PlaybackStateMachine.Transport
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,43 +120,54 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-private val RecordingRed = Color(0xFFE5484D)
+/** 平板上页面内容的最大宽度，居中显示 */
+private val ContentMaxWidth = 760.dp
 
-/** 实时预览（design/mockups app-a2；横屏全屏 app-a6）。 */
+/**
+ * 实时预览（docs/05 §3.4）：画面是一张圆角卡片，下面是快捷操作、摄像头设置（管理员）和切换摄像头。
+ * 全屏时画面占满屏幕，操作在右侧的深色栏里。[onBack] 为 null 时页面嵌在主页的右栏里（平板双栏），
+ * 不显示返回按钮和切换摄像头，全屏时用 [onFullscreen] 通知主页隐藏列表和导航栏。
+ */
 @Composable
 fun LiveScreen(
-    onBack: () -> Unit,
+    cameraId: Long,
+    onBack: (() -> Unit)?,
     onSwitch: (Long) -> Unit,
     onPlayback: (Long) -> Unit,
+    onFullscreen: (Boolean) -> Unit = {},
     vm: LiveViewModel = hiltViewModel(),
 ) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
+    val embedded = onBack == null
+    val latest by remember(vm, cameraId) { vm.uiFor(cameraId) }.collectAsStateWithLifecycle()
+    // 刚换摄像头时可能还是上一台的状态，不显示
+    val ui = if (latest.cameraId == cameraId) latest else LiveUi()
     val list by vm.cameras.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
-    val config = LocalConfiguration.current
+    val palette = LocalPalette.current
     // 手机横屏时全屏（docs/05 §3.4）。平板横屏是常态，显示正常布局，全屏只由按钮切换
-    val phone = config.smallestScreenWidthDp < 600
+    val phone = !isTablet()
     var tabletFullscreen by rememberSaveable { mutableStateOf(false) }
-    val landscape = if (phone) config.orientation == Configuration.ORIENTATION_LANDSCAPE else tabletFullscreen
+    val fullscreen = if (phone) LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE else tabletFullscreen
 
     var pui by remember { mutableStateOf(PlayerUi()) }
     val http = remember { EntryPointAccessors.fromApplication(context.applicationContext, ServerHttpEntryPoint::class.java).serverHttp() }
     val player = remember { LivePlayer(context, http) { pui = it } }
     DisposableEffect(Unit) { onDispose { player.release() } }
 
-    val cam = ui.camera
+    // 摄像头直接从列表里取：换摄像头后的第一帧就有，不用等 ViewModel 的状态更新
+    val cam = list.cameras.firstOrNull { it.id == cameraId }
     val plan = ui.plan
     player.firstFrameTimeoutMs = if (ui.lan) 5_000 else 8_000
     // 画面在页面可见时播放，进入后台时关闭（docs/05 §3.5）
     var visible by remember { mutableStateOf(false) }
     LifecycleStartEffect(Unit) {
-        vm.onStart()
+        vm.onStart(ownList = !embedded)
         visible = true
         onStopOrDispose {
             visible = false
-            vm.onStop()
+            vm.onStop(ownList = !embedded)
             player.stop()
         }
     }
@@ -147,7 +185,7 @@ fun LiveScreen(
     message?.let {
         val text = messageText(it)
         LaunchedEffect(it) {
-            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            Toaster.show(text, Msg.tone(it))
             vm.clearMessage()
         }
     }
@@ -177,12 +215,12 @@ fun LiveScreen(
         if (needs) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else save()
     }
 
-    // 横屏时全屏沉浸（docs/05 §3.4）
-    DisposableEffect(landscape) {
+    // 全屏时隐藏系统栏（docs/05 §3.4）
+    DisposableEffect(fullscreen) {
         val window = activity?.window
         if (window != null) {
             val ctl = WindowCompat.getInsetsController(window, window.decorView)
-            if (landscape) {
+            if (fullscreen) {
                 ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 ctl.hide(WindowInsetsCompat.Type.systemBars())
             } else {
@@ -196,69 +234,105 @@ fun LiveScreen(
     val toggleFullscreen = {
         if (phone) {
             activity?.requestedOrientation =
-                if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             tabletFullscreen = !tabletFullscreen
         }
     }
-    BackHandler(enabled = landscape) { toggleFullscreen() }
-
-    val video: @Composable (Modifier) -> Unit = { mod ->
-        VideoBox(player, cam, pui, ui, landscape, onRetry = player::retryNow, onFullscreen = toggleFullscreen, modifier = mod)
-    }
+    BackHandler(enabled = fullscreen) { toggleFullscreen() }
+    val reportFullscreen by rememberUpdatedState(onFullscreen)
+    LaunchedEffect(fullscreen) { reportFullscreen(fullscreen) }
+    DisposableEffect(Unit) { onDispose { reportFullscreen(false) } }
 
     if (cam == null && list.loaded) {
-        Column(
-            Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(stringResource(R.string.live_gone))
-            TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(Space.Lg), contentAlignment = Alignment.Center) {
+            EmptyState(
+                R.drawable.ic_videocam_off,
+                stringResource(R.string.live_gone),
+                actionLabel = if (onBack != null) stringResource(R.string.back) else null,
+                onAction = onBack,
+            )
         }
         return
     }
 
     // 全屏和普通布局中，画面在组合树中的位置保持不变，只改变周围的内容和尺寸：
     // 播放器的 View 只能有一个父 View，位置变了 Compose 会先把它加到新位置，再从旧位置移除，导致崩溃
-    Column(Modifier.fillMaxSize()) {
-        if (!landscape) Header(cam, ui, onBack)
-        // 画面最高占屏幕的 55%，平板横屏时下方的按钮仍然可见：高度受限时缩小宽度，两侧留黑边。
-        // 尺寸必须满足约束：SurfaceView 不受 Compose 裁剪，超出的部分会盖住标题和按钮
-        Box(
-            Modifier.fillMaxWidth().then(if (landscape) Modifier.weight(1f) else Modifier).background(Color.Black),
-            contentAlignment = Alignment.Center,
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(if (fullscreen) PlayerPalette.canvas else palette.canvas)
+            .then(if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (!fullscreen) TopBar(cam?.name.orEmpty(), subtitle = statusLine(cam, ui), onBack = onBack)
+        Row(
+            if (fullscreen) {
+                Modifier
+                    .weight(
+                        1f,
+                    ).fillMaxWidth()
+            } else {
+                Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = Space.Lg)
+            },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            video(
-                if (landscape) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier.heightIn(max = (config.screenHeightDp * 0.55f).dp).aspectRatio(16f / 9f)
-                },
-            )
-        }
-        if (landscape) return@Column
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Control(R.drawable.ic_photo_camera, stringResource(R.string.live_snapshot), tag = "snapshot", onClick = snapshot)
-                Control(
-                    if (ui.muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
-                    stringResource(if (ui.muted) R.string.live_muted else R.string.live_sound_on),
-                    tag = "mute",
-                    onClick = vm::toggleMuted,
+            Box(Modifier.weight(1f).then(if (fullscreen) Modifier.fillMaxHeight() else Modifier), contentAlignment = Alignment.Center) {
+                // 画面最高占窗口的 55%，平板横屏时下方的按钮仍然可见：高度受限时缩小宽度。
+                // 尺寸必须满足约束：SurfaceView 不受 Compose 裁剪，超出的部分会盖住标题和按钮
+                VideoBox(
+                    player = player,
+                    cam = cam,
+                    pui = pui,
+                    ui = ui,
+                    fullscreen = fullscreen,
+                    onRetry = player::retryNow,
+                    onFullscreen = toggleFullscreen,
+                    modifier =
+                        if (fullscreen) {
+                            Modifier.fillMaxSize()
+                        } else {
+                            Modifier.heightIn(max = windowSize().height * 0.55f).aspectRatio(16f / 9f)
+                        },
                 )
-                Control(
-                    R.drawable.ic_tune,
-                    stringResource(if (plan?.stream == Stream.SUB) R.string.live_sub else R.string.live_main),
-                    tag = "stream",
-                    active = true,
-                    enabled = cam != null && Playback.hasSub(cam),
-                    onClick = vm::toggleStream,
-                )
-                Control(R.drawable.ic_history, stringResource(R.string.live_playback), tag = "playback") { cam?.let { onPlayback(it.id) } }
             }
+            if (fullscreen) {
+                FullscreenDock(
+                    muted = ui.muted,
+                    sub = plan?.stream == Stream.SUB,
+                    canSwitchStream = cam != null && Playback.hasSub(cam),
+                    onSnapshot = snapshot,
+                    onMute = vm::toggleMuted,
+                    onStream = vm::toggleStream,
+                    onExit = toggleFullscreen,
+                )
+            }
+        }
+        if (fullscreen) return@Column
+        // 下方的内容滚动时不贴着画面
+        Spacer(Modifier.height(Space.Sm))
+        Column(
+            Modifier
+                .weight(1f)
+                .widthIn(max = ContentMaxWidth)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = Space.Lg, end = Space.Lg, top = Space.Sm, bottom = Space.Lg),
+            verticalArrangement = Arrangement.spacedBy(Space.Md),
+        ) {
+            SectionHeader(stringResource(R.string.live_quick))
+            QuickTools(
+                muted = ui.muted,
+                sub = plan?.stream == Stream.SUB,
+                canSwitchStream = cam != null && Playback.hasSub(cam),
+                onSnapshot = snapshot,
+                onMute = vm::toggleMuted,
+                onStream = vm::toggleStream,
+                onPlayback = { cam?.let { onPlayback(it.id) } },
+            )
             if (ui.isAdmin && cam != null) AdminSettings(cam, ui.saving, vm::setRecording, vm::setMotion)
-            Switcher(list.cameras, cam?.id, onSwitch)
+            if (cam != null) InfoCard(cam, ui)
+            if (!embedded) Switcher(list.cameras, cameraId, onSwitch)
         }
     }
 }
@@ -269,6 +343,13 @@ private object Msg {
     const val SAVE_FAILED = "save_failed"
     const val NO_FRAME = "no_frame"
     const val STORAGE_DENIED = "storage_denied"
+
+    fun tone(code: String): Tone =
+        when (code) {
+            SAVED -> Tone.SUCCESS
+            NO_FRAME -> Tone.WARNING
+            else -> Tone.DANGER
+        }
 }
 
 @Composable
@@ -282,50 +363,46 @@ private fun messageText(code: String): String =
     }
 
 @Composable
-private fun Header(
+private fun statusText(cam: Camera?): String? {
+    val status = cam?.status
+    return when {
+        cam == null -> null
+        !cam.enabled -> stringResource(R.string.cams_disabled)
+        status?.recording == true -> stringResource(R.string.cams_recording)
+        status?.online == true -> stringResource(R.string.cams_online_not_recording)
+        status != null -> stringResource(R.string.cams_offline)
+        else -> null
+    }
+}
+
+/** 标题下的一行：摄像头状态和连接方式 */
+@Composable
+private fun statusLine(
     cam: Camera?,
     ui: LiveUi,
-    onBack: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
-            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
-        }
-        Column(Modifier.padding(start = 4.dp)) {
-            Text(
-                cam?.name.orEmpty(),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val status = cam?.status
-            val recording = status?.recording == true
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (recording) Box(Modifier.size(7.dp).background(RecordingRed, CircleShape))
-                val parts =
-                    listOfNotNull(
-                        when {
-                            cam?.enabled == false -> stringResource(R.string.cams_disabled)
-                            recording -> stringResource(R.string.cams_recording)
-                            status?.online == true -> stringResource(R.string.cams_online_not_recording)
-                            status != null -> stringResource(R.string.cams_offline)
-                            else -> null
-                        },
-                        stringResource(if (ui.lan) R.string.cams_lan else R.string.cams_wan),
-                    )
-                Text(
-                    parts.joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(start = if (recording) 6.dp else 0.dp),
-                )
-            }
-        }
+): String = listOfNotNull(statusText(cam), stringResource(if (ui.lan) R.string.cams_lan else R.string.cams_wan)).joinToString(" · ")
+
+private fun codecLabel(codec: VideoInfo.Codec): String =
+    when (codec) {
+        VideoInfo.Codec.H264 -> "H.264"
+        VideoInfo.Codec.H265 -> "H.265"
     }
+
+/** 这一路码流的分辨率、编码和帧率，例如 2560×1440 · H.265 · 25 fps；没有连接测试结果时为 null */
+private fun videoSummary(
+    cam: Camera,
+    stream: Stream,
+    fps: Boolean = false,
+): String? {
+    val v = (if (stream == Stream.SUB) cam.streamInfo.sub else cam.streamInfo.main)?.video ?: return null
+    return listOfNotNull(
+        "${v.width}×${v.height}",
+        codecLabel(v.codec),
+        v.fps
+            .takeIf {
+                fps && it > 0
+            }?.let { "${it.toInt()} fps" },
+    ).joinToString(" · ")
 }
 
 @Composable
@@ -334,14 +411,15 @@ private fun VideoBox(
     cam: Camera?,
     pui: PlayerUi,
     ui: LiveUi,
-    landscape: Boolean,
+    fullscreen: Boolean,
     onRetry: () -> Unit,
     onFullscreen: () -> Unit,
     modifier: Modifier,
 ) {
+    val palette = LocalPalette.current
     val state = pui.state
     val fallback = pui.fallback
-    Box(modifier.testTag("video")) {
+    Box(modifier.background(PlayerPalette.canvas).testTag("video")) {
         AndroidView({ player.view }, Modifier.fillMaxSize())
         val plan = ui.plan
         val overlay: String? =
@@ -367,25 +445,14 @@ private fun VideoBox(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Column(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val busy = state == State.WebRtcConnecting || state == State.HlsConnecting || state is State.Reconnecting
-                if (busy &&
-                    cam?.enabled != false
-                ) {
-                    CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 2.5.dp)
-                }
-                Text(
-                    overlay,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp).testTag("overlay"),
-                )
-                if (state is State.Error) TextButton(onClick = onRetry) { Text(stringResource(R.string.retry), color = Color.White) }
-            }
+            val busy = state == State.WebRtcConnecting || state == State.HlsConnecting || state is State.Reconnecting
+            VideoStatus(
+                overlay,
+                loading = busy && cam?.enabled != false,
+                textTag = "overlay",
+                actionLabel = if (state is State.Error) stringResource(R.string.retry) else null,
+                onAction = onRetry,
+            )
         }
         // 提示：H.265 改用子码流、改用 LL-HLS、子码流没有声音
         val hint =
@@ -405,92 +472,118 @@ private fun VideoBox(
             Text(
                 hint,
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 modifier =
                     Modifier
                         .align(Alignment.BottomStart)
-                        .padding(12.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                        .padding(start = 12.dp, bottom = 12.dp, end = 64.dp)
+                        .background(Color(0x9E000000), RoundedCornerShape(Radius.Sm))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag("hint"),
             )
         }
-        if (plan != null) {
-            Text(
-                stringResource(if (plan.stream == Stream.SUB) R.string.live_sub else R.string.live_main),
-                color = Color.White,
-                fontSize = 14.sp,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+        Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (fullscreen) OverlayPill(cam?.name.orEmpty(), fontSize = 12)
+            if (cam?.status?.recording == true) OverlayPill(stringResource(R.string.cams_recording), dot = StatusColor.Recording)
+        }
+        if (cam != null && plan != null) {
+            val transport =
+                when ((state as? State.Playing)?.transport) {
+                    Transport.WEBRTC -> "WebRTC"
+                    Transport.HLS -> "LL-HLS"
+                    null -> null
+                }
+            val quality = stringResource(if (plan.stream == Stream.SUB) R.string.live_sub else R.string.live_main)
+            HudPill(
+                listOfNotNull(quality, videoSummary(cam, plan.stream), transport).joinToString(" · "),
+                Modifier.align(Alignment.TopEnd).padding(12.dp),
             )
         }
-        if (landscape) {
-            Text(
-                cam?.name.orEmpty(),
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+        if (!fullscreen) {
+            OverlayIconButton(
+                R.drawable.ic_fullscreen,
+                contentDescription = stringResource(R.string.live_fullscreen),
+                onClick = onFullscreen,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).testTag("fullscreen"),
             )
-        }
-        IconButton(
-            onClick = onFullscreen,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                    .testTag("fullscreen"),
-        ) {
-            Icon(
-                painterResource(if (landscape) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen),
-                contentDescription = stringResource(if (landscape) R.string.live_exit_fullscreen else R.string.live_fullscreen),
-                tint = Color.White,
-            )
+            VideoCorners(Radius.Xl, palette.canvas, palette.line)
         }
     }
 }
 
+/** 全屏时画面右侧的操作栏 */
 @Composable
-private fun Control(
-    @DrawableRes icon: Int,
-    label: String,
-    tag: String,
-    active: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
+private fun FullscreenDock(
+    muted: Boolean,
+    sub: Boolean,
+    canSwitchStream: Boolean,
+    onSnapshot: () -> Unit,
+    onMute: () -> Unit,
+    onStream: () -> Unit,
+    onExit: () -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(76.dp)) {
-        Surface(
-            onClick = onClick,
-            enabled = enabled,
-            shape = CircleShape,
-            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-            shadowElevation = 1.dp,
-            modifier = Modifier.size(60.dp).testTag(tag),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painterResource(icon),
-                    contentDescription = null,
-                    tint =
-                        when {
-                            !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                            active -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                )
-            }
+    SideDock(atEnd = true) {
+        val slot = Modifier.weight(1f).fillMaxWidth()
+        DockButton(R.drawable.ic_photo_camera, stringResource(R.string.live_snapshot), onSnapshot, slot.testTag("fs-snapshot"))
+        DockDivider()
+        DockButton(
+            if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+            stringResource(if (muted) R.string.live_muted else R.string.live_sound_on),
+            onMute,
+            slot.testTag("fs-mute"),
+            active = !muted,
+        )
+        DockDivider()
+        DockButton(
+            if (sub) R.drawable.ic_sd else R.drawable.ic_hd,
+            stringResource(if (sub) R.string.live_sub else R.string.live_main),
+            onStream,
+            slot.testTag("fs-stream"),
+            enabled = canSwitchStream,
+        )
+        DockDivider()
+        DockButton(R.drawable.ic_fullscreen_exit, stringResource(R.string.live_exit_fullscreen), onExit, slot.testTag("fs-exit"))
+    }
+}
+
+/** 快捷操作：截图、声音、画质、回放，两列磁贴 */
+@Composable
+private fun QuickTools(
+    muted: Boolean,
+    sub: Boolean,
+    canSwitchStream: Boolean,
+    onSnapshot: () -> Unit,
+    onMute: () -> Unit,
+    onStream: () -> Unit,
+    onPlayback: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile(
+                R.drawable.ic_photo_camera,
+                stringResource(R.string.live_snapshot),
+                onSnapshot,
+                Modifier.weight(1f).testTag("snapshot"),
+            )
+            ToolTile(
+                if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                stringResource(if (muted) R.string.live_muted else R.string.live_sound_on),
+                onMute,
+                Modifier.weight(1f).testTag("mute"),
+                highlighted = !muted,
+            )
         }
-        Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolTile(
+                if (sub) R.drawable.ic_sd else R.drawable.ic_hd,
+                stringResource(if (sub) R.string.live_sub else R.string.live_main),
+                onStream,
+                Modifier.weight(1f).testTag("stream"),
+                enabled = canSwitchStream,
+            )
+            ToolTile(R.drawable.ic_history, stringResource(R.string.live_playback), onPlayback, Modifier.weight(1f).testTag("playback"))
+        }
     }
 }
 
@@ -502,93 +595,107 @@ private fun AdminSettings(
     onRecord: (Boolean) -> Unit,
     onMotion: (Boolean) -> Unit,
 ) {
-    Row(Modifier.padding(start = 20.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.live_settings), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            stringResource(R.string.live_admin),
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier =
-                Modifier
-                    .padding(start = 8.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+    SectionHeader(stringResource(R.string.live_settings), trailing = { StatusPill(stringResource(R.string.live_admin), Tone.MUTED) })
+    FlatCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.Lg, vertical = Space.Xs)) {
+        SwitchRow(
+            stringResource(R.string.live_record),
+            cam.recordEnabled,
+            onRecord,
+            subtitle = stringResource(R.string.live_record_sub, cam.retentionDays),
+            icon = R.drawable.ic_videocam,
+            enabled = !saving,
+            tag = "record",
         )
-    }
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-    ) {
-        Column {
-            SettingRow(
-                R.drawable.ic_videocam,
-                stringResource(R.string.live_record),
-                stringResource(R.string.live_record_sub, cam.retentionDays),
-                cam.recordEnabled,
-                !saving,
-                "record",
-                onRecord,
-            )
-            HorizontalDivider()
-            SettingRow(
-                R.drawable.ic_motion,
-                stringResource(R.string.live_motion),
-                stringResource(R.string.live_motion_sub, cam.motionSensitivity, cam.motionMasks.size),
-                cam.motionEnabled,
-                !saving,
-                "motion",
-                onMotion,
-            )
-        }
+        Hairline()
+        SwitchRow(
+            stringResource(R.string.live_motion),
+            cam.motionEnabled,
+            onMotion,
+            subtitle = stringResource(R.string.live_motion_sub, cam.motionSensitivity, cam.motionMasks.size),
+            icon = R.drawable.ic_motion,
+            enabled = !saving,
+            tag = "motion",
+        )
     }
 }
 
+/** 摄像头的状态、码流和连接方式 */
 @Composable
-private fun SettingRow(
-    @DrawableRes icon: Int,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean,
-    tag: String,
-    onChange: (Boolean) -> Unit,
+private fun InfoCard(
+    cam: Camera,
+    ui: LiveUi,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(icon), contentDescription = null)
-        Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(title, fontSize = 17.sp)
-            Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlatCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = Space.Lg, vertical = Space.Xs)) {
+        val status = cam.status
+        val (label, tone) =
+            when {
+                !cam.enabled -> stringResource(R.string.cams_disabled) to Tone.MUTED
+                status == null -> stringResource(R.string.cams_waiting) to Tone.WARNING
+                status.recording -> stringResource(R.string.cams_recording) to Tone.DANGER
+                status.online -> stringResource(R.string.cams_online_not_recording) to Tone.SUCCESS
+                else -> stringResource(R.string.cams_offline) to Tone.MUTED
+            }
+        InfoRow(stringResource(R.string.live_info_status), icon = R.drawable.ic_videocam, trailing = { StatusPill(label, tone) })
+        videoSummary(cam, Stream.MAIN, fps = true)?.let {
+            Hairline()
+            InfoRow(stringResource(R.string.live_info_main), icon = R.drawable.ic_hd, value = it)
         }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.testTag(tag))
+        videoSummary(cam, Stream.SUB, fps = true)?.let {
+            Hairline()
+            InfoRow(stringResource(R.string.live_info_sub), icon = R.drawable.ic_sd, value = it)
+        }
+        Hairline()
+        InfoRow(
+            stringResource(R.string.live_info_connection),
+            icon = if (ui.lan) R.drawable.ic_lan else R.drawable.ic_public,
+            value = stringResource(if (ui.lan) R.string.cams_lan else R.string.cams_wan),
+        )
     }
 }
+
+/** 向左右各伸出 [by]，抵消父布局的左右留白 */
+private fun Modifier.bleed(by: Dp): Modifier =
+    layout { measurable, constraints ->
+        val extra = by.roundToPx() * 2
+        val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
+        layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+    }
 
 @Composable
 private fun Switcher(
     cameras: List<Camera>,
-    current: Long?,
+    current: Long,
     onSwitch: (Long) -> Unit,
 ) {
     if (cameras.size < 2) return
-    Text(
-        stringResource(R.string.live_switch),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
-    )
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val palette = LocalPalette.current
+    SectionHeader(stringResource(R.string.live_switch))
+    // 摄像头多时一屏放不下：打开时让当前这台和它前面的一台在可见范围内
+    val index = cameras.indexOfFirst { it.id == current }
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (index - 1).coerceAtLeast(0))
+    // 这一行横向滚动时一直滑到屏幕边缘，不在页面的左右留白处被截断
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(horizontal = Space.Lg),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.bleed(Space.Lg),
+    ) {
         items(cameras, key = { it.id }) { c ->
             val selected = c.id == current
-            Column(Modifier.width(150.dp).clickable(enabled = !selected) { onSwitch(c.id) }.testTag("switch-${c.id}")) {
+            val shape = RoundedCornerShape(Radius.Md)
+            Column(
+                Modifier
+                    .width(150.dp)
+                    .clip(shape)
+                    .clickable(enabled = !selected) { onSwitch(c.id) }
+                    .testTag("switch-${c.id}"),
+            ) {
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF0D0F13))
-                        .then(
-                            if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier,
-                        ),
+                        .clip(shape)
+                        .background(palette.stage),
                 ) {
                     if (c.enabled && c.status?.online == true) {
                         AsyncImage(
@@ -598,14 +705,23 @@ private fun Switcher(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    // 描边画在截图之上
+                    Box(
+                        Modifier.matchParentSize().border(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) palette.primary else palette.line,
+                            shape,
+                        ),
+                    )
                 }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     c.name,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    fontSize = 13.sp,
+                    color = if (selected) palette.primaryText else palette.text,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }

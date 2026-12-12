@@ -1,21 +1,14 @@
 package com.easyeye.app.ui.playback
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,14 +18,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -44,15 +43,22 @@ import com.easyeye.app.playback.HomeTime
 import com.easyeye.app.playback.Jumps
 import com.easyeye.app.playback.Range
 import com.easyeye.app.playback.TimelineView
+import com.easyeye.app.ui.components.SegmentedControl
+import com.easyeye.app.ui.theme.LocalPalette
+import com.easyeye.app.ui.theme.PlayerPalette
+import com.easyeye.app.ui.theme.StatusColor
 import java.time.ZoneId
 import kotlin.math.abs
 
-private val RecordingColor = Color(0xFF9DB7EE)
-private val TrackColor = Color(0xFFE4E8EF)
-private val MotionColor = Color(0xFFE6A23C)
-private val PlayheadColor = Color(0xFFE5484D)
-private val TickColor = Color(0xFFB4BAC6)
-private val LabelColor = Color(0xFF7D8596)
+/** 时间轴的颜色：跟随主题；全屏时画在深色控制条上，用固定的深色 */
+private data class TimelineColors(
+    val track: Color,
+    val recording: Color,
+    val tick: Color,
+    val label: Color,
+) {
+    val playhead: Color get() = StatusColor.Recording
+}
 
 private object Gesture {
     /** 拖动超过这个距离算平移（放大后）或选时刻（24 小时档），否则松开时算点击 */
@@ -80,7 +86,15 @@ fun PlaybackTimeline(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     showZoom: Boolean = true,
+    onDark: Boolean = false,
 ) {
+    val palette = LocalPalette.current
+    val colors =
+        if (onDark) {
+            TimelineColors(PlayerPalette.surface, PlayerPalette.accent.copy(alpha = 0.55f), PlayerPalette.border, PlayerPalette.muted)
+        } else {
+            TimelineColors(palette.line, palette.primary.copy(alpha = 0.45f), palette.lineStrong, palette.muted)
+        }
     var view by remember(from, to) { mutableStateOf(TimelineView(from, to)) }
     var dragging by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(position) { if (position != null && dragging == null) view = view.follow(position) }
@@ -88,7 +102,7 @@ fun PlaybackTimeline(
     val seek by rememberUpdatedState(onSeek)
     val pos by rememberUpdatedState(position)
     val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = LabelColor)
+    val labelStyle = TextStyle(fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = colors.label)
 
     Column(modifier) {
         Canvas(
@@ -153,33 +167,18 @@ fun PlaybackTimeline(
                     }
                 },
         ) {
-            drawTimeline(view, recordings, motion, dragging ?: pos, zone, measurer, labelStyle)
+            drawTimeline(view, recordings, motion, dragging ?: pos, zone, measurer, labelStyle, colors)
         }
         if (!showZoom) return@Column
         Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ZOOM_LABELS.forEachIndexed { i, res ->
-                        val selected = view.zoom == i
-                        Text(
-                            stringResource(res),
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 15.sp,
-                            modifier =
-                                Modifier
-                                    .then(
-                                        if (selected) {
-                                            Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(9.dp))
-                                        } else {
-                                            Modifier
-                                        },
-                                    ).clickable { view = view.zoomTo(i, position ?: (view.viewStart + view.span / 2)) }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                                    .testTag("zoom-$i"),
-                        )
-                    }
-                }
-            }
+            SegmentedControl(
+                options = ZOOM_LABELS.indices.toList(),
+                selected = view.zoom,
+                label = { stringResource(ZOOM_LABELS[it]) },
+                onSelect = { view = view.zoomTo(it, position ?: (view.viewStart + view.span / 2)) },
+                modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
+                tagOf = { "zoom-$it" },
+            )
         }
     }
 }
@@ -187,7 +186,7 @@ fun PlaybackTimeline(
 private fun motionColor(peak: Double?): Color {
     // 峰值 0.01 → 浅；0.3 以上 → 最深（与 Web 一致）
     val k = (((peak ?: 0.2) - 0.01) / 0.29).coerceIn(0.0, 1.0)
-    return MotionColor.copy(alpha = (0.45 + k * 0.55).toFloat())
+    return StatusColor.Motion.copy(alpha = (0.45 + k * 0.55).toFloat())
 }
 
 @Suppress("LongParameterList")
@@ -197,22 +196,27 @@ private fun DrawScope.drawTimeline(
     motion: List<Range>,
     position: Long?,
     zone: ZoneId,
-    measurer: androidx.compose.ui.text.TextMeasurer,
+    measurer: TextMeasurer,
     labelStyle: TextStyle,
+    colors: TimelineColors,
 ) {
     val w = size.width
     val top = 4.dp.toPx()
     val trackH = 44.dp.toPx()
-    drawRect(TrackColor, Offset(0f, top), Size(w, trackH))
     val bar = { start: Long, end: Long, color: Color, y: Float, h: Float ->
         val x0 = (view.fractionOf(start) * w).coerceIn(0f, w)
         val x1 = (view.fractionOf(end) * w).coerceIn(0f, w)
         // 很短的片段也至少画 2 像素，否则看不见
         if (end > view.viewStart && start < view.viewEnd) drawRect(color, Offset(x0, y), Size((x1 - x0).coerceAtLeast(2f), h))
     }
-    recordings.forEach { bar(it.start, it.end, RecordingColor, top, trackH) }
-    // 移动片段画在录像条的下半部分，两者重叠时都能看到（与 Web 一致）
-    motion.forEach { bar(it.start - Jumps.MOTION_LEAD, it.end, motionColor(it.peak), top + trackH / 2, trackH / 2) }
+    // 轨道是圆角的，录像条和移动片段都裁在轨道里面
+    val track = Path().apply { addRoundRect(RoundRect(Rect(Offset(0f, top), Size(w, trackH)), CornerRadius(6.dp.toPx()))) }
+    clipPath(track) {
+        drawRect(colors.track, Offset(0f, top), Size(w, trackH))
+        recordings.forEach { bar(it.start, it.end, colors.recording, top, trackH) }
+        // 移动片段画在录像条的下半部分，两者重叠时都能看到（与 Web 一致）
+        motion.forEach { bar(it.start - Jumps.MOTION_LEAD, it.end, motionColor(it.peak), top + trackH / 2, trackH / 2) }
+    }
 
     // 刻度和标签。窄屏时标签间隔加倍
     val z = TimelineView.ZOOMS[view.zoom]
@@ -225,7 +229,7 @@ private fun DrawScope.drawTimeline(
     while (t <= view.viewEnd) {
         val x = view.fractionOf(t) * w
         val isLabel = (t - view.from) % labelEvery == 0L
-        drawLine(TickColor, Offset(x, tickTop), Offset(x, tickTop + (if (isLabel) 6 else 3).dp.toPx()), 1.dp.toPx())
+        drawLine(colors.tick, Offset(x, tickTop), Offset(x, tickTop + (if (isLabel) 6 else 3).dp.toPx()), 1.dp.toPx())
         if (isLabel) {
             val label = if (t >= view.to) "24:00" else HomeTime.hourMinute(t, zone)
             val layout = measurer.measure(label, labelStyle)
@@ -236,6 +240,6 @@ private fun DrawScope.drawTimeline(
     }
     if (position != null && position in view.viewStart..view.viewEnd) {
         val x = view.fractionOf(position) * w
-        drawRect(PlayheadColor, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), top * 2 + trackH))
+        drawRect(colors.playhead, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), top * 2 + trackH))
     }
 }

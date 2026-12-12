@@ -1,3 +1,6 @@
 <resources>
-    <style name="Theme.EasyEye" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- 界面全部由 Compose 绘制，这里只定窗口背景。系统栏的颜色和图标深浅在 MainActivity 中按 App 的主题设置 -->
+    <style name="Theme.EasyEye" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+    </style>
 </resources>
