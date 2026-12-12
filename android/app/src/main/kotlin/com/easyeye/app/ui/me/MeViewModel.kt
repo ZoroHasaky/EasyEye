@@ -21,10 +21,14 @@ import com.easyeye.app.server.Connection
 import com.easyeye.app.server.ConnectionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,12 +88,32 @@ class MeViewModel
 
         val appVersion: String = BuildConfig.VERSION_NAME
 
+        private var loadJob: Job? = null
+
+        /**
+         * 页面可见时加载账号和设备列表，并跟随当前地址（与摄像头列表相同）：App 刚启动、回到前台时正在
+         * 重新选择地址，这时发出的请求会直接失败。地址选好或换了之后再加载。
+         */
         fun onStart() {
-            viewModelScope.launch {
-                (call(json) { auth.getMe() } as? ApiResult.Ok)?.let { r -> _ui.update { it.copy(user = r.value) } }
+            if (loadJob?.isActive != true) {
+                loadJob =
+                    viewModelScope.launch {
+                        connection.state
+                            .map { if (it.loggedIn) it.address else null }
+                            .distinctUntilChanged()
+                            .collectLatest { address ->
+                                if (address != null) {
+                                    (call(json) { auth.getMe() } as? ApiResult.Ok)?.let { r -> _ui.update { it.copy(user = r.value) } }
+                                    fetchSessions()
+                                }
+                            }
+                    }
             }
-            loadSessions()
             refreshCrashCount()
+        }
+
+        fun onStop() {
+            loadJob?.cancel()
         }
 
         fun clearMessage() {
@@ -105,11 +129,13 @@ class MeViewModel
         // 我的设备
 
         fun loadSessions() {
-            viewModelScope.launch {
-                when (val r = call(json) { auth.listMySessions() }) {
-                    is ApiResult.Ok -> _ui.update { it.copy(sessions = r.value, sessionsError = null) }
-                    is ApiResult.Err -> _ui.update { it.copy(sessionsError = r.error.code) }
-                }
+            viewModelScope.launch { fetchSessions() }
+        }
+
+        private suspend fun fetchSessions() {
+            when (val r = call(json) { auth.listMySessions() }) {
+                is ApiResult.Ok -> _ui.update { it.copy(sessions = r.value, sessionsError = null) }
+                is ApiResult.Err -> _ui.update { it.copy(sessionsError = r.error.code) }
             }
         }
 

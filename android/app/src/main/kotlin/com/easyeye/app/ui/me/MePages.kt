@@ -93,7 +93,7 @@ fun MeDetailScreen(
 ) {
     LifecycleStartEffect(Unit) {
         vm.onStart()
-        onStopOrDispose { }
+        onStopOrDispose { vm.onStop() }
     }
     MeMessages(vm)
     MeDetail(page, vm, onBack)
