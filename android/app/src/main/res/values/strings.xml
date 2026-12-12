@@ -74,6 +74,12 @@
     <string name="cams_empty_admin">在电脑浏览器中打开服务器添加摄像头，添加后会显示在这里</string>
     <string name="cams_empty_member">请管理员为你开通摄像头的查看权限</string>
     <string name="cams_menu">更多</string>
+    <string name="cams_view">显示方式</string>
+    <string name="cams_view_thumbs">缩略图</string>
+    <string name="cams_view_grid">多画面 %1$s</string>
+    <string name="cams_page">%1$d / %2$d</string>
+    <string name="cams_prev_page">上一页</string>
+    <string name="cams_next_page">下一页</string>
     <string name="logout">退出登录</string>
     <string name="logout_confirm">退出后需要重新输入用户名和密码才能查看画面。</string>
     <string name="tab_live">实况</string>

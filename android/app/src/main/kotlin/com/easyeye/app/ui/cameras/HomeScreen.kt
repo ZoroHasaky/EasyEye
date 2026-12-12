@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -39,16 +40,24 @@ fun HomeScreen(
     vm: CamerasViewModel = hiltViewModel(),
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    // 页面可见时保持 WebSocket 和缩略图刷新，进入后台时断开（docs/05 §3.5）
+    // 回放全屏时隐藏底部标签栏，画面和时间轴占满屏幕
+    var playbackFullscreen by remember { mutableStateOf(false) }
+    // 页面可见时保持 WebSocket 和缩略图刷新，进入后台时断开（docs/05 §3.5）；多画面也只在可见时播放
+    var visible by remember { mutableStateOf(false) }
     LifecycleStartEffect(Unit) {
         vm.onStart()
-        onStopOrDispose { vm.onStop() }
+        visible = true
+        onStopOrDispose {
+            visible = false
+            vm.onStop()
+        }
     }
     val list by vm.list.collectAsStateWithLifecycle()
     val conn by vm.conn.collectAsStateWithLifecycle()
     val room by vm.room.collectAsStateWithLifecycle()
     val tick by vm.tick.collectAsStateWithLifecycle()
     val isAdmin by vm.isAdmin.collectAsStateWithLifecycle()
+    val grid by vm.grid.collectAsStateWithLifecycle()
 
     // App 低于服务器要求的最低版本时提示更新（docs/05 §3.6），每次启动最多提示一次
     var updateDismissed by rememberSaveable { mutableStateOf(false) }
@@ -84,14 +93,19 @@ fun HomeScreen(
                         room = room,
                         tick = tick,
                         isAdmin = isAdmin,
+                        grid = grid,
+                        playing = visible,
+                        onGrid = vm::selectGrid,
                         onRoom = vm::selectRoom,
                         onRetry = vm::retry,
                         onOpen = onOpenCamera,
+                        webRtcFailed = vm::webRtcFailed,
+                        markWebRtcFailed = vm::markWebRtcFailed,
                     )
                 }
 
                 1 -> {
-                    PlaybackScreen(onBack = null)
+                    PlaybackScreen(onBack = null, onFullscreen = { playbackFullscreen = it })
                 }
 
                 else -> {
@@ -99,6 +113,7 @@ fun HomeScreen(
                 }
             }
         }
+        if (tab == 1 && playbackFullscreen) return@Column
         NavigationBar {
             listOf(
                 Triple(R.string.tab_live, R.drawable.ic_videocam, "tab-live"),

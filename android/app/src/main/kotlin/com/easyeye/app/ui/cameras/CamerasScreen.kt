@@ -21,12 +21,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,6 +55,7 @@ import coil3.request.crossfade
 import com.easyeye.api.models.Camera
 import com.easyeye.app.R
 import com.easyeye.app.cameras.CameraList
+import com.easyeye.app.cameras.GridLayout
 import com.easyeye.app.net.ApiHost
 import com.easyeye.app.server.Addresses
 import com.easyeye.app.server.Connection
@@ -58,7 +65,7 @@ private val WaitingOrange = Color(0xFFF09A0E)
 private val OnlineGreen = Color(0xFF2E9E5B)
 private val TileDark = Color(0xFF0D0F13)
 
-/** 摄像头列表（design/mockups app-a1）：按房间筛选，卡片显示缩略图、名称、状态。 */
+/** 摄像头列表（design/mockups app-a1）：按房间筛选，卡片显示缩略图、名称、状态；也可以切换为多画面同时播放。 */
 @Composable
 fun CamerasScreen(
     list: CameraList,
@@ -66,12 +73,17 @@ fun CamerasScreen(
     room: Long?,
     tick: Int,
     isAdmin: Boolean,
+    grid: GridLayout?,
+    playing: Boolean,
+    onGrid: (GridLayout?) -> Unit,
     onRoom: (Long?) -> Unit,
     onRetry: () -> Unit,
     onOpen: (Camera) -> Unit,
+    webRtcFailed: (String?) -> Boolean,
+    markWebRtcFailed: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Header(list, conn, onRetry)
+        Header(list, conn, grid, onGrid, onRetry)
         val rooms = list.usedRooms
         if (rooms.isNotEmpty()) {
             LazyRow(
@@ -92,6 +104,21 @@ fun CamerasScreen(
 
             list.cameras.isEmpty() -> {
                 Empty(isAdmin)
+            }
+
+            grid != null -> {
+                val config = LocalConfiguration.current
+                MultiView(
+                    cameras = list.inRoom(room),
+                    layout = grid,
+                    landscape = config.screenWidthDp > config.screenHeightDp,
+                    address = conn.address.takeIf { conn.status == Connection.Status.CONNECTED },
+                    lan = conn.address?.let(Addresses::isLan) ?: true,
+                    playing = playing,
+                    webRtcFailed = webRtcFailed,
+                    markWebRtcFailed = markWebRtcFailed,
+                    onOpen = onOpen,
+                )
             }
 
             else -> {
@@ -115,6 +142,8 @@ fun CamerasScreen(
 private fun Header(
     list: CameraList,
     conn: Connection,
+    grid: GridLayout?,
+    onGrid: (GridLayout?) -> Unit,
     onRetry: () -> Unit,
 ) {
     Row(
@@ -141,8 +170,51 @@ private fun Header(
                 }
             }
         }
+        ViewMenu(grid, onGrid)
     }
 }
+
+/** 显示方式：缩略图列表，或几种多画面布局（docs/05 §3.4） */
+@Composable
+private fun ViewMenu(
+    grid: GridLayout?,
+    onGrid: (GridLayout?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("view-menu")) {
+            Icon(painterResource(R.drawable.ic_grid_view), contentDescription = stringResource(R.string.cams_view))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val choose = { g: GridLayout? ->
+                open = false
+                onGrid(g)
+            }
+            DropdownMenuItem(
+                text = { MenuText(stringResource(R.string.cams_view_thumbs), grid == null) },
+                onClick = { choose(null) },
+                modifier = Modifier.testTag("view-thumbs"),
+            )
+            GridLayout.entries.forEach { g ->
+                DropdownMenuItem(
+                    text = { MenuText(stringResource(R.string.cams_view_grid, g.label), grid == g) },
+                    onClick = { choose(g) },
+                    modifier = Modifier.testTag("view-${g.name}"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuText(
+    text: String,
+    selected: Boolean,
+) = Text(
+    text,
+    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+)
 
 /** 当前连接方式：局域网直连 / 外网连接（docs/05 §3.4 “我的”中显示当前地址，列表页只显示类型）。 */
 @Composable
