@@ -32,3 +32,5 @@ node_modules/
 *.iml
 .DS_Store
 Thumbs.db
+# 镜像内置的 APK 由发布流水线放入（deploy/apk/README.md）
+deploy/apk/*.apk

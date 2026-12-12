@@ -6,6 +6,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.easyeye.app.di.ServerHttp
+import com.easyeye.app.diag.CrashLog
 import com.easyeye.app.server.ConnectionManager
 import com.easyeye.app.server.ReselectTriggers
 import dagger.hilt.android.HiltAndroidApp
@@ -23,6 +24,8 @@ class EasyEyeApp :
 
     override fun onCreate() {
         super.onCreate()
+        // 最先安装，之后的初始化出错也能记下来（docs/05 §3.6）
+        CrashLog(CrashLog.dir(this)).install()
         connection.start()
         ReselectTriggers(this, connection).install()
     }

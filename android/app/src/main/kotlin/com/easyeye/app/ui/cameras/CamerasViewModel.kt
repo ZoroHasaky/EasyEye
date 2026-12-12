@@ -10,14 +10,12 @@ import com.easyeye.app.server.Connection
 import com.easyeye.app.server.ConnectionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -76,16 +74,4 @@ class CamerasViewModel
         }
 
         fun retry() = connection.reselect()
-
-        /** 退出登录：通知服务器注销会话，再清除本地令牌。服务器连不上时也清除本地令牌。 */
-        fun logout() {
-            viewModelScope.launch {
-                withContext(NonCancellable) {
-                    runCatching { auth.logout() }
-                    repo.stop()
-                    repo.clear()
-                    connection.onLoggedOut()
-                }
-            }
-        }
     }

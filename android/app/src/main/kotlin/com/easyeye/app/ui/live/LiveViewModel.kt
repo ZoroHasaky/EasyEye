@@ -132,6 +132,10 @@ class LiveViewModel
             }
         }
 
+        fun webRtcFailed(address: String?) = connection.webRtcFailed(address)
+
+        fun markWebRtcFailed(address: String) = connection.markWebRtcFailed(address)
+
         fun reportMessage(code: String) {
             _message.value = code
         }

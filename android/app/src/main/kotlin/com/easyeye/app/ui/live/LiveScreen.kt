@@ -136,8 +136,10 @@ fun LiveScreen(
     val playable = cam != null && cam.enabled && plan != null && !plan.unsupported && ui.address != null
     // 地址变了（网络切换后重新选择地址）时重新连接（docs/05 §3.2）
     LaunchedEffect(visible, playable, cam?.id, plan?.stream, ui.address) {
-        if (visible && playable) player.play(cam!!.id, plan!!.stream) else player.stop()
+        if (visible && playable) player.play(cam!!.id, plan!!.stream, vm.webRtcFailed(ui.address)) else player.stop()
     }
+    // 按地址记住 WebRTC 不可用（docs/05 §3.2）
+    player.onWebRtcFailed = { ui.address?.let(vm::markWebRtcFailed) }
     // 摄像头重新上线时立即重试，不等退避
     LaunchedEffect(cam?.status?.online) { if (cam?.status?.online == true) player.retryNow() }
     LaunchedEffect(ui.muted) { player.setMuted(ui.muted) }

@@ -1071,6 +1071,16 @@ export interface components {
              */
             signature?: string;
             connection: components["schemas"]["ConnectionInfo"];
+            /**
+             * @description 镜像内置的 Android App 版本号（与服务器版本相同），可从 /download/android 下载。没有内置 APK 时省略（docs/05 §3.6）
+             * @example 1.0.0
+             */
+            appVersion?: string;
+            /**
+             * @description 服务器要求的 App 最低版本，App 低于它时提示更新
+             * @example 1.0.0
+             */
+            minAppVersion?: string;
         };
         /** @description 服务端对本次请求的判断。external 且不 secure 时，Web 显示明文传输警告（docs/04 §6.2） */
         ConnectionInfo: {

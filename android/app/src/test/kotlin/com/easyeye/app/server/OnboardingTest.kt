@@ -40,7 +40,7 @@ class OnboardingTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val store = ServerStore(MemoryStore())
     private val client = HttpServerClient(OkHttpClient(), json)
-    private val connection = ConnectionManager(store, AddressSelector(client), scope)
+    private val connection = ConnectionManager(store, AddressSelector(client), scope, client)
     private val onboarding = Onboarding(client, connection, json)
     private lateinit var address: String
 

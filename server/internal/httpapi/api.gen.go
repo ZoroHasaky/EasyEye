@@ -948,6 +948,11 @@ type SystemInfo struct {
 	// Examples: 1
 	ApiVersion int `json:"apiVersion"`
 
+	// AppVersion 镜像内置的 Android App 版本号（与服务器版本相同），可从 /download/android 下载。没有内置 APK 时省略（docs/05 §3.6）
+	//
+	// Examples: 1.0.0
+	AppVersion *string `json:"appVersion,omitempty"`
+
 	// Connection 服务端对本次请求的判断。external 且不 secure 时，Web 显示明文传输警告（docs/04 §6.2）
 	Connection ConnectionInfo `json:"connection"`
 
@@ -955,6 +960,11 @@ type SystemInfo struct {
 	//
 	// Examples: 3f9a0c1d5e7b2a4486f1c0d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a49382716051
 	Fingerprint string `json:"fingerprint"`
+
+	// MinAppVersion 服务器要求的 App 最低版本，App 低于它时提示更新
+	//
+	// Examples: 1.0.0
+	MinAppVersion *string `json:"minAppVersion,omitempty"`
 
 	// Name 服务器名称，例如“我的家”
 	//

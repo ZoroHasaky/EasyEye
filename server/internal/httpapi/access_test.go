@@ -241,5 +241,3 @@ func (ts *testServer) bearer(t *testing.T, username string) map[string]string {
 	}
 	return map[string]string{"Authorization": "Bearer " + decode[LoginResponse](t, rec).Tokens.AccessToken}
 }
-
-func ptr[T any](v T) *T { return &v }

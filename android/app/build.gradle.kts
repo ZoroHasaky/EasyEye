@@ -1,3 +1,13 @@
+// 版本号与服务器镜像相同（docs/07 §1），发布时用 -PappVersion=1.2.3 传入
+val appVersion: String = (findProperty("appVersion") as String?) ?: "0.0.0-dev"
+
+/** SemVer 换算成 versionCode：主版本 × 1000000 + 次版本 × 1000 + 修订号；开发版为 1 */
+fun appVersionCode(v: String): Int {
+    val m = Regex("""^(\d+)\.(\d+)\.(\d+)$""").find(v) ?: return 1
+    val (major, minor, patch) = m.destructured
+    return maxOf(1, major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt())
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,14 +29,29 @@ android {
         applicationId = "com.easyeye.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.0-dev"
+        versionCode = appVersionCode(appVersion)
+        versionName = appVersion
+    }
+
+    // 发布签名（docs/07 §6）：密钥库路径和密码从环境变量读取，不写进仓库。没有配置时 release 包不签名
+    val keystore = System.getenv("EASYEYE_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = keystore
+                storePassword = System.getenv("EASYEYE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("EASYEYE_KEY_ALIAS") ?: "easyeye"
+                keyPassword = System.getenv("EASYEYE_KEY_PASSWORD") ?: System.getenv("EASYEYE_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

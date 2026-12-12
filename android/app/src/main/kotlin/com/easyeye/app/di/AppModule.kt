@@ -120,7 +120,7 @@ object AppModule {
         store: ServerStore,
         client: HttpServerClient,
         @AppScope scope: CoroutineScope,
-    ) = ConnectionManager(store, AddressSelector(client), scope)
+    ) = ConnectionManager(store, AddressSelector(client), scope, client)
 
     @Provides
     @Singleton

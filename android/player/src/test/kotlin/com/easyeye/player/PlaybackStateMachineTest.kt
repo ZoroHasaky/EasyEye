@@ -109,4 +109,18 @@ class PlaybackStateMachineTest {
         assertNull(m.onFailed(Failure.OTHER))
         assertEquals(State.Idle, m.state)
     }
+
+    @Test
+    fun preferHlsSkipsWebRtc() {
+        val m = PlaybackStateMachine()
+        // 这个地址上 WebRTC 之前失败过：直接用 LL-HLS，并显示改用的提示
+        m.preferHls(true)
+        assertEquals(Transport.HLS, m.start())
+        assertEquals(Fallback.WEBRTC_FAILED, m.fallback)
+        // 换到另一个地址：重新尝试 WebRTC
+        m.stop()
+        m.preferHls(false)
+        assertEquals(Transport.WEBRTC, m.start())
+        assertNull(m.fallback)
+    }
 }

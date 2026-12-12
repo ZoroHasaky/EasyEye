@@ -20,6 +20,10 @@ internal class FakeServer(
     val refreshCalls = AtomicInteger()
     var setupRequired = false
 
+    /** /system/info 中的内置 App 版本和 App 最低版本（docs/05 §3.6），为 null 时不返回 */
+    var appVersion: String? = null
+    var minAppVersion: String? = null
+
     /** 登录和邀请注册接受的账号；邀请码 */
     var password = "kitchen-window-42"
     var inviteCode: String? = null
@@ -38,7 +42,8 @@ internal class FakeServer(
                     }
                 json(
                     """{"name":"我的家","version":"1.0.0","apiVersion":1,"setupRequired":$setupRequired,"serverId":"$serverId",
-                    "publicKey":"$publicKey","fingerprint":"x","signature":"$sig","connection":{"external":false,"secure":false}}""",
+                    "publicKey":"$publicKey","fingerprint":"x","signature":"$sig","connection":{"external":false,"secure":false}
+                    ${appVersion?.let { ""","appVersion":"$it"""" } ?: ""}${minAppVersion?.let { ""","minAppVersion":"$it"""" } ?: ""}}""",
                 )
             }
 
