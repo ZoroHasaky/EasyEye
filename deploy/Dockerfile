@@ -40,7 +40,9 @@ RUN set -eux; \
 FROM debian:trixie-slim
 ARG DEBIAN_MIRROR=
 RUN if [ -n "$DEBIAN_MIRROR" ]; then sed -i "s|http://deb.debian.org/debian|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi
+# upgrade：基础镜像发布后的安全更新（glibc 等）也装上，Trivy 发现可修复的高危漏洞时会中止发布（docs/07 §6）
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ffmpeg tini ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=mediamtx /usr/local/bin/mediamtx /usr/local/bin/mediamtx
