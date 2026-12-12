@@ -69,7 +69,8 @@ const send = (method, params = {}) =>
   })
 const evaluate = async (expr) => {
   const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+  if (r.exceptionDetails)
+    throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
   return r.result.value
 }
 const shot = async (name) => {
@@ -90,7 +91,9 @@ const typeInto = (sel, value) =>
     `(() => { const el = document.querySelector('${sel} input'); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); return true })()`,
   )
 const click = (sel) =>
-  evaluate(`(() => { const el = document.querySelector('${sel}'); if (!el) return false; el.click(); return true })()`)
+  evaluate(
+    `(() => { const el = document.querySelector('${sel}'); if (!el) return false; el.click(); return true })()`,
+  )
 const go = (path) => send('Page.navigate', { url: origin + path })
 // 鼠标移到元素中间（触发 :hover）
 const hover = async (sel) => {
@@ -100,7 +103,9 @@ const hover = async (sel) => {
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y })
 }
 const states = () =>
-  evaluate(`[...document.querySelectorAll('[data-state]')].map((p) => p.dataset.state + (p.querySelector('.tag') ? '/hls' : ''))`)
+  evaluate(
+    `[...document.querySelectorAll('[data-state]')].map((p) => p.dataset.state + (p.querySelector('.tag') ? '/hls' : ''))`,
+  )
 const allPlaying = `(() => { const p = [...document.querySelectorAll('[data-test^="tile-"]')].filter((t) => t.querySelector('img[data-test="underlay"], video')); const s = [...document.querySelectorAll('[data-test^="tile-"]')].map((t) => t.dataset.state); return s.length > 0 && s.filter((x) => x === 'playing').length >= ONLINE })()`
 
 const out = {}
@@ -143,11 +148,18 @@ try {
   await evaluate(
     `document.querySelector('[data-test="tile-${target.id}"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`,
   )
-  out.singleFirstFrameMs = await waitFor(`document.querySelector('[data-test="single"]')?.dataset.state === 'playing'`, 20000)
+  out.singleFirstFrameMs = await waitFor(
+    `document.querySelector('[data-test="single"]')?.dataset.state === 'playing'`,
+    20000,
+  )
   const url = await evaluate('location.search')
   check('single opens', out.singleFirstFrameMs >= 0 && url === `?camera=${target.id}`, url)
-  out.singleVideo = await evaluate(`(() => { const v = document.querySelector('video'); return v.videoWidth + 'x' + v.videoHeight })()`)
-  out.info = await evaluate(`document.querySelector('[data-test="camera-info"]').innerText.replace(/\\s+/g, ' ')`)
+  out.singleVideo = await evaluate(
+    `(() => { const v = document.querySelector('video'); return v.videoWidth + 'x' + v.videoHeight })()`,
+  )
+  out.info = await evaluate(
+    `document.querySelector('[data-test="camera-info"]').innerText.replace(/\\s+/g, ' ')`,
+  )
   check('info shows WebRTC', /WebRTC/.test(out.info), out.info)
   await shot('02-single-main')
 
@@ -158,7 +170,9 @@ try {
       `(() => { const v = document.querySelector('video'); return document.querySelector('[data-test="single"]').dataset.state === 'playing' && v.videoWidth > 0 && v.videoWidth < ${mainWidth} })()`,
       15000,
     )
-    out.subVideo = await evaluate(`(() => { const v = document.querySelector('video'); return v.videoWidth + 'x' + v.videoHeight })()`)
+    out.subVideo = await evaluate(
+      `(() => { const v = document.querySelector('video'); return v.videoWidth + 'x' + v.videoHeight })()`,
+    )
     check('switch to sub', out.subSwitchMs >= 0, out.subVideo)
   }
 
@@ -182,7 +196,10 @@ try {
 
   // 布局选 4 回到宫格
   await click('[data-test="layout-4"]')
-  check('layout back to grid', (await waitFor(`location.search === '' && !!document.querySelector('[data-test^="tile-"]')`)) >= 0)
+  check(
+    'layout back to grid',
+    (await waitFor(`location.search === '' && !!document.querySelector('[data-test^="tile-"]')`)) >= 0,
+  )
 
   // 模拟防 WebRTC 泄漏的扩展：页面加载后删掉 RTCPeerConnection，宫格改用 LL-HLS（最多 2 格，其余截图）
   await click(`[data-test="tile-${target.id}"] [data-test="enlarge-${target.id}"]`)
@@ -199,7 +216,12 @@ try {
   await shot('03-grid-hls')
 
   // 手机：截图卡片，不拉流；点卡片进单画面
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true,
+  })
   await go('/live')
   await waitFor(`!!document.querySelector('[data-test^="card-"]')`)
   await sleep(1500)
@@ -211,7 +233,10 @@ try {
   })
   await shot('04-phone-cards')
   await click(`[data-test="card-${target.id}"]`)
-  out.phoneSingleMs = await waitFor(`document.querySelector('[data-test="single"]')?.dataset.state === 'playing'`, 20000)
+  out.phoneSingleMs = await waitFor(
+    `document.querySelector('[data-test="single"]')?.dataset.state === 'playing'`,
+    20000,
+  )
   check('phone card opens single view', out.phoneSingleMs >= 0)
   await shot('05-phone-single')
 } finally {
