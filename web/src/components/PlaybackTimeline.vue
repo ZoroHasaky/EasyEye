@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import { useTheme } from '@/theme/mode'
 import { rgba, token } from '@/theme/tokens'
 import { formatClock } from '@/utils/tz'
@@ -8,6 +9,8 @@ import { formatClock } from '@/utils/tz'
 // 时间轴（docs/05 §2.4）：canvas 绘制。三档缩放（24 小时 / 1 小时 / 10 分钟），滚轮、双指和按钮都能缩放；
 // 24 小时档点击或拖动到某一时刻开始播放，放大后拖动是平移，点击才跳转。中线跟随播放时刻自动滚动。
 // 移动片段画成色块，颜色深浅对应峰值强度，向前多显示 2 秒（docs/03 §7.3）。
+// head 插槽放在时间轴上方一行的左边（时刻、日期、图例），缩放的分段控件在这一行的右边；
+// zoomBelow 时缩放放到时间轴下面，撑满宽度（手机）。
 export interface Range {
   start: number
   end: number
@@ -26,6 +29,9 @@ const props = defineProps<{
   /** 当前播放时刻 */
   position?: number
   timeZone: string
+  /** 轨道的高度 */
+  trackHeight?: number
+  zoomBelow?: boolean
 }>()
 const emit = defineEmits<{ seek: [number] }>()
 const { t } = useI18n()
@@ -45,8 +51,9 @@ const colors = computed(() => {
     font: v('mono'),
   }
 })
-const TRACK_TOP = 28
-const TRACK_HEIGHT = 32
+// 轨道上方留出播放位置标记的圆点
+const TRACK_TOP = 10
+const TRACK_HEIGHT = computed(() => props.trackHeight ?? 44)
 const MOTION_LEAD = 2000
 /** 三档缩放：可见范围（毫秒）、刻度间隔、标签间隔 */
 const ZOOMS = [
@@ -110,7 +117,8 @@ function draw() {
   const c = canvas.value
   if (!c || !width.value) return
   const dpr = window.devicePixelRatio || 1
-  const h = TRACK_TOP + TRACK_HEIGHT + 26
+  const TH = TRACK_HEIGHT.value
+  const h = TRACK_TOP + TH + 26
   c.width = Math.round(width.value * dpr)
   c.height = Math.round(h * dpr)
   c.style.height = `${h}px`
@@ -119,9 +127,15 @@ function draw() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
   g.clearRect(0, 0, width.value, h)
 
+  // 轨道是圆角的，录像条和移动片段裁在轨道里面
+  g.save()
+  g.beginPath()
+  if (g.roundRect) g.roundRect(0, TRACK_TOP, width.value, TH, 8)
+  else g.rect(0, TRACK_TOP, width.value, TH)
+  g.clip()
   g.fillStyle = colors.value.track
-  g.fillRect(0, TRACK_TOP, width.value, TRACK_HEIGHT)
-  const bar = (start: number, end: number, color: string, top = TRACK_TOP, height = TRACK_HEIGHT) => {
+  g.fillRect(0, TRACK_TOP, width.value, TH)
+  const bar = (start: number, end: number, color: string, top = TRACK_TOP, height = TH) => {
     const x0 = Math.max(0, xOf(start))
     const x1 = Math.min(width.value, xOf(end))
     if (x1 <= x0 && !(x0 < width.value && xOf(end) >= 0)) return
@@ -132,7 +146,8 @@ function draw() {
   for (const r of props.recordings) bar(r.start, r.end, colors.value.recording)
   // 移动片段画在录像条的下半部分，两者重叠时都能看到
   for (const m of props.motion)
-    bar(m.start - MOTION_LEAD, m.end, motionColor(m.peak), TRACK_TOP + TRACK_HEIGHT / 2, TRACK_HEIGHT / 2)
+    bar(m.start - MOTION_LEAD, m.end, motionColor(m.peak), TRACK_TOP + TH / 2, TH / 2)
+  g.restore()
 
   // 刻度和标签。窄屏时标签间隔加倍
   const z = ZOOMS[zoom.value]!
@@ -145,25 +160,30 @@ function draw() {
     const x = Math.round(xOf(time)) + 0.5
     g.strokeStyle = colors.value.tick
     g.beginPath()
-    g.moveTo(x, TRACK_TOP + TRACK_HEIGHT)
-    g.lineTo(x, TRACK_TOP + TRACK_HEIGHT + 5)
+    const major = (time - props.from) % labelEvery === 0
+    g.moveTo(x, TRACK_TOP + TH + 4)
+    g.lineTo(x, TRACK_TOP + TH + (major ? 10 : 7))
     g.stroke()
-    if ((time - props.from) % labelEvery === 0) {
+    if (major) {
       const label = time >= props.to ? '24:00' : formatClock(time, props.timeZone).slice(0, 5)
       g.fillStyle = colors.value.label
       g.textAlign = x < 20 ? 'left' : x > width.value - 20 ? 'right' : 'center'
-      g.fillText(label, x, TRACK_TOP + TRACK_HEIGHT + 8)
+      g.fillText(label, x, TRACK_TOP + TH + 12)
     }
   }
 
-  const mark = (time: number | undefined, color: string, w: number) => {
+  const mark = (time: number | undefined, color: string, w: number, dot: boolean) => {
     if (time === undefined || time < viewStart.value || time > viewEnd.value) return
     const x = Math.round(xOf(time))
     g.fillStyle = color
-    g.fillRect(x - w / 2, TRACK_TOP - 4, w, TRACK_HEIGHT + 8)
+    g.fillRect(x - w / 2, TRACK_TOP - 6, w, TH + 12)
+    if (!dot) return
+    g.beginPath()
+    g.arc(x, TRACK_TOP - 4, 4, 0, Math.PI * 2)
+    g.fill()
   }
-  mark(hover.value, colors.value.hover, 1)
-  mark(props.position, colors.value.playhead, 2)
+  mark(hover.value, colors.value.hover, 1, false)
+  mark(props.position, colors.value.playhead, 2, true)
 }
 
 let ro: ResizeObserver | undefined
@@ -190,6 +210,7 @@ watch(
     zoom.value,
     viewStart.value,
     colors.value,
+    TRACK_HEIGHT.value,
   ],
   draw,
   { deep: true },
@@ -291,16 +312,36 @@ function onKey(e: KeyboardEvent) {
   e.preventDefault()
 }
 
+// 鼠标指着的时刻（播放时刻在时间轴上方另外显示）
 const bubble = computed(() => {
-  const time = hover.value ?? props.position
+  const time = hover.value
   if (time === undefined || time < viewStart.value || time > viewEnd.value || !width.value) return undefined
   const x = Math.min(width.value - 36, Math.max(36, xOf(time)))
-  return { x, text: formatClock(time, props.timeZone), hover: hover.value !== undefined }
+  return { x, text: formatClock(time, props.timeZone) }
 })
+const zoomOptions = computed(() =>
+  ZOOMS.map((z, i) => ({ value: i, label: t(`playback.zooms.${z.key}`), test: `zoom-${z.key}` })),
+)
 </script>
 
 <template>
   <div class="timeline-wrap">
+    <div v-if="$slots.head || !zoomBelow" class="tl-head">
+      <slot name="head" />
+      <span class="ee-grow" />
+      <span v-if="!zoomBelow" class="legend">
+        <span><i class="lg rec" />{{ t('playback.legendRecording') }}</span>
+        <span><i class="lg motion" />{{ t('playback.legendMotion') }}</span>
+        <span><i class="lg none" />{{ t('playback.legendNone') }}</span>
+      </span>
+      <SegmentedControl
+        v-if="!zoomBelow"
+        :options="zoomOptions"
+        :model-value="zoom"
+        :label="t('playback.zoom')"
+        @update:model-value="setZoom"
+      />
+    </div>
     <div
       ref="wrap"
       class="timeline"
@@ -310,7 +351,7 @@ const bubble = computed(() => {
       :data-view-start="viewStart"
       @keydown="onKey"
     >
-      <div v-if="bubble" class="bubble" :class="{ hover: bubble.hover }" :style="{ left: `${bubble.x}px` }">
+      <div v-if="bubble" class="bubble" :style="{ left: `${bubble.x}px` }">
         {{ bubble.text }}
       </div>
       <canvas
@@ -325,18 +366,15 @@ const bubble = computed(() => {
         @wheel="onWheel"
       />
     </div>
-    <div class="zoom" role="group" :aria-label="t('playback.zoom')">
-      <button
-        v-for="(z, i) in ZOOMS"
-        :key="z.key"
-        type="button"
-        :class="{ active: zoom === i }"
-        :data-test="`zoom-${z.key}`"
-        @click="setZoom(i)"
-      >
-        {{ t(`playback.zooms.${z.key}`) }}
-      </button>
-    </div>
+    <SegmentedControl
+      v-if="zoomBelow"
+      class="zoom-below"
+      :options="zoomOptions"
+      :model-value="zoom"
+      :label="t('playback.zoom')"
+      block
+      @update:model-value="setZoom"
+    />
   </div>
 </template>
 
@@ -344,25 +382,38 @@ const bubble = computed(() => {
 .timeline-wrap {
   position: relative;
 }
-.zoom {
+.tl-head {
   display: flex;
-  justify-content: flex-end;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+}
+.zoom-below {
   margin-top: 4px;
 }
-.zoom button {
-  padding: 1px 8px;
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   font-size: 12px;
   color: var(--ee-muted);
-  background: transparent;
-  border: 1px solid var(--ee-line);
-  border-radius: 4px;
-  cursor: pointer;
 }
-.zoom button.active {
-  color: var(--ee-primary-text);
-  background: var(--ee-surface);
-  border-color: var(--ee-line-strong);
+.lg {
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+.lg.rec {
+  background: var(--ee-rec-bar);
+}
+.lg.motion {
+  background: var(--ee-motion);
+}
+.lg.none {
+  background: var(--ee-line);
 }
 .timeline {
   position: relative;
@@ -380,7 +431,8 @@ const bubble = computed(() => {
 }
 .bubble {
   position: absolute;
-  top: 0;
+  top: -22px;
+  z-index: 1;
   transform: translateX(-50%);
   padding: 1px 6px;
   font: 12px var(--ee-mono);
@@ -388,8 +440,5 @@ const bubble = computed(() => {
   background: var(--ee-text);
   border-radius: 4px;
   pointer-events: none;
-}
-.bubble.hover {
-  background: var(--ee-muted);
 }
 </style>

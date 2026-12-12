@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NButton, NButtonGroup, NEmpty, NSpin, useMessage } from 'naive-ui'
+import { NButton, NEmpty, NSpin, useMessage } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -8,20 +8,29 @@ import { errorMessage } from '@/api/errors'
 import PageHeader from '@/components/PageHeader.vue'
 import PlaybackTimeline, { type MotionRange, type Range } from '@/components/PlaybackTimeline.vue'
 import RecordingCalendar from '@/components/RecordingCalendar.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import PopPanel from '@/components/ui/PopPanel.vue'
+import RoundIconButton from '@/components/ui/RoundIconButton.vue'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import { PlaybackController, SPEEDS, type PlaybackState } from '@/player/playback'
 import { saveScreenshot } from '@/player/screenshot'
 import { useCamerasStore, type Camera } from '@/stores/cameras'
+import { cameraState } from '@/utils/camera'
+import { PHONE_QUERY, useMediaQuery } from '@/utils/media'
 import { snapshotUrl } from '@/utils/snapshot'
-import { addDays, dayOf, formatClock, formatDay, startOfDay } from '@/utils/tz'
+import { addDays, dayOf, formatClock, formatDayShort, formatDuration, startOfDay, weekOf } from '@/utils/tz'
 
-// 录像回放（docs/05 §2.4，渲染图 design/mockups/png/web-02-playback.png）。
+// 录像回放（docs/05 §2.4，渲染图 design/mockups/png/web2-03-playback-light.png、web2-m2-playback-light.png）。
 // 地址：/playback/:cameraId?date=YYYY-MM-DD&t=<毫秒>，刷新或分享时回到同一位置。
 // 日期按家庭时区划分（docs/05 §1.3），时区取自日历接口。
+// 桌面：摄像头和日期在标题栏里选；左边是画面、播放控制和时间轴，右边是这一天的移动片段，点一段就跳过去。
+// 手机：和 App 的顺序相同，一周的日期、画面、时刻、时间轴、上一个 / 播放 / 下一个、工具。
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const cams = useCamerasStore()
+const phone = useMediaQuery(PHONE_QUERY)
 
 const TIMELINE_REFRESH_MS = 30_000
 const POSITION_TICK_MS = 250
@@ -347,14 +356,203 @@ onBeforeUnmount(() => {
 })
 
 const showCalendar = ref(false)
+const showCameras = ref(false)
 function onCalendarSelect(d: string) {
   showCalendar.value = false
   selectDay(d)
 }
+function onCameraSelect(c: Camera) {
+  showCameras.value = false
+  selectCamera(c)
+}
+
+// 前一天 / 后一天：跳过没有录像的日期要先知道日历，这里只是相邻的日期，没有录像时页面会提示
+const canNextDay = computed(() => date.value < today.value)
+const dayLabel = computed(() =>
+  date.value === today.value
+    ? t('playback.dayToday', { day: formatDayShort(date.value) })
+    : formatDayShort(date.value),
+)
+
+// 手机上的一周日期；有录像的日期下面有一个点
+const week = computed(() => {
+  const has = new Set(calendarDays.value)
+  return weekOf(date.value).map((d) => ({
+    key: d,
+    day: Number(d.slice(8)),
+    has: has.has(d),
+    future: d > today.value,
+  }))
+})
+const weekdays = computed(() => t('playback.weekdays').split(','))
+
+const speedOptions = computed(() => SPEEDS.map((s) => ({ value: s, label: `${s}×`, test: `speed-${s}` })))
+
+// 右侧的移动片段列表：按时间排，录像中断的时段也列出来。正在播的那一段高亮
+const MIN_GAP_MS = 60_000
+const listItems = computed(() => {
+  type Item =
+    { kind: 'motion'; start: number; end: number; peak: number } | { kind: 'gap'; start: number; end: number }
+  const items: Item[] = motion.value.map((m) => ({
+    kind: 'motion',
+    start: m.start,
+    end: m.end,
+    peak: m.peak ?? 0.2,
+  }))
+  const recs = recordings.value
+  for (let i = 1; i < recs.length; i++) {
+    const a = recs[i - 1]!.end
+    const b = recs[i]!.start
+    if (b - a >= MIN_GAP_MS) items.push({ kind: 'gap', start: a, end: b })
+  }
+  return items.sort((p, q) => p.start - q.start)
+})
+const playingMotion = computed(() => {
+  const p = position.value
+  if (p === undefined) return undefined
+  return motion.value.find((m) => p >= m.start - MOTION_LEAD && p <= m.end)
+})
+const hm = (ms: number) => formatClock(ms, timeZone.value).slice(0, 5)
+// 片段在这一天里的起止时刻。跨 0 点的片段只算这一天里的部分（结束在次日 0 点写成 24:00）
+function dayRange(m: Range) {
+  const start = Math.max(m.start, dayFrom.value)
+  const end = Math.min(m.end, dayTo.value)
+  return { from: hm(start), to: end >= dayTo.value ? '24:00' : hm(end), ms: end - start }
+}
+const motionOpacity = (peak: number) =>
+  (0.45 + 0.55 * Math.min(1, Math.max(0, (peak - 0.01) / 0.29))).toFixed(2)
+// 点一段：从开始前 2 秒播放，看到移动发生的过程（docs/03 §7.3）
+function playMotion(m: Range) {
+  seek(Math.max(dayFrom.value, m.start - MOTION_LEAD))
+}
+const motionDetect = computed(() => camera.value?.motionEnabled !== false)
+
+const playing = computed(() => state.value === 'playing' || state.value === 'waiting')
+const status = (c: Camera) => {
+  const s = cameraState(c)
+  return { kind: s.kind, text: t(s.key) }
+}
+
+// 标题栏里的摄像头和日期：桌面紧跟标题（默认插槽），手机在右边（actions 插槽）
+const pickerSlot = computed(() => (phone.value ? 'actions' : 'default'))
+
+function cycleSpeed() {
+  const i = (SPEEDS as readonly number[]).indexOf(speed.value)
+  speed.value = SPEEDS[(i + 1) % SPEEDS.length]!
+}
+
+// 时间轴上方的第二行：正在播的移动片段；不在片段里时是这一天录像的总时长
+const subText = computed(() => {
+  const m = playingMotion.value
+  if (m) return t('playback.playingMotion', dayRange(m))
+  return recordings.value.length ? recordedText.value : t('playback.noRecordingDay')
+})
+const motionCount = computed(() => {
+  if (!motion.value.length) return ''
+  const n = t('playback.motionCount', { n: motion.value.length })
+  return date.value === today.value ? `${t('playback.today')} ${n}` : n
+})
+
+// 正在播的片段在列表里保持可见
+const motionList = ref<HTMLElement>()
+watch(playingMotion, (m) => {
+  if (!m) return
+  motionList.value?.querySelector(`[data-start="${m.start}"]`)?.scrollIntoView?.({ block: 'nearest' })
+})
 </script>
 
 <template>
-  <PageHeader :title="t('nav.playback')" />
+  <PageHeader :title="t('nav.playback')" compact>
+    <!-- 摄像头和日期在标题栏里选：桌面紧跟标题，手机在右边 -->
+    <template v-if="cams.cameras.length" #[pickerSlot]>
+      <PopPanel v-model:show="showCameras" :align="phone ? 'right' : 'left'">
+        <template #trigger>
+          <button
+            type="button"
+            class="ee-pill"
+            :title="t('playback.camera')"
+            data-test="camera-pill"
+            @click="showCameras = !showCameras"
+          >
+            <AppIcon name="videocam" :size="16" class="lead-icon" />
+            <span class="pill-name">{{ camera?.name ?? t('playback.camera') }}</span>
+            <AppIcon name="expand_more" :size="16" class="ee-muted" />
+          </button>
+        </template>
+        <div class="cam-list">
+          <button
+            v-for="c in cams.cameras"
+            :key="c.id"
+            type="button"
+            class="crow"
+            :class="{ active: c.id === cameraId }"
+            :data-test="`pb-cam-${c.id}`"
+            @click="onCameraSelect(c)"
+          >
+            <span class="th">
+              <img v-if="c.enabled && c.status?.online" :src="snapshotUrl(c.id)" alt="" loading="lazy" />
+              <AppIcon v-else name="videocam_off" :size="18" />
+            </span>
+            <span class="crow-text">
+              <span class="nm">{{ c.name }}</span>
+              <span class="sub"><span class="ee-dot" :class="status(c).kind" />{{ status(c).text }}</span>
+            </span>
+          </button>
+        </div>
+      </PopPanel>
+      <template v-if="!phone">
+        <span class="ee-sep" />
+        <RoundIconButton
+          icon="chevron_left"
+          :label="t('playback.prevDay')"
+          data-test="prev-day"
+          @click="selectDay(addDays(date, -1))"
+        />
+      </template>
+      <PopPanel v-model:show="showCalendar" :align="phone ? 'right' : 'left'">
+        <template #trigger>
+          <RoundIconButton
+            v-if="phone"
+            icon="calendar_month"
+            :label="t('playback.calendar')"
+            data-test="day-title"
+            :data-date="date"
+            @click="showCalendar = !showCalendar"
+          />
+          <button
+            v-else
+            type="button"
+            class="ee-pill"
+            data-test="day-title"
+            :data-date="date"
+            @click="showCalendar = !showCalendar"
+          >
+            <AppIcon name="calendar_month" :size="16" class="lead-icon" />
+            {{ dayLabel }}
+            <AppIcon name="expand_more" :size="16" class="ee-muted" />
+          </button>
+        </template>
+        <RecordingCalendar
+          v-model:month="month"
+          class="calendar"
+          :selected="date"
+          :days="calendarDays"
+          :today="today"
+          :loading="calendarLoading"
+          @select="onCalendarSelect"
+        />
+      </PopPanel>
+      <RoundIconButton
+        v-if="!phone"
+        icon="chevron_right"
+        :label="t('playback.nextDay')"
+        :disabled="!canNextDay"
+        data-test="next-day"
+        @click="selectDay(addDays(date, 1))"
+      />
+    </template>
+  </PageHeader>
+
   <div class="ee-body">
     <div v-if="loading" class="center"><NSpin /></div>
     <section v-else-if="loadError" class="center">
@@ -367,41 +565,25 @@ function onCalendarSelect(d: string) {
     <section v-else-if="cams.cameras.length === 0" class="center">
       <NEmpty :description="t('live.empty')" size="large" data-test="empty" />
     </section>
-    <div v-else class="playback">
-      <aside class="side" :class="{ open: showCalendar }">
-        <RecordingCalendar
-          v-model:month="month"
-          :selected="date"
-          :days="calendarDays"
-          :today="today"
-          :loading="calendarLoading"
-          @select="onCalendarSelect"
-        />
-        <div class="side-title">{{ t('live.cameras') }}</div>
-        <div class="cams">
+    <div v-else class="split">
+      <div class="col">
+        <!-- 手机：这一周的日期直接可点，有录像的日期下面有一个点 -->
+        <div v-if="phone" class="week" data-test="week">
+          <span v-for="w in weekdays" :key="w" class="wd">{{ w }}</span>
           <button
-            v-for="c in cams.cameras"
-            :key="c.id"
+            v-for="d in week"
+            :key="d.key"
             type="button"
-            class="cam"
-            :class="{ active: c.id === cameraId }"
-            :data-test="`pb-cam-${c.id}`"
-            @click="selectCamera(c)"
+            class="wday"
+            :class="{ has: d.has, sel: d.key === date }"
+            :disabled="d.future"
+            :data-test="`week-${d.key}`"
+            @click="selectDay(d.key)"
           >
-            <img
-              v-if="c.enabled && c.status?.online"
-              class="thumb"
-              :src="snapshotUrl(c.id)"
-              alt=""
-              loading="lazy"
-            />
-            <span v-else class="thumb" />
-            <span class="cam-name">{{ c.name }}</span>
+            {{ d.day }}
           </button>
         </div>
-      </aside>
 
-      <section class="main">
         <div ref="stage" class="stage" :class="{ fs: fullscreen }">
           <video
             ref="video"
@@ -412,83 +594,178 @@ function onCalendarSelect(d: string) {
             data-test="playback-video"
             @click="player?.toggle()"
           />
-          <div class="stamp" data-test="stamp">{{ date }} {{ clock }}</div>
           <div v-if="statusText" class="overlay" :class="{ dim: state === 'waiting' || state === 'loading' }">
             <NSpin v-if="state === 'loading' || state === 'waiting'" size="small" />
             <span data-test="playback-status">{{ statusText }}</span>
           </div>
         </div>
 
-        <div class="controls">
-          <NButton :disabled="!canPrev" data-test="prev-seg" @click="jump(-1)"
-            >‹ {{ t(hasMotion ? 'playback.prevMotion' : 'playback.prev') }}</NButton
-          >
-          <NButton
-            type="primary"
-            circle
-            class="play"
-            :disabled="state === 'no_recording' || state === 'idle'"
-            data-test="play"
-            :title="state === 'playing' ? t('playback.pause') : t('playback.play')"
-            @click="player?.toggle()"
-          >
-            {{ state === 'playing' || state === 'waiting' ? '❚❚' : '▶' }}
-          </NButton>
-          <NButton :disabled="!canNext" data-test="next-seg" @click="jump(1)"
-            >{{ t(hasMotion ? 'playback.nextMotion' : 'playback.next') }} ›</NButton
-          >
-          <div class="now">
+        <template v-if="phone">
+          <div class="now-phone">
             <div class="clock" data-test="clock">{{ clock }}</div>
-            <div class="sub">{{ camera?.name }} · {{ formatDay(date) }}</div>
+            <div class="ee-muted">{{ formatDayShort(date) }} · {{ subText }}</div>
           </div>
-          <span class="label">{{ t('playback.speed') }}</span>
-          <NButtonGroup size="small">
-            <NButton
-              v-for="s in SPEEDS"
-              :key="s"
-              :type="speed === s ? 'primary' : 'default'"
-              :data-test="`speed-${s}`"
-              @click="speed = s"
+          <div class="ee-card tl-card">
+            <div v-if="timelineError" class="tl-error">{{ timelineError }}</div>
+            <PlaybackTimeline
+              :from="dayFrom"
+              :to="dayTo"
+              :recordings="recordings"
+              :motion="motion"
+              :position="position"
+              :time-zone="timeZone"
+              :track-height="40"
+              zoom-below
+              @seek="seek"
+            />
+          </div>
+          <div class="transport">
+            <button
+              type="button"
+              class="side-btn"
+              :disabled="!canPrev"
+              data-test="prev-seg"
+              @click="jump(-1)"
             >
-              {{ s }}×
-            </NButton>
-          </NButtonGroup>
-          <NButton size="small" data-test="pb-mute" @click="muted = !muted">
-            {{ muted ? t('player.unmute') : t('player.mute') }}
-          </NButton>
-          <NButton size="small" data-test="pb-screenshot" @click="screenshot">{{
-            t('player.screenshot')
-          }}</NButton>
-          <NButton size="small" @click="toggleFullscreen">
-            {{ fullscreen ? t('live.exitFullscreen') : t('live.fullscreen') }}
-          </NButton>
-        </div>
-
-        <div class="timeline-card">
-          <div class="tl-head">
-            <button type="button" class="day-btn" data-test="day-title" @click="showCalendar = !showCalendar">
-              {{ formatDay(date) }}
+              <span class="circle"><AppIcon name="skip_previous" /></span>
+              {{ t(hasMotion ? 'playback.prevMotion' : 'playback.prev') }}
             </button>
-            <span class="tl-sub">{{ recordings.length ? recordedText : t('playback.noRecordingDay') }}</span>
-            <span class="legend">
-              <i class="lg rec" />{{ t('playback.legendRecording') }} <i class="lg motion" />{{
-                t('playback.legendMotion')
-              }}
-              <i class="lg none" />{{ t('playback.legendNone') }}
-            </span>
+            <RoundIconButton
+              class="play"
+              variant="primary"
+              :size="64"
+              :icon-size="28"
+              :icon="playing ? 'pause' : 'play_arrow'"
+              :label="playing ? t('playback.pause') : t('playback.play')"
+              :disabled="state === 'no_recording' || state === 'idle'"
+              data-test="play"
+              @click="player?.toggle()"
+            />
+            <button type="button" class="side-btn" :disabled="!canNext" data-test="next-seg" @click="jump(1)">
+              <span class="circle"><AppIcon name="skip_next" /></span>
+              {{ t(hasMotion ? 'playback.nextMotion' : 'playback.next') }}
+            </button>
           </div>
-          <div v-if="timelineError" class="tl-error">{{ timelineError }}</div>
-          <PlaybackTimeline
-            :from="dayFrom"
-            :to="dayTo"
-            :recordings="recordings"
-            :motion="motion"
-            :position="position"
-            :time-zone="timeZone"
-            @seek="seek"
-          />
+          <div class="tools">
+            <button type="button" class="ee-card tool" data-test="pb-speed" @click="cycleSpeed">
+              <span class="badge"><AppIcon name="speed" :size="18" /></span>{{ t('playback.speed') }}
+              {{ speed }}×
+            </button>
+            <button type="button" class="ee-card tool" data-test="pb-screenshot" @click="screenshot">
+              <span class="badge"><AppIcon name="photo_camera" :size="18" /></span
+              >{{ t('player.screenshot') }}
+            </button>
+            <button type="button" class="ee-card tool" data-test="pb-mute" @click="muted = !muted">
+              <span class="badge"><AppIcon :name="muted ? 'volume_off' : 'volume_up'" :size="18" /></span
+              >{{ muted ? t('player.unmute') : t('player.mute') }}
+            </button>
+            <button type="button" class="ee-card tool" @click="toggleFullscreen">
+              <span class="badge"><AppIcon name="fullscreen" :size="18" /></span>{{ t('live.fullscreen') }}
+            </button>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="vbar">
+            <NButton :disabled="!canPrev" data-test="prev-seg" @click="jump(-1)">
+              <template #icon><AppIcon name="skip_previous" :size="18" /></template>
+              {{ t(hasMotion ? 'playback.prevMotion' : 'playback.prev') }}
+            </NButton>
+            <RoundIconButton
+              variant="primary"
+              :size="48"
+              :icon-size="24"
+              :icon="playing ? 'pause' : 'play_arrow'"
+              :label="playing ? t('playback.pause') : t('playback.play')"
+              :disabled="state === 'no_recording' || state === 'idle'"
+              data-test="play"
+              @click="player?.toggle()"
+            />
+            <NButton :disabled="!canNext" icon-placement="right" data-test="next-seg" @click="jump(1)">
+              <template #icon><AppIcon name="skip_next" :size="18" /></template>
+              {{ t(hasMotion ? 'playback.nextMotion' : 'playback.next') }}
+            </NButton>
+            <span class="ee-grow" />
+            <SegmentedControl v-model="speed" :options="speedOptions" :label="t('playback.speed')" />
+            <RoundIconButton
+              :icon="muted ? 'volume_off' : 'volume_up'"
+              :label="muted ? t('player.unmute') : t('player.mute')"
+              :active="!muted"
+              :size="40"
+              :icon-size="20"
+              data-test="pb-mute"
+              @click="muted = !muted"
+            />
+            <RoundIconButton
+              icon="photo_camera"
+              :label="t('player.screenshot')"
+              :size="40"
+              :icon-size="20"
+              data-test="pb-screenshot"
+              @click="screenshot"
+            />
+            <RoundIconButton
+              :icon="fullscreen ? 'fullscreen_exit' : 'fullscreen'"
+              :label="fullscreen ? t('live.exitFullscreen') : t('live.fullscreen')"
+              :size="40"
+              :icon-size="20"
+              data-test="pb-fullscreen"
+              @click="toggleFullscreen"
+            />
+          </div>
+          <div class="ee-card tl-card">
+            <div v-if="timelineError" class="tl-error">{{ timelineError }}</div>
+            <PlaybackTimeline
+              :from="dayFrom"
+              :to="dayTo"
+              :recordings="recordings"
+              :motion="motion"
+              :position="position"
+              :time-zone="timeZone"
+              @seek="seek"
+            >
+              <template #head>
+                <div class="clock" data-test="clock">{{ clock }}</div>
+                <div>
+                  <div class="day">{{ formatDayShort(date) }}</div>
+                  <div class="tl-sub ee-muted">{{ subText }}</div>
+                </div>
+              </template>
+            </PlaybackTimeline>
+          </div>
+        </template>
+      </div>
+
+      <!-- 这一天的移动片段，录像中断的时段也列在中间 -->
+      <aside v-if="!phone" class="ee-card motions" data-test="motion-list">
+        <div class="card-h">
+          {{ t('playback.motionList') }}
+          <small>{{ motionCount }}</small>
         </div>
-      </section>
+        <div ref="motionList" class="mlist">
+          <template v-for="m in listItems" :key="`${m.kind}-${m.start}`">
+            <button
+              v-if="m.kind === 'motion'"
+              type="button"
+              class="mrow"
+              :class="{ on: playingMotion?.start === m.start }"
+              :data-start="m.start"
+              data-test="motion-row"
+              @click="playMotion(m)"
+            >
+              <span class="bar" :style="{ opacity: motionOpacity(m.peak) }" />
+              <span class="t">{{ dayRange(m).from }} – {{ dayRange(m).to }}</span>
+              <span class="d">{{ formatDuration(dayRange(m).ms) }}</span>
+            </button>
+            <div v-else class="mgap" data-test="motion-gap">
+              <AppIcon name="videocam_off" :size="14" />{{ t('playback.gap', dayRange(m)) }}
+            </div>
+          </template>
+          <div v-if="!motion.length" class="mempty">
+            {{ motionDetect ? t('playback.noMotion') : t('playback.motionNoDetect') }}
+          </div>
+        </div>
+      </aside>
     </div>
   </div>
 </template>
@@ -499,92 +776,117 @@ function onCalendarSelect(d: string) {
   display: grid;
   place-items: center;
 }
-.playback {
-  display: flex;
-  gap: 20px;
-  min-height: 100%;
+
+/* 标题栏里的摄像头和日期 */
+.lead-icon {
+  color: var(--ee-primary-text);
 }
-.side {
-  flex: none;
+.pill-name {
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cam-list {
   width: 300px;
-  padding: 16px;
-  background: var(--ee-surface);
-  border: 1px solid var(--ee-line);
-  border-radius: var(--ee-r-lg);
+  max-width: calc(100vw - 56px);
+  max-height: 60vh;
+  margin: calc(-1 * var(--ee-s1));
   overflow-y: auto;
 }
-.side-title {
-  margin: 20px 4px 8px;
-  padding-top: 16px;
-  font-size: 13px;
-  color: var(--ee-muted);
-  border-top: 1px solid var(--ee-line);
-}
-.cam {
+.crow {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--ee-s3);
   width: 100%;
-  padding: 6px;
-  color: inherit;
+  padding: 7px;
   font: inherit;
+  color: inherit;
   text-align: left;
   background: none;
-  border: none;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--ee-r-md);
   cursor: pointer;
 }
-.cam:hover,
-.cam.active {
+.crow:hover {
   background: var(--ee-hover);
 }
-.thumb {
-  flex: none;
-  width: 72px;
-  height: 40px;
-  border-radius: 4px;
-  object-fit: cover;
-  background: var(--ee-stage);
+.crow.active {
+  background: var(--ee-primary-soft);
+  border-color: var(--ee-primary);
 }
-.cam-name {
+.th {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 88px;
+  aspect-ratio: 16 / 9;
+  color: var(--ee-player-muted);
+  background: var(--ee-stage);
+  border-radius: var(--ee-r-sm);
+  overflow: hidden;
+}
+.th img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.crow-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.nm {
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.main {
-  flex: 1;
-  min-width: 0;
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ee-muted);
+}
+.calendar {
+  width: 280px;
+}
+
+/* 左边画面、播放控制和时间轴，右边移动片段 */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: var(--ee-s4);
+  align-items: start;
+}
+.col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--ee-s3);
+  min-width: 0;
 }
+/* 画面宽度按窗口高度限制（减去标题栏、播放控制、时间轴和边距），时间轴不会被挤出窗口 */
 .stage {
   position: relative;
+  width: 100%;
+  max-width: calc((100vh - 330px) * 16 / 9);
   aspect-ratio: 16 / 9;
-  max-height: calc(100vh - 360px);
   color: var(--ee-player-text);
   background: var(--ee-stage);
-  border-radius: 8px;
+  border-radius: var(--ee-r-xl);
   overflow: hidden;
 }
 .stage.fs {
-  max-height: none;
+  max-width: none;
   border-radius: 0;
 }
 .video {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  display: block;
-}
-.stamp {
-  position: absolute;
-  top: 12px;
-  left: 14px;
-  font: 14px var(--ee-mono);
-  color: #fff;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
-  pointer-events: none;
 }
 .overlay {
   position: absolute;
@@ -599,116 +901,251 @@ function onCalendarSelect(d: string) {
 .overlay.dim {
   background: var(--ee-player-scrim);
 }
-.controls {
+.vbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--ee-s2);
+  min-height: 48px;
 }
-.play {
-  width: 44px;
-  height: 44px;
-}
-.now {
-  margin-right: auto;
-  min-width: 0;
+.tl-card {
+  padding: 14px var(--ee-s4) 6px;
 }
 .clock {
-  font: 600 22px var(--ee-mono);
+  font: 600 28px / 34px var(--ee-mono);
+  letter-spacing: -0.5px;
 }
-.sub {
-  font-size: 13px;
-  color: var(--ee-muted);
-}
-.label {
-  font-size: 13px;
-  color: var(--ee-muted);
-}
-.timeline-card {
-  padding: 14px 20px 10px;
-  background: var(--ee-surface);
-  border: 1px solid var(--ee-line);
-  border-radius: 8px;
-}
-.tl-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 6px;
-}
-.day-btn {
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  background: none;
-  border: none;
-  cursor: default;
+.day {
+  font-weight: 500;
 }
 .tl-sub {
-  font-size: 13px;
-  color: var(--ee-muted);
-}
-.legend {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--ee-muted);
-}
-.lg {
-  display: inline-block;
-  width: 12px;
-  height: 8px;
-  margin: 0 4px 0 10px;
-  border-radius: 2px;
-}
-.lg.rec {
-  background: var(--ee-rec-bar);
-}
-.lg.none {
-  background: var(--ee-line);
-}
-.lg.motion {
-  background: var(--ee-motion);
+  font-size: 12px;
+  line-height: 16px;
 }
 .tl-error {
   font-size: 13px;
   color: var(--ee-danger);
 }
-/* 手机竖屏：从上到下为视频、时间轴；日历和摄像头列表收在日期按钮里（docs/05 §2.4） */
-@media (max-width: 760px) {
-  .playback {
-    flex-direction: column;
-    gap: 12px;
+
+.motions {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 72px - 24px);
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--ee-s2) var(--ee-s2);
+}
+.card-h {
+  display: flex;
+  align-items: center;
+  gap: var(--ee-s2);
+  padding: 14px var(--ee-s2) 6px;
+  font-size: var(--ee-fs-card);
+  line-height: var(--ee-lh-card);
+  font-weight: 600;
+}
+.card-h small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ee-muted);
+}
+.mlist {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.mrow {
+  display: grid;
+  grid-template-columns: 4px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ee-s3);
+  width: 100%;
+  height: 46px;
+  padding: 0 12px 0 10px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.mrow:hover {
+  background: var(--ee-hover);
+}
+.mrow .bar {
+  width: 4px;
+  height: 22px;
+  background: var(--ee-motion);
+  border-radius: 2px;
+}
+.mrow .t {
+  font: 500 14px / 20px var(--ee-mono);
+}
+.mrow .d {
+  font-size: 12px;
+  color: var(--ee-muted);
+}
+.mrow.on {
+  background: var(--ee-primary-soft);
+}
+.mrow.on .t {
+  font-weight: 600;
+  color: var(--ee-primary-text);
+}
+.mgap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px 0 10px;
+  font-size: 12px;
+  color: var(--ee-muted);
+}
+.mempty {
+  padding: 12px 10px;
+  font-size: 13px;
+  color: var(--ee-muted);
+}
+
+/* 手机 */
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 6px;
+  margin-bottom: var(--ee-s2);
+  text-align: center;
+}
+.wd {
+  font-size: 12px;
+  color: var(--ee-muted);
+}
+.wday {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  padding: 0;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ee-text);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.wday:disabled {
+  color: var(--ee-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+.wday.sel {
+  color: var(--ee-on-primary);
+  background: var(--ee-primary);
+}
+.wday.has::after {
+  content: '';
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: var(--ee-primary);
+  border-radius: 50%;
+}
+.now-phone {
+  margin: 2px 0;
+  text-align: center;
+}
+.now-phone .clock {
+  font-size: 34px;
+  line-height: 40px;
+}
+.now-phone .ee-muted {
+  font-size: 13px;
+}
+.transport {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 40px;
+  margin-top: var(--ee-s2);
+}
+.transport .play {
+  margin-top: -8px;
+}
+.side-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ee-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.side-btn .circle {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: var(--ee-text);
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: 50%;
+}
+.side-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ee-s3);
+}
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ee-text);
+  text-align: left;
+  cursor: pointer;
+}
+.badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+  border-radius: 9px;
+}
+
+/* 窄一些的桌面窗口：移动片段放到下面 */
+@media (max-width: 1100px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .side {
-    display: none;
-    width: auto;
+  .motions {
+    position: static;
+    max-height: 360px;
   }
-  .side.open {
-    display: block;
-    order: 3;
-  }
+}
+@media (max-width: 599px) {
   .stage {
-    max-height: none;
+    max-width: none;
   }
-  .timeline-card {
-    padding: 10px 12px 6px;
-  }
-  .day-btn {
-    color: var(--ee-primary-text);
-    cursor: pointer;
-  }
-  .day-btn::after {
-    content: ' ▾';
-  }
-  .legend,
-  .label {
-    display: none;
-  }
-  .now {
-    flex-basis: 100%;
-    order: -1;
+  .tl-card {
+    padding: 10px 12px 12px;
   }
 }
 </style>

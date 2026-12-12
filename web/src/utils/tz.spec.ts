@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addMonths, dayOf, formatClock, formatDay, startOfDay } from './tz'
+import {
+  addDays,
+  addMonths,
+  dayOf,
+  formatClock,
+  formatDayShort,
+  formatDuration,
+  startOfDay,
+  weekOf,
+} from './tz'
 
 describe('home timezone helpers', () => {
   it('finds the start of a day in the home timezone', () => {
@@ -30,6 +39,28 @@ describe('home timezone helpers', () => {
   })
 
   it('formats a day in Chinese', () => {
-    expect(formatDay('2026-12-10')).toBe('12月10日 星期四')
+    expect(formatDayShort('2026-12-10')).toBe('12月10日 周四')
+  })
+
+  it('lists the week from Monday to Sunday', () => {
+    expect(weekOf('2026-12-10')).toEqual([
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-13',
+    ])
+    // 周日算在它前面的那一周；跨月、跨年
+    expect(weekOf('2026-12-13')[0]).toBe('2026-12-07')
+    expect(weekOf('2027-01-01')).toContain('2026-12-28')
+  })
+
+  it('writes durations in seconds, minutes or hours', () => {
+    expect(formatDuration(400)).toBe('1 秒')
+    expect(formatDuration(42_000)).toBe('42 秒')
+    expect(formatDuration(9 * 60_000)).toBe('9 分钟')
+    expect(formatDuration(125 * 60_000)).toBe('2 小时 5 分')
   })
 })

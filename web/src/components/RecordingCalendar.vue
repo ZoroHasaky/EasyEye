@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import RoundIconButton from '@/components/ui/RoundIconButton.vue'
 import { addMonths, dateKey } from '@/utils/tz'
 
 // 月历（docs/05 §2.4）：标出有录像的日期，没有录像的日期不能选。周一开头。
@@ -51,24 +52,22 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
 <template>
   <div class="cal" data-test="calendar">
     <div class="head">
-      <button
-        type="button"
-        class="nav"
+      <RoundIconButton
+        icon="chevron_left"
+        :label="t('playback.prevMonth')"
+        :size="32"
         data-test="prev-month"
         @click="emit('update:month', addMonths(month, -1))"
-      >
-        ‹
-      </button>
+      />
       <span class="title">{{ title }}</span>
-      <button
-        type="button"
-        class="nav"
+      <RoundIconButton
+        icon="chevron_right"
+        :label="t('playback.nextMonth')"
+        :size="32"
         :disabled="!canNext"
         data-test="next-month"
         @click="emit('update:month', addMonths(month, 1))"
-      >
-        ›
-      </button>
+      />
     </div>
     <div class="grid" :class="{ loading }">
       <span v-for="w in weekdays" :key="w" class="wd">{{ w }}</span>
@@ -98,20 +97,6 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
 .title {
   font-weight: 600;
 }
-.nav {
-  width: 32px;
-  height: 32px;
-  color: inherit;
-  font-size: 18px;
-  background: none;
-  border: 1px solid var(--ee-line);
-  border-radius: 6px;
-  cursor: pointer;
-}
-.nav:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
 .grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -126,15 +111,22 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   font-size: 12px;
   color: var(--ee-muted);
 }
+/* 没有录像的日期是灰的，不能点；有录像的日期下面有一个点 */
 .day {
   position: relative;
+  width: 36px;
   height: 36px;
-  color: var(--ee-muted);
+  margin: 0 auto;
+  padding: 0;
   font: inherit;
-  font-size: 14px;
+  font-weight: 500;
+  color: var(--ee-muted);
   background: none;
   border: none;
-  border-radius: 8px;
+  border-radius: 50%;
+}
+.day:not(.has) {
+  opacity: 0.55;
 }
 .day.has {
   color: var(--ee-text);
@@ -144,22 +136,23 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   content: '';
   position: absolute;
   left: 50%;
-  bottom: 4px;
+  bottom: 3px;
   width: 4px;
   height: 4px;
   margin-left: -2px;
-  border-radius: 50%;
   background: var(--ee-primary);
+  border-radius: 50%;
 }
 .day.has:hover {
   background: var(--ee-hover);
 }
 .day.out {
-  opacity: 0.45;
+  opacity: 0.4;
 }
 .day.sel {
   color: var(--ee-on-primary);
   background: var(--ee-primary);
+  opacity: 1;
 }
 .day.sel::after {
   background: var(--ee-on-primary);

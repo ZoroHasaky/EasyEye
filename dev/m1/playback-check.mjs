@@ -117,7 +117,7 @@ await shot('01-playback')
 const tl = await evaluate(`(async () => {
   const id = location.pathname.split('/').pop()
   const d = new URLSearchParams(location.search).get('date')
-  const day = new Date(document.querySelector('[data-test="stamp"]').textContent.slice(0, 10) + 'T00:00:00+08:00')
+  const day = new Date(document.querySelector('[data-test="day-title"]').dataset.date + 'T00:00:00+08:00')
   const from = day.toISOString(), to = new Date(day.getTime() + 86400000).toISOString()
   const r = await (await fetch('/api/v1/cameras/' + id + '/timeline?from=' + from + '&to=' + to)).json()
   return { from: day.getTime(), recs: r.recordings.map(x => [Date.parse(x.start), Date.parse(x.end)]) }
@@ -191,7 +191,7 @@ await sleep(1500)
 await shot('06-mobile-playback')
 await click('[data-test="day-title"]')
 await sleep(500)
-out.mobileCalendarShown = await evaluate(`getComputedStyle(document.querySelector('.side')).display !== 'none'`)
+out.mobileCalendarShown = await evaluate(`document.querySelector('[data-test="calendar"]').offsetParent !== null`)
 await shot('07-mobile-calendar')
 await send('Emulation.clearDeviceMetricsOverride')
 
