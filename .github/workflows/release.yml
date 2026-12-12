@@ -1,0 +1,126 @@
+# docs/07 §6。推送 vX.Y.Z（或 vX.Y.Z-beta.N）标签时构建镜像并推送到 GHCR。
+# 2026-12-12 起只推送 GHCR；Docker Hub、国内镜像仓库和 GitHub Release 上的 APK 之后再接入（docs/06 M4-6）。
+# APK 签名密钥不放在 CI 中：在本地用 dev/release/apk.sh 构建签名 APK，放到 deploy/apk/ 后再构建镜像，
+# 或在 GitHub 上配置下面的 secrets 后由流水线构建。没有 APK 时镜像照常发布，/download/android 返回 404。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    # 配置了签名密钥（EASYEYE_KEYSTORE_BASE64 等 secrets）时才构建 APK
+    env:
+      HAS_KEY: ${{ secrets.EASYEYE_KEYSTORE_BASE64 != '' }}
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-java@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        if: env.HAS_KEY == 'true'
+      - name: 构建签名 APK
+        id: build
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.EASYEYE_KEYSTORE_BASE64 }}
+          EASYEYE_KEYSTORE_PASSWORD: ${{ secrets.EASYEYE_KEYSTORE_PASSWORD }}
+          EASYEYE_KEY_ALIAS: ${{ secrets.EASYEYE_KEY_ALIAS }}
+          EASYEYE_KEY_PASSWORD: ${{ secrets.EASYEYE_KEY_PASSWORD }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          EASYEYE_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew --no-daemon :app:assembleRelease "-PappVersion=$version"
+          rm -f "$RUNNER_TEMP/release.jks"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/easyeye.apk"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.built == 'true'
+        with:
+          name: apk
+          path: ${{ runner.temp }}/easyeye.apk
+          retention-days: 30
+
+  image:
+    runs-on: ubuntu-latest
+    needs: apk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.apk.outputs.built == 'true'
+        with:
+          name: apk
+          path: deploy/apk
+      - name: 版本号和镜像标签
+        id: meta
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/easyeye"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          # 正式版：X.Y.Z、X.Y、X、latest；预发布版（X.Y.Z-beta.N）：X.Y.Z-beta.N、beta（docs/07 §2）
+          if [[ "$version" == *-* ]]; then
+            tags="$image:$version,$image:beta"
+          else
+            IFS=. read -r major minor _ <<< "$version"
+            tags="$image:$version,$image:$major.$minor,$image:$major,$image:latest"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: 构建镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          load: true
+          tags: easyeye:release
+      # 发现可修复的高危漏洞时中止发布（docs/07 §6）
+      - name: Trivy 扫描
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: easyeye:release
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: 生成 SBOM
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          image: easyeye:release
+          format: spdx-json
+          output-file: sbom.spdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.spdx.json
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 推送到 GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
