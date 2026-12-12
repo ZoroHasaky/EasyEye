@@ -133,6 +133,8 @@ async function capture(name, page, ids, variant) {
   const file = join(shots, `${name}-${variant}.png`)
   writeFileSync(file, Buffer.from(data, 'base64'))
   console.log(`${ok ? 'ok  ' : 'WAIT'} ${file}`)
+  // PROBE：截图后在页面里执行的表达式，打印结果（例如量一下元素的位置和大小）
+  if (process.env.PROBE) console.log('     ' + JSON.stringify(await evaluate(process.env.PROBE).catch((e) => e.message)))
 }
 
 try {

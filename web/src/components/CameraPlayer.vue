@@ -2,17 +2,21 @@
 import { darkTheme, NConfigProvider, NSpin, NTooltip } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import { planPlayback, type Stream } from '@/player/caps'
 import { PlayerController, type FallbackReason, type Method, type PlayerState } from '@/player/controller'
 import { saveScreenshot } from '@/player/screenshot'
 import type { Camera } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
 import { naiveOverrides } from '@/theme/naive'
+import { cameraState } from '@/utils/camera'
 import { snapshotUrl } from '@/utils/snapshot'
 
 const ON_VIDEO = naiveOverrides('dark')
 
 // 一路实时画面（docs/05 §2.3）：封装播放器状态机，只播放可见的格子，标签页在后台 30 秒后关闭连接。
+// 画面上只有左下角的名称和状态点；controls 插槽的按钮在右下角，宫格里鼠标停在格子上才出现。
+// 正在连接时先垫上最近的截图，不是一片黑。
 const props = withDefaults(
   defineProps<{
     camera: Camera
@@ -21,8 +25,10 @@ const props = withDefaults(
     grid?: boolean
     muted?: boolean
     selected?: boolean
+    /** 不显示左下角的名称（单画面的名称写在画面下面） */
+    bare?: boolean
   }>(),
-  { grid: false, muted: true, selected: false },
+  { grid: false, muted: true, selected: false, bare: false },
 )
 defineEmits<{ dblclick: [] }>()
 
@@ -133,8 +139,9 @@ onBeforeUnmount(() => {
   player.value?.stop()
 })
 
-const recording = computed(() => !!props.camera.status?.recording)
+const status = computed(() => cameraState(props.camera))
 
+// spin：正在连接，画面上垫着截图、压一层半透明；没有 spin 的是离线、出错这类，整块深色底加图标
 const overlay = computed<{ title: string; help?: string; spin?: boolean } | undefined>(() => {
   if (!enabled.value) return { title: t('player.disabled') }
   if (plan.value.unsupported) return { title: t('player.unsupported') }
@@ -157,6 +164,16 @@ const overlay = computed<{ title: string; help?: string; spin?: boolean } | unde
   return undefined
 })
 
+// 连接中垫的截图：摄像头在线才有（离线时服务端拿不到截图）；加载失败就不显示
+const underlayFailed = ref(false)
+watch(
+  () => props.camera.id,
+  () => (underlayFailed.value = false),
+)
+const showUnderlay = computed(
+  () => !!overlay.value?.spin && !underlayFailed.value && !!props.camera.status?.online,
+)
+
 // 画面上方的一行提示：为什么改用了 LL-HLS 或子码流
 const notice = computed(() => {
   if (!enabled.value || state.value === 'offline') return ''
@@ -178,7 +195,7 @@ defineExpose({ screenshot, state, method, playingStream })
   <div
     ref="root"
     class="player"
-    :class="{ selected, grid }"
+    :class="{ selected, grid, off: overlay && !overlay.spin }"
     :data-state="state"
     data-test="player"
     @dblclick="$emit('dblclick')"
@@ -199,8 +216,19 @@ defineExpose({ screenshot, state, method, playingStream })
       alt=""
       data-test="snapshot"
     />
-    <div v-if="overlay" class="overlay" data-test="overlay">
-      <NSpin v-if="overlay.spin" size="small" />
+    <img
+      v-if="showUnderlay"
+      class="video"
+      :src="snapshotUrl(camera.id)"
+      alt=""
+      data-test="underlay"
+      @error="underlayFailed = true"
+    />
+    <div v-if="overlay" class="overlay" :class="{ dim: overlay.spin }" data-test="overlay">
+      <NConfigProvider v-if="overlay.spin" :theme="darkTheme" :theme-overrides="ON_VIDEO" abstract>
+        <NSpin size="small" />
+      </NConfigProvider>
+      <AppIcon v-else name="videocam_off" :size="28" class="o-icon" />
       <div class="o-title">{{ overlay.title }}</div>
       <div v-if="overlay.help" class="o-help">{{ overlay.help }}</div>
     </div>
@@ -210,14 +238,15 @@ defineExpose({ screenshot, state, method, playingStream })
       </template>
       {{ notice }}
     </NTooltip>
-    <div class="bar">
-      <span class="label">
-        <span v-if="recording && state === 'playing'" class="rec" :title="t('camera.recording')" />
+    <div class="foot">
+      <span v-if="!bare" class="label" :title="t(status.key)">
+        <span class="ee-dot" :class="status.kind" />
         <span class="cam-name">{{ camera.name }}</span>
-        <span v-if="state === 'playing' && method === 'hls'" class="tag">LL-HLS</span>
       </span>
+      <span v-if="state === 'playing' && method === 'hls'" class="tag">LL-HLS</span>
+      <span class="ee-grow" />
       <!-- 画面上的按钮固定用深色主题的样子，不随页面的浅色 / 深色变化 -->
-      <NConfigProvider :theme="darkTheme" :theme-overrides="ON_VIDEO" abstract>
+      <NConfigProvider v-if="$slots.controls" :theme="darkTheme" :theme-overrides="ON_VIDEO" abstract>
         <span class="controls" @dblclick.stop>
           <slot name="controls" />
         </span>
@@ -233,13 +262,28 @@ defineExpose({ screenshot, state, method, playingStream })
   aspect-ratio: 16 / 9;
   color: var(--ee-player-text);
   background: var(--ee-stage);
-  border-radius: 6px;
+  border-radius: var(--ee-r-xl);
   overflow: hidden;
-  border: 2px solid transparent;
   user-select: none;
 }
-.player.selected {
-  border-color: var(--ee-primary);
+.player.grid {
+  border-radius: 14px;
+}
+/* 选中、鼠标悬停时的描边画在最上层，不占位置 */
+.player::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* 离线的格子在深色画布上也要看得出边界 */
+.player.off::after {
+  border: 1px solid var(--ee-line);
+}
+.player.selected::after,
+.player.grid:hover::after {
+  border: 2px solid var(--ee-primary);
 }
 .video {
   position: absolute;
@@ -264,73 +308,91 @@ defineExpose({ screenshot, state, method, playingStream })
   text-align: center;
   background: var(--ee-stage);
 }
+.overlay.dim {
+  background: rgb(0 0 0 / 50%);
+}
+.o-icon {
+  color: var(--ee-player-muted);
+}
 .o-title {
-  font-size: 15px;
+  font-size: 14px;
+  font-weight: 500;
 }
 .o-help {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--ee-player-muted);
 }
 .notice {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
-  padding: 4px 8px;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  padding: 4px 10px;
   font-size: 12px;
   color: var(--ee-st-waiting);
   background: var(--ee-player-pill);
-  border-radius: 4px;
+  border-radius: var(--ee-r-pill);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.bar {
+.foot {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 24px 10px 8px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 65%));
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+.label,
+.controls {
+  pointer-events: auto;
 }
 .label {
-  flex: 1;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  padding: 4px 10px;
+  font-size: var(--ee-fs-caption);
+  line-height: var(--ee-lh-caption);
+  font-weight: 500;
+  color: #fff;
+  background: var(--ee-player-pill);
+  border-radius: var(--ee-r-pill);
 }
 .cam-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rec {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ee-st-recording);
-}
 .tag {
   flex: none;
-  padding: 0 4px;
+  padding: 3px 8px;
   font-size: 11px;
+  line-height: 14px;
   color: var(--ee-player-muted);
-  border: 1px solid var(--ee-player-border-subtle);
-  border-radius: 3px;
+  background: var(--ee-player-pill);
+  border-radius: var(--ee-r-pill);
 }
 .controls {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
-.grid .cam-name {
-  font-size: 13px;
+/* 宫格里的按钮鼠标停在格子上才出现；触屏没有悬停，一直显示 */
+@media (hover: hover) {
+  .grid .controls {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .grid:hover .controls,
+  .grid:focus-within .controls {
+    opacity: 1;
+  }
 }
 /* 格子太窄时（手机上的宫格）只留名称和必要的按钮 */
 @container (max-width: 360px) {
