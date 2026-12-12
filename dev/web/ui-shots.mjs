@@ -25,7 +25,9 @@ const VIEWPORTS = {
   desktop: { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false },
   phone: { width: 390, height: 844, deviceScaleFactor: 2, mobile: true },
 }
-const wantedVariants = (process.env.VARIANTS || 'desktop-light,desktop-dark,phone-light,phone-dark').split(',')
+const wantedVariants = (process.env.VARIANTS || 'desktop-light,desktop-dark,phone-light,phone-dark').split(
+  ',',
+)
 const wantedPages = process.argv.slice(2)
 
 const profile = mkdtempSync(join(tmpdir(), 'ee-edge-'))
@@ -79,7 +81,8 @@ const send = (method, params = {}) =>
   })
 const evaluate = async (expr) => {
   const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+  if (r.exceptionDetails)
+    throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
   return r.result.value
 }
 // 等某个条件成立；超时返回 false
@@ -97,7 +100,9 @@ const typeInto = (sel, value) =>
     `(() => { const el = document.querySelector('${sel} input'); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); return true })()`,
   )
 const click = (sel) =>
-  evaluate(`(() => { const el = document.querySelector('${sel}'); if (!el) return false; el.click(); return true })()`)
+  evaluate(
+    `(() => { const el = document.querySelector('${sel}'); if (!el) return false; el.click(); return true })()`,
+  )
 const go = (path) => send('Page.navigate', { url: origin + path })
 
 await send('Page.enable')
@@ -133,6 +138,9 @@ async function capture(name, page, ids, variant) {
   const file = join(shots, `${name}-${variant}.png`)
   writeFileSync(file, Buffer.from(data, 'base64'))
   console.log(`${ok ? 'ok  ' : 'WAIT'} ${file}`)
+  // PROBE：截图后在页面里执行的表达式，打印结果（例如量一下元素的位置和大小）
+  if (process.env.PROBE)
+    console.log('     ' + JSON.stringify(await evaluate(process.env.PROBE).catch((e) => e.message)))
 }
 
 try {
