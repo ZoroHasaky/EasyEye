@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
@@ -171,17 +174,18 @@ fun IconBadge(
     }
 }
 
-/** App 图标：品牌色圆角方块里的房子和眼睛 */
+/** App 图标：品牌色圆角方块里的屋顶造型摄像头与光学镜头 */
 @Composable
 fun AppLogo(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier.size(size).background(LocalPalette.current.primary, RoundedCornerShape(size * 0.27f)),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.27f)),
         contentAlignment = Alignment.Center,
     ) {
-        // 前景图是 108dp 的自适应图标画布，图形只占中间一部分，放大一些
-        Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(size * 1.35f))
+        Image(painterResource(R.drawable.ic_launcher_background), contentDescription = null, modifier = Modifier.fillMaxSize())
+        // 前景图按 108dp 自适应图标画布绘制，中央 72dp 为图标可见区，放大 1.5 倍与 Web 图标比例一致
+        Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(size * 1.5f))
     }
 }
