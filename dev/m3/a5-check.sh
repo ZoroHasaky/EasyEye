@@ -20,18 +20,18 @@ tap_id() { local p; p=$(bounds "$1" | center); [ -n "$p" ] && $ADB shell input t
 txt() { nodes | awk -v id="resource-id=\"$1\"" 'f && /text="[^"]+"/ {print; exit} index($0, id) {f=1; if ($0 ~ /text="[^"]+"/) {print; exit}}' | grep -oE 'text="[^"]*"' | sed 's/text=//'; }
 has() { [ -n "$(bounds "$1")" ] && echo 有 || echo 无; }
 shot() { $ADB exec-out screencap -p > "$OUT/$1.png"; }
-# 底部导航栏的上沿：控件要在它上方才能点到。平板和手机横屏时导航栏在左侧，没有这个节点
-navtop() { bounds nav-bar | sed -E 's/bounds="\[[0-9]+,([0-9]+)\].*/\1/'; }
 # 屏幕高度。模拟器改过分辨率时 wm size 有两行（Physical、Override），取后一行
 HEIGHT=$($ADB shell wm size | tr -d '\r' | grep -oE '[0-9]+' | tail -1)
-# 向上滚动，直到控件完整显示在导航栏上方（最多 6 次）
+# 向上滚动，直到控件完整显示（最多 6 次）。节点的范围只算露出来的部分，所以拿滚动区域的下沿来比：
+# 控件的下沿高于它才是完整显示，贴着它的是只露出一条边。只露出一条边时点它的中心离屏幕底部的
+# 导航栏、平板的任务栏太近，点不中。页面里没有滚动区域（全屏）时不用滚动
 show() {
-  local nt b
-  # 没有底部导航栏（预览页、导航栏在左侧）时用屏幕底部
-  nt=$(navtop); [ -n "$nt" ] || nt=$HEIGHT
+  local xml vb b
   for _ in 1 2 3 4 5 6; do
-    b=$(bounds "$1" | sed -E 's/.*\]\[[0-9]+,([0-9]+)\]"/\1/')
-    [ -n "$b" ] && [ "$b" -le "$nt" ] && return
+    xml=$(dump | sed 's/<node/\n<node/g')
+    vb=$(echo "$xml" | grep 'scrollable="true"' | grep -oE 'bounds="[^"]*"' | sed -E 's/.*\]\[[0-9]+,([0-9]+)\]"/\1/' | sort -n | tail -1)
+    b=$(echo "$xml" | grep "resource-id=\"$1\"" | head -1 | grep -oE 'bounds="[^"]*"' | sed -E 's/.*\]\[[0-9]+,([0-9]+)\]"/\1/')
+    [ -n "$b" ] && [ "$b" -lt "${vb:-$(( HEIGHT + 1 ))}" ] && return
     # 在画面下方的内容区里滑动：画面本身不滚动
     $ADB shell input swipe 1000 $(( HEIGHT * 3 / 4 )) 1000 $(( HEIGHT * 5 / 8 )) 300; sleep 0.5
   done
@@ -110,7 +110,8 @@ log "回来后时钟: $(now) 状态: $(txt pb-status)"
 
 log "从实况进入回放"
 tap_id tab-live; sleep 3
-tap_id camera-3; sleep 4
+# 卡片列表点卡片；显示方式是多画面时没有卡片，点那一格进入单画面
+tap_id camera-3 || tap_id tile-3; sleep 4
 tap playback; sleep 7
 log "回放页: $(txt pb-camera) 返回按钮: $(has back) 时钟: $(now)"
 tap_id back; sleep 2
