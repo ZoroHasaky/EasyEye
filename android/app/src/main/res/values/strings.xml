@@ -133,4 +133,32 @@
     <string name="err_weak_common">这个密码太常见，容易被猜中，请换一个</string>
     <string name="err_weak_same_as_username">密码不能与用户名相同</string>
     <string name="err_bad_request">填写的内容有误，请检查后重试</string>
+    <!-- 回放（docs/05 §2.4，design/mockups app-a3） -->
+    <string name="pb_title">录像回放</string>
+    <string name="pb_calendar">选择日期</string>
+    <string name="pb_month">%1$d 年 %2$d 月</string>
+    <string name="pb_day">%1$d月%2$d日 %3$s</string>
+    <string name="pb_loading">正在加载录像…</string>
+    <string name="pb_buffering">缓冲中…</string>
+    <string name="pb_ended">之后没有录像</string>
+    <string name="pb_no_recording">这个时间之后没有录像</string>
+    <string name="pb_no_recording_day">这一天没有录像</string>
+    <string name="pb_recorded">共录像 %1$d 小时 %2$d 分</string>
+    <string name="pb_motion_at">移动片段 %1$s–%2$s</string>
+    <string name="pb_prev">上一段</string>
+    <string name="pb_next">下一段</string>
+    <string name="pb_prev_motion">上一个移动</string>
+    <string name="pb_next_motion">下一个移动</string>
+    <string name="pb_no_prev_motion">之前没有移动片段</string>
+    <string name="pb_no_next_motion">之后没有移动片段</string>
+    <string name="pb_play">播放</string>
+    <string name="pb_pause">暂停</string>
+    <string name="pb_speed">倍速</string>
+    <string name="pb_zoom_24h">24 小时</string>
+    <string name="pb_zoom_1h">1 小时</string>
+    <string name="pb_zoom_10m">10 分钟</string>
+    <string name="err_forbidden">没有权限进行这个操作</string>
+    <string name="err_not_found">内容不存在或已被删除</string>
+    <string name="err_camera_offline">摄像头离线或已停用</string>
+    <string name="err_no_recording">这个时间没有录像</string>
 </resources>

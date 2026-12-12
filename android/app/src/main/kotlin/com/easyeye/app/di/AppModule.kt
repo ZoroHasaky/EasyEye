@@ -14,6 +14,7 @@ import com.easyeye.app.data.KeystoreTokenCipher
 import com.easyeye.app.data.ServerListSerializer
 import com.easyeye.app.data.ServerStore
 import com.easyeye.app.net.ApiHost
+import com.easyeye.app.net.EnumQueryConverterFactory
 import com.easyeye.app.net.HttpServerClient
 import com.easyeye.app.net.ServerInterceptor
 import com.easyeye.app.net.TokenAuthenticator
@@ -153,6 +154,7 @@ object AppModule {
             .Builder()
             .baseUrl(ApiHost.BASE_URL)
             .client(http)
+            .addConverterFactory(EnumQueryConverterFactory())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
 
