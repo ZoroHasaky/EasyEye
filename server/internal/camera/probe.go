@@ -102,7 +102,7 @@ func probe(ctx context.Context, rawURL string, limit time.Duration) (StreamInfo,
 		WriteTimeout: probeIOTimeout,
 		UserAgent:    "EasyEye",
 		// 摄像头的 rtsps 证书几乎都是自签名的，无法校验
-		TLSConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		TLSConfig: &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- 同上
 	}
 	if err := c.Start(); err != nil {
 		return StreamInfo{}, errProtocol(err)

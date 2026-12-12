@@ -64,7 +64,7 @@ func runOnce(ctx context.Context, s Spec) error {
 	if cleanup != nil {
 		defer cleanup()
 	}
-	cmd := exec.CommandContext(ctx, s.Path, args...)
+	cmd := exec.CommandContext(ctx, s.Path, args...) // #nosec G204 -- 固定的 MediaMTX、ffmpeg 可执行文件，参数数组，不经过 shell
 	cmd.Env = append(os.Environ(), s.Env...)
 	cmd.Dir = s.Dir
 	setParentDeathSignal(cmd)

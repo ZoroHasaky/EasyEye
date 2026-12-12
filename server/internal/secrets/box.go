@@ -38,7 +38,7 @@ func (b *Box) Seal(plaintext, aad []byte) []byte {
 	out := make([]byte, 1+b.aead.NonceSize(), 1+b.aead.NonceSize()+len(plaintext)+b.aead.Overhead())
 	out[0] = boxVersion
 	rand.Read(out[1:])
-	return b.aead.Seal(out, out[1:], plaintext, aad)
+	return b.aead.Seal(out, out[1:], plaintext, aad) // #nosec G407 -- nonce 刚由 rand.Read 生成，gosec 误判为固定值
 }
 
 func (b *Box) Open(sealed, aad []byte) ([]byte, error) {

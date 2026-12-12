@@ -19,9 +19,18 @@ var secretKeys = map[string]bool{
 	"setup_code": true, "invite_code": true,
 }
 
-// Redact 把字符串中 URL 携带的账号密码替换为 ***。
+// 文本中的令牌：查询参数（?token=…、&access_token=…）和 Authorization / Cookie 头。
+// MediaMTX、ffmpeg 的输出整行作为日志消息，里面可能带这些内容（docs/04 §7）
+var (
+	tokenParam = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|jwt|key)=)[^&\s"']+`)
+	authHeader = regexp.MustCompile(`(?i)\b(authorization|cookie|set-cookie)(["']?\s*[:=]\s*["']?)(?:bearer\s+|basic\s+)?[^\s"',;]+`)
+)
+
+// Redact 把字符串中 URL 携带的账号密码、令牌参数和认证头替换为 ***。
 func Redact(s string) string {
-	return urlUserinfo.ReplaceAllString(s, "$1://***@")
+	s = urlUserinfo.ReplaceAllString(s, "$1://***@")
+	s = tokenParam.ReplaceAllString(s, "${1}***")
+	return authHeader.ReplaceAllString(s, "${1}${2}***")
 }
 
 // New 返回输出文本格式日志的 Logger，所有消息和字段都经过脱敏。

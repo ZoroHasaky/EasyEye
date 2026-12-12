@@ -426,3 +426,28 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 	}
 }
+
+// 公开的写接口只接受 JSON，防止跨站表单用受害者的浏览器登录攻击者的账号（login CSRF）。
+func TestPublicWritesRequireJSON(t *testing.T) {
+	ts := newTestServer(t)
+	ts.setup(t)
+	body := `{"username":"admin","password":"` + password + `","client":"web"}`
+	for _, ct := range []string{"text/plain", "application/x-www-form-urlencoded", ""} {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body))
+		if ct != "" {
+			r.Header.Set("Content-Type", ct)
+		}
+		rec := httptest.NewRecorder()
+		ts.h.ServeHTTP(rec, r)
+		if rec.Code != http.StatusUnsupportedMediaType || rec.Header().Get("Set-Cookie") != "" {
+			t.Fatalf("login with %q: %d %s", ct, rec.Code, rec.Body)
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json; charset=utf-8")
+	rec := httptest.NewRecorder()
+	ts.h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("json login: %d %s", rec.Code, rec.Body)
+	}
+}

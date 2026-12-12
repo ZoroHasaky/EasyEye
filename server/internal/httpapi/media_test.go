@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -196,5 +197,45 @@ func TestSnapshot(t *testing.T) {
 	}
 	if len(e.fresh) != 2 || !e.fresh[0] || e.fresh[1] {
 		t.Errorf("fresh flags %v", e.fresh)
+	}
+}
+
+// 撤销成员的预览权限后，已经建立的 WebRTC 预览也要断开：媒体流不再经过鉴权（docs/04 §5）。
+func TestRevokeLiveClosesPreview(t *testing.T) {
+	ts, e := newMediaTestServer(t)
+	admin := ts.bearer(t, "admin")
+	rec := ts.do(t, req{method: http.MethodPost, path: "/api/v1/users", header: admin, body: UserCreate{
+		Username: "kid", Password: password, Permissions: &[]CameraPermission{{CameraId: 1, Live: true}, {CameraId: 2, Live: true}},
+	}})
+	m := decode[Member](t, rec)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create member: %d %s", rec.Code, rec.Body)
+	}
+	kid := ts.bearer(t, "kid")
+	if rec := ts.sdp(t, http.MethodPost, "/api/v1/media/cameras/1/sub/whep", "v=0", kid); rec.Code != http.StatusCreated {
+		t.Fatalf("whep: %d %s", rec.Code, rec.Body)
+	}
+	deletes := func() int {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return len(e.deleted)
+	}
+
+	// 只收回另一个摄像头的权限：这一路预览不受影响
+	setPerms := func(perms []CameraPermission) {
+		t.Helper()
+		if rec := ts.do(t, req{method: http.MethodPut, path: fmt.Sprintf("/api/v1/users/%d/permissions", m.Id), header: admin,
+			body: PermissionList{Permissions: perms}}); rec.Code != http.StatusOK {
+			t.Fatalf("set permissions: %d %s", rec.Code, rec.Body)
+		}
+	}
+	setPerms([]CameraPermission{{CameraId: 1, Live: true}})
+	if n := deletes(); n != 0 {
+		t.Fatalf("unrelated permission change closed %d previews", n)
+	}
+	// 只留回放权限：预览断开
+	setPerms([]CameraPermission{{CameraId: 1, Playback: true}})
+	if n := deletes(); n != 1 {
+		t.Fatalf("MediaMTX got %d DELETEs after revoking live, want 1", n)
 	}
 }

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "依赖更新（docs/07 §6）。MediaMTX 在 Dockerfile 和 CI 中固定版本，升级要单独提 PR 并跑完集成测试",
+  "extends": ["config:recommended"],
+  "timezone": "Asia/Shanghai",
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 5,
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "开发依赖的次版本和修订版本合并成一个 PR",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "web 开发依赖"
+    },
+    {
+      "description": "GitHub Actions 合并成一个 PR",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Android 的 AGP、Kotlin、Compose 等版本彼此相关，合并成一个 PR",
+      "matchManagers": ["gradle"],
+      "groupName": "Android 依赖"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "MediaMTX 版本（Dockerfile 的 ARG 和 CI 中的下载）",
+      "managerFilePatterns": ["/^deploy/Dockerfile$/", "/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["MEDIAMTX_VERSION=(?<currentValue>v[0-9.]+)", "\\bv=(?<currentValue>v[0-9.]+)\\n"],
+      "depNameTemplate": "bluenviron/mediamtx",
+      "datasourceTemplate": "github-releases"
+    }
+  ]
+}

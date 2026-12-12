@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"easyeye/internal/auth"
+	"easyeye/internal/authz"
 	"easyeye/internal/db"
 	"easyeye/internal/db/store"
+	"easyeye/internal/engine"
 	"easyeye/internal/httpx"
 )
 
@@ -278,12 +280,44 @@ func (r acceptWebResponse) VisitAcceptInviteResponse(w http.ResponseWriter) erro
 }
 
 // onUsersChanged 在成员被删除、停用、改密码、权限变化后调用：刷新权限缓存，断开被注销会话的 WebSocket 和 WebRTC 预览。
-func (s *Server) onUsersChanged(_ int64, revoked []int64) {
+// 权限变化时会话不注销，但已经建立的 WebRTC 预览不会再经过鉴权，要按新权限断开没有预览权限的摄像头（docs/04 §5）。
+func (s *Server) onUsersChanged(userID int64, revoked []int64) {
 	s.authz.Invalidate()
 	for _, id := range revoked {
 		s.hub.revokeSession(id)
 		if s.engine != nil {
 			s.engine.Proxy().CloseOwner(sessionOwner(id))
 		}
+	}
+	if s.engine != nil && len(revoked) == 0 {
+		s.closeUnauthorizedPreviews(userID)
+	}
+}
+
+// closeUnauthorizedPreviews 关闭某个用户所有会话中、已经没有预览权限的摄像头的 WebRTC 预览。
+func (s *Server) closeUnauthorizedPreviews(userID int64) {
+	ctx := context.Background()
+	u, err := s.auth.GetUser(ctx, userID)
+	if err != nil {
+		return
+	}
+	sessions, err := s.auth.Sessions(ctx, userID)
+	if err != nil {
+		s.log.Warn("close previews: list sessions", "err", err)
+		return
+	}
+	owners := make(map[string]bool, len(sessions))
+	for _, ss := range sessions {
+		owners[sessionOwner(ss.ID)] = true
+	}
+	n := s.engine.Proxy().CloseWhere(func(owner, path string) bool {
+		if !owners[owner] {
+			return false
+		}
+		id, ok := engine.CameraOfPath(path)
+		return !ok || !s.authz.Can(u, authz.Live, id)
+	})
+	if n > 0 {
+		s.log.Info("whep sessions closed after permission change", "user", u.Username, "count", n)
 	}
 }

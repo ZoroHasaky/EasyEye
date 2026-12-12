@@ -34,7 +34,7 @@ func Open(dataDir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create secrets dir: %w", err)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := os.Chmod(dir, 0o700); err != nil { // #nosec G302 -- 目录需要执行位才能进入，0700 只有属主能访问
 		return nil, err
 	}
 	return &Store{dir: dir}, nil

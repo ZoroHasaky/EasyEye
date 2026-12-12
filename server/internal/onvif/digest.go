@@ -1,7 +1,7 @@
 package onvif
 
 import (
-	"crypto/md5" //nolint:gosec // HTTP Digest（RFC 2617）规定用 MD5
+	"crypto/md5" // #nosec G501 -- HTTP Digest（RFC 2617）规定用 MD5
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"

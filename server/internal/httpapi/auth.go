@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -189,6 +190,11 @@ func (s *Server) checkAccess(ctx context.Context, w http.ResponseWriter, r *http
 		return nil, err
 	}
 	if rule == accessPublic {
+		// 登录、注册等公开写接口只接受 JSON：跨站表单只能发 text/plain 等简单类型，
+		// 发 JSON 要先经过 CORS 预检（服务端不允许跨源），这样就无法用别人的浏览器登录攻击者的账号（login CSRF）
+		if unsafeMethod(r.Method) && r.ContentLength != 0 && !isJSON(r.Header.Get("Content-Type")) {
+			return nil, apierr.New(http.StatusUnsupportedMediaType, apierr.CodeBadRequest, "content type must be application/json")
+		}
 		if p != nil {
 			ctx = context.WithValue(ctx, principalKey, p)
 		}
@@ -245,9 +251,10 @@ func (s *Server) authenticate(ctx context.Context, w http.ResponseWriter, r *htt
 // SameSite=Lax 而不是 Strict：家人从微信等应用点开链接时 Strict Cookie 不会发送（docs/04 §4.3）。
 func setSessionCookies(w http.ResponseWriter, t auth.Tokens, secure bool) {
 	maxAge := int(time.Until(t.SessionExpires).Seconds())
+	// #nosec G124 -- Path、Secure、SameSite 在循环中统一设置；CSRF Cookie 要给页面脚本读，不能 HttpOnly
 	for _, c := range []*http.Cookie{
 		{Name: sessionCookie, Value: t.AccessToken, HttpOnly: true},
-		{Name: csrfCookie, Value: t.CSRFToken},
+		{Name: csrfCookie, Value: t.CSRFToken}, // #nosec G124 -- 同上
 	} {
 		c.Path, c.MaxAge, c.Secure, c.SameSite = "/", maxAge, secure, http.SameSiteLaxMode
 		http.SetCookie(w, c)
@@ -256,6 +263,7 @@ func setSessionCookies(w http.ResponseWriter, t auth.Tokens, secure bool) {
 
 func clearSessionCookies(w http.ResponseWriter, secure bool) {
 	for _, name := range []string{sessionCookie, csrfCookie} {
+		// #nosec G124 -- 删除 Cookie，属性与写入时一致
 		http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1, Secure: secure, HttpOnly: name == sessionCookie, SameSite: http.SameSiteLaxMode})
 	}
 }
@@ -277,4 +285,9 @@ type logoutWebResponse struct{ secure bool }
 func (r logoutWebResponse) VisitLogoutResponse(w http.ResponseWriter) error {
 	clearSessionCookies(w, r.secure)
 	return Logout204Response{}.VisitLogoutResponse(w)
+}
+
+func isJSON(contentType string) bool {
+	mt, _, err := mime.ParseMediaType(contentType)
+	return err == nil && mt == "application/json"
 }

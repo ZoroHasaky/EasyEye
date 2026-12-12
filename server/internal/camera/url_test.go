@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode"
 
 	"easyeye/internal/apierr"
 )
@@ -72,4 +73,38 @@ func TestWithCredentials(t *testing.T) {
 	if (StreamURL{}).WithCredentials("a", "b") != "" {
 		t.Error("zero URL")
 	}
+}
+
+// FuzzParse：任意输入都不能让校验崩溃；通过校验的地址不含控制字符和空白、协议是 rtsp 或 rtsps、
+// 不带账号密码，再解析一次结果不变（docs/04 §10）。
+func FuzzParse(f *testing.F) {
+	for _, s := range []string{
+		"rtsp://admin:pass@192.168.1.64:554/Streaming/Channels/101",
+		"rtsps://cam.local/live",
+		"rtsp://[fe80::1%25eth0]/x",
+		"rtsp://127.0.0.1:18554/cam_1_main",
+		"rtsp://h/p?q=1#frag",
+		"RTSP://U:P@H:99999/",
+		"rtsp://a\nb/",
+	} {
+		f.Add(s)
+	}
+	v := Validator{InternalPorts: []int{18554}}
+	f.Fuzz(func(t *testing.T, raw string) {
+		s, _, _, err := v.Parse("url", raw)
+		if err != nil {
+			return
+		}
+		out := s.String()
+		if strings.ContainsFunc(out, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) {
+			t.Fatalf("accepted %q with control or space characters: %q", raw, out)
+		}
+		if !strings.HasPrefix(out, "rtsp://") && !strings.HasPrefix(out, "rtsps://") {
+			t.Fatalf("accepted %q with scheme: %q", raw, out)
+		}
+		again, user, pass, err := v.Parse("url", out)
+		if err != nil || again.String() != out || user != "" || pass != "" {
+			t.Fatalf("not stable: %q -> %q -> %q (%v, user %q)", raw, out, again.String(), err, user)
+		}
+	})
 }

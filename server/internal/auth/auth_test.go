@@ -127,6 +127,35 @@ func TestHashAndVerify(t *testing.T) {
 	}
 }
 
+// 同时发出的大量尝试：结果出来之前，进行中的尝试也计入锁定上限（docs/04 §4.2）。
+func TestLimiterConcurrentAttempts(t *testing.T) {
+	c := &clock{t: time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)}
+	l := newLoginLimiter(c.Now)
+	started := 0
+	for range 50 {
+		if l.begin("k") == 0 {
+			started++
+		}
+	}
+	if started != lockFailures {
+		t.Fatalf("%d attempts started concurrently, want %d", started, lockFailures)
+	}
+	for range started {
+		l.fail("k")
+	}
+	if l.begin("k") != lockDuration {
+		t.Fatal("should be locked after the in-flight attempts failed")
+	}
+	// 出错放弃的尝试不计入
+	l2 := newLoginLimiter(c.Now)
+	for range 20 {
+		if l2.begin("k") != 0 {
+			t.Fatal("cancelled attempts must not count")
+		}
+		l2.cancel("k")
+	}
+}
+
 func TestLimiter(t *testing.T) {
 	c := &clock{t: time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)}
 	l := newLoginLimiter(c.Now)

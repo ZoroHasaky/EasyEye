@@ -105,7 +105,7 @@ func (p *Proxy) WHEP(w http.ResponseWriter, r *http.Request, owner, mtxPath stri
 	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, p.WebRTCBase+"/"+mtxPath+"/whep", strings.NewReader(string(offer)))
 	req.Header.Set("Content-Type", "application/sdp")
 	req.SetBasicAuth(p.Cred.User, p.Cred.Pass)
-	resp, err := p.client.Do(req)
+	resp, err := p.client.Do(req) // #nosec G704 -- resolve 已确认目标是 MediaMTX 的回环地址
 	if err != nil {
 		p.fail(w, r, ErrUnavailable)
 		return
@@ -157,7 +157,7 @@ func (p *Proxy) WHEPSession(w http.ResponseWriter, r *http.Request, owner, id st
 		req.Header.Set("If-Match", v)
 	}
 	req.SetBasicAuth(p.Cred.User, p.Cred.Pass)
-	resp, err := p.client.Do(req)
+	resp, err := p.client.Do(req) // #nosec G704 -- resolve 已确认目标是 MediaMTX 的回环地址
 	if err != nil {
 		p.fail(w, r, ErrUnavailable)
 		return
@@ -176,13 +176,18 @@ func (p *Proxy) WHEPSession(w http.ResponseWriter, r *http.Request, owner, id st
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 64<<10))
 }
 
-// CloseOwner 关闭某个用户的全部会话（注销或撤销权限时调用）。返回关闭的数量。
+// CloseOwner 关闭某个会话的全部预览（注销时调用）。返回关闭的数量。
 func (p *Proxy) CloseOwner(owner string) int {
+	return p.CloseWhere(func(o, _ string) bool { return o == owner })
+}
+
+// CloseWhere 关闭满足条件的预览（参数是会话的 owner 和 MediaMTX 路径），用于撤销权限后断开已建立的 WebRTC 预览。
+func (p *Proxy) CloseWhere(match func(owner, path string) bool) int {
 	p.init()
 	p.mu.Lock()
 	var targets []string
 	for id, s := range p.sess {
-		if s.owner == owner {
+		if match(s.owner, s.path) {
 			targets = append(targets, s.location)
 			delete(p.sess, id)
 		}
@@ -192,7 +197,7 @@ func (p *Proxy) CloseOwner(owner string) int {
 		if t, err := p.resolve(loc); err == nil {
 			req, _ := http.NewRequest(http.MethodDelete, t, nil)
 			req.SetBasicAuth(p.Cred.User, p.Cred.Pass)
-			if resp, err := p.client.Do(req); err == nil {
+			if resp, err := p.client.Do(req); err == nil { // #nosec G704 -- resolve 已确认目标是 MediaMTX 的回环地址
 				resp.Body.Close()
 			}
 		}
