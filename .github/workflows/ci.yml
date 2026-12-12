@@ -45,7 +45,7 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       # docs/04 §10。只报高、中危且置信度高的问题；逐条核对过的例外在代码中用 #nosec 注明原因
       - name: gosec
-        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.22.11 -quiet -severity medium -confidence high -exclude-dir=internal/webui -exclude-dir=cmd/easyeye-lab -exclude-dir=tools -exclude=G104,G115,G304 ./...
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet -severity medium -confidence high -exclude-dir=internal/webui -exclude-dir=cmd/easyeye-lab -exclude-dir=tools -exclude=G104,G115,G304 ./...
 
   web:
     runs-on: ubuntu-latest
@@ -111,7 +111,7 @@ jobs:
           tags: easyeye:ci
       # docs/07 §6：Trivy 扫描镜像。CI 中只报告，发现可修复的高危漏洞时由发布流水线中止发布
       - name: Trivy 扫描
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: easyeye:ci
           severity: HIGH,CRITICAL
