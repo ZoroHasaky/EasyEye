@@ -100,6 +100,9 @@ jobs:
     needs: [server, web]
     steps:
       - uses: actions/checkout@v4
+      # 内置 APK：权限故意设成 0600，检查镜像中非 root 用户仍能读到（NAS 上的 ACL 问题，docs/07 §7）
+      - name: 放入测试用的 APK
+        run: printf 'PK ci' > deploy/apk/easyeye.apk && chmod 600 deploy/apk/easyeye.apk
       - uses: docker/setup-buildx-action@v3
       - name: 构建镜像（不推送）
         uses: docker/build-push-action@v6
@@ -109,6 +112,13 @@ jobs:
           push: false
           load: true
           tags: easyeye:ci
+      - name: 镜像中的 APK 可以下载
+        run: |
+          docker run -d --name ee -p 18800:8800 easyeye:ci
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18800/api/v1/system/info > /dev/null && break; sleep 1; done
+          test "$(curl -fs http://127.0.0.1:18800/download/android)" = "$(cat deploy/apk/easyeye.apk)"
+          curl -fs http://127.0.0.1:18800/api/v1/system/info | grep -q '"appVersion"'
+          docker rm -f ee
       # docs/07 §6：Trivy 扫描镜像。CI 中只报告，发现可修复的高危漏洞时由发布流水线中止发布
       - name: Trivy 扫描
         uses: aquasecurity/trivy-action@v0.36.0
