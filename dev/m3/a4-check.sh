@@ -90,6 +90,9 @@ log "客厅出画面: $(wait_playing) ms"
 
 log "全屏"
 tap_id fullscreen; sleep 3
+# 新建的模拟器上第一次有 App 进入全屏时，系统弹出“Viewing full screen”的提示，返回键先被它用掉，
+# App 退不出全屏：有这个提示时先点掉
+tap_id "com.android.systemui:id/ok" && sleep 1
 # 手机上全屏会转成横屏，平板上画面占满窗口。全屏时操作在画面右侧的深色栏里（fs-snapshot 等），
 # 下方的快捷操作（snapshot 等）不在界面上
 log "全屏后: $($ADB shell dumpsys window | grep -oE 'mCurrentRotation=[^ ]+' | head -1); 截图按钮: $(by_id snapshot)"
@@ -105,6 +108,7 @@ log "回到前台出画面: $(wait_playing) ms"
 
 log "返回列表"
 tap_id back; sleep 2
-log "列表: $(texts | cut -c1-60)"
-$ADB logcat -d | grep -E "AndroidVideoDecoder: (Initializing|Decoder format)|MediaCodecVideoRenderer|ExoPlayerImpl: Init" | cut -c1-160 >> "$LOG"
+# 截断用 awk：cut -c 在这里按字节截，会把一个汉字截成两半
+log "列表: $(texts | awk '{ print substr($0, 1, 40) }')"
+$ADB logcat -d | grep -E "AndroidVideoDecoder: (Initializing|Decoder format)|MediaCodecVideoRenderer|ExoPlayerImpl: Init" | awk '{ print substr($0, 1, 160) }' >> "$LOG"
 log "完成"
