@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // WS-UsernameToken 摘要规定用 SHA-1 #nosec G505
+	"crypto/sha1" // #nosec G505 -- WS-UsernameToken 摘要规定用 SHA-1
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -178,7 +178,7 @@ func (c *Client) security() string {
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
 	created := time.Now().Add(c.offset).UTC().Format("2006-01-02T15:04:05.000Z")
-	h := sha1.New() //nolint:gosec // 见导入处 #nosec G401
+	h := sha1.New() // #nosec G401 -- 见导入处
 	h.Write(nonce)
 	h.Write([]byte(created))
 	h.Write([]byte(c.Password))
