@@ -94,9 +94,18 @@ class HlsPlayer(
                         )
                     }
                 }.build()
-        player.setMediaSource(sourceFactory.createMediaSource(item), startPositionMs)
+        player.setMediaSource(sourceFactory.createMediaSource(item), if (recorded) recordedStart(startPositionMs) else startPositionMs)
         player.prepare()
         player.playWhenReady = true
+    }
+
+    companion object {
+        /**
+         * 录像回放的开始位置。包含正在写入录像的列表按直播处理，这时 Media3 把开始位置 0 当成“没有指定”，
+         * 改从直播边缘开始（MaskingMediaSource 用 0 表示默认位置），播出来的是最新的画面而不是这段录像的开头。
+         * 所以从头播放时传 1 毫秒。
+         */
+        internal fun recordedStart(startPositionMs: Long): Long = startPositionMs.coerceAtLeast(1)
     }
 
     fun setMuted(muted: Boolean) {
