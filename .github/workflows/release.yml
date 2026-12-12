@@ -1,29 +1,82 @@
-# docs/07 §6。推送 vX.Y.Z（或 vX.Y.Z-beta.N）标签时构建镜像并推送到 GHCR。
-# 2026-12-12 起只推送 GHCR；Docker Hub、国内镜像仓库和 GitHub Release 上的 APK 之后再接入（docs/06 M4-6）。
-# APK 签名密钥不放在 CI 中：在本地用 dev/release/apk.sh 构建签名 APK，放到 deploy/apk/ 后再构建镜像，
-# 或在 GitHub 上配置下面的 secrets 后由流水线构建。没有 APK 时镜像照常发布，/download/android 返回 404。
+# docs/07 §6。推送 vX.Y.Z（或 vX.Y.Z-beta.N）标签或手动触发时：
+# 1. 构建并校验签名 release APK；
+# 2. 构建内含 APK 的 Docker 镜像，做启动与 /download/android 冒烟检查、Trivy 高危阻断、生成 SBOM 并推送到 GHCR；
+# 3. 创建（或更新）GitHub Release，附带签名 APK、SHA-256 校验和、SBOM 与变更日志。
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不含 v 前缀，例如 0.2.0 或 0.2.0-beta.1）"
+        required: true
+        default: "0.2.0"
+        type: string
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.parse.outputs.version }}
+      tag: ${{ steps.parse.outputs.tag }}
+      prerelease: ${{ steps.parse.outputs.prerelease }}
+      image: ${{ steps.parse.outputs.image }}
+      image_tags: ${{ steps.parse.outputs.image_tags }}
+    steps:
+      - name: 解析并校验版本号
+        id: parse
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          raw="${INPUT_VERSION:-$GITHUB_REF_NAME}"
+          version="${raw#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::版本号不是有效的 SemVer: $version"
+            exit 1
+          fi
+          tag="v$version"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/easyeye"
+          # 正式版：X.Y.Z、X.Y、X、latest；预发布版（X.Y.Z-beta.N）：X.Y.Z-beta.N、beta（docs/07 §2）
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+            image_tags="$image:$version $image:beta"
+          else
+            prerelease=false
+            IFS=. read -r major minor _ <<< "$version"
+            image_tags="$image:$version $image:$major.$minor $image:$major $image:latest"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "image_tags=$image_tags" >> "$GITHUB_OUTPUT"
+
   apk:
     runs-on: ubuntu-latest
-    # 配置了签名密钥（EASYEYE_KEYSTORE_BASE64 等 secrets）时才构建 APK
+    needs: meta
+    # 配置了签名密钥（EASYEYE_KEYSTORE_BASE64 等 secrets）时构建签名 APK
     env:
       HAS_KEY: ${{ secrets.EASYEYE_KEYSTORE_BASE64 != '' }}
     outputs:
       built: ${{ steps.build.outputs.built }}
+      sha256: ${{ steps.build.outputs.sha256 }}
     defaults:
       run:
         working-directory: android
     steps:
+      - name: 缺少签名密钥时给出提示
+        if: env.HAS_KEY != 'true'
+        run: echo "::warning::未配置 EASYEYE_KEYSTORE_BASE64，跳过 APK 构建，镜像和 Release 将不含 APK。"
       - uses: actions/checkout@v4
         if: env.HAS_KEY == 'true'
       - uses: actions/setup-java@v4
@@ -33,62 +86,113 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
         if: env.HAS_KEY == 'true'
-      - name: 构建签名 APK
+      - name: 构建并校验签名 APK
         id: build
         if: env.HAS_KEY == 'true'
         env:
+          VERSION: ${{ needs.meta.outputs.version }}
           KEYSTORE_BASE64: ${{ secrets.EASYEYE_KEYSTORE_BASE64 }}
           EASYEYE_KEYSTORE_PASSWORD: ${{ secrets.EASYEYE_KEYSTORE_PASSWORD }}
           EASYEYE_KEY_ALIAS: ${{ secrets.EASYEYE_KEY_ALIAS }}
           EASYEYE_KEY_PASSWORD: ${{ secrets.EASYEYE_KEY_PASSWORD }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          EASYEYE_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew --no-daemon :app:assembleRelease "-PappVersion=$version"
-          rm -f "$RUNNER_TEMP/release.jks"
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/easyeye.apk"
+          set -euo pipefail
+          ks="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
+          EASYEYE_KEYSTORE="$ks" ./gradlew --no-daemon :app:assembleRelease "-PappVersion=$VERSION"
+
+          apk="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$apk" ]; then
+            echo "::error::未生成已签名 APK（请检查 EASYEYE_KEYSTORE_* Secrets）"
+            exit 1
+          fi
+
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          apksigner=$(ls -d "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$apksigner" ]; then
+            "$apksigner" verify --print-certs "$apk"
+          fi
+
+          out="$RUNNER_TEMP/apk-out"
+          mkdir -p "$out"
+          cp "$apk" "$out/easyeye.apk"
+          cp "$apk" "$out/easyeye-${VERSION}.apk"
+          (cd "$out" && sha256sum "easyeye-${VERSION}.apk" > "easyeye-${VERSION}.apk.sha256")
+          sha=$(awk '{print $1}' "$out/easyeye-${VERSION}.apk.sha256")
           echo "built=true" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.build.outputs.built == 'true'
         with:
           name: apk
-          path: ${{ runner.temp }}/easyeye.apk
+          path: ${{ runner.temp }}/apk-out
           retention-days: 30
 
   image:
     runs-on: ubuntu-latest
-    needs: apk
+    needs: [meta, apk]
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         if: needs.apk.outputs.built == 'true'
         with:
           name: apk
-          path: deploy/apk
-      - name: 版本号和镜像标签
-        id: meta
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/easyeye"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-          # 正式版：X.Y.Z、X.Y、X、latest；预发布版（X.Y.Z-beta.N）：X.Y.Z-beta.N、beta（docs/07 §2）
-          if [[ "$version" == *-* ]]; then
-            tags="$image:$version,$image:beta"
-          else
-            IFS=. read -r major minor _ <<< "$version"
-            tags="$image:$version,$image:$major.$minor,$image:$major,$image:latest"
-          fi
-          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          path: ${{ runner.temp }}/apk-in
+      - name: 放入内置 APK
+        if: needs.apk.outputs.built == 'true'
+        run: cp "$RUNNER_TEMP/apk-in/easyeye.apk" deploy/apk/easyeye.apk
       - uses: docker/setup-buildx-action@v3
       - name: 构建镜像
         uses: docker/build-push-action@v6
         with:
           context: .
           file: deploy/Dockerfile
-          build-args: VERSION=${{ steps.meta.outputs.version }}
+          platforms: linux/amd64
+          build-args: VERSION=${{ needs.meta.outputs.version }}
           load: true
           tags: easyeye:release
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.title=EasyEye
+            org.opencontainers.image.description=面向家庭用户的开源、自托管视频监控系统（NVR）
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+      - name: 镜像冒烟检查（版本与内置 APK 下载）
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          APK_BUILT: ${{ needs.apk.outputs.built }}
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f ee >/dev/null 2>&1 || true' EXIT
+          mkdir -p "$RUNNER_TEMP/ee/data" "$RUNNER_TEMP/ee/rec"
+          sudo chown -R 1000:1000 "$RUNNER_TEMP/ee"
+          docker run -d --name ee -p 18800:8800 --tmpfs /run/easyeye \
+            -v "$RUNNER_TEMP/ee/data:/data" -v "$RUNNER_TEMP/ee/rec:/recordings" easyeye:release
+          ok=
+          for i in $(seq 1 60); do
+            if info=$(curl -fs http://127.0.0.1:18800/api/v1/system/info 2>/dev/null); then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$ok" ]; then
+            docker logs ee
+            exit 1
+          fi
+          echo "$info"
+          echo "$info" | jq -e --arg v "$VERSION" '.version == $v' > /dev/null
+          if [ "$APK_BUILT" = "true" ]; then
+            echo "$info" | jq -e --arg v "$VERSION" '.appVersion == $v' > /dev/null
+            curl -fs -o "$RUNNER_TEMP/downloaded.apk" http://127.0.0.1:18800/download/android
+            test "$(sha256sum "$RUNNER_TEMP/downloaded.apk" | awk '{print $1}')" = "$(sha256sum deploy/apk/easyeye.apk | awk '{print $1}')"
+          fi
       # 发现可修复的高危漏洞时中止发布（docs/07 §6）
       - name: Trivy 扫描
         uses: aquasecurity/trivy-action@v0.36.0
@@ -102,25 +206,114 @@ jobs:
         with:
           image: easyeye:release
           format: spdx-json
-          output-file: sbom.spdx.json
+          output-file: easyeye-${{ needs.meta.outputs.version }}-sbom.spdx.json
       - uses: actions/upload-artifact@v4
         with:
           name: sbom
-          path: sbom.spdx.json
+          path: easyeye-${{ needs.meta.outputs.version }}-sbom.spdx.json
+          retention-days: 30
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # 直接推送已通过冒烟检查与 Trivy 扫描的同一份镜像，避免二次构建产生差异
       - name: 推送到 GHCR
-        uses: docker/build-push-action@v6
+        id: push
+        env:
+          IMAGE_TAGS: ${{ needs.meta.outputs.image_tags }}
+        run: |
+          set -euo pipefail
+          for t in $IMAGE_TAGS; do
+            docker tag easyeye:release "$t"
+            docker push "$t"
+          done
+          first_tag="${IMAGE_TAGS%% *}"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$first_tag" 2>/dev/null || true)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  release:
+    runs-on: ubuntu-latest
+    needs: [meta, apk, image]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.apk.outputs.built == 'true'
         with:
-          context: .
-          file: deploy/Dockerfile
-          build-args: VERSION=${{ steps.meta.outputs.version }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+          name: apk
+          path: ${{ runner.temp }}/release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/release-assets
+      - name: 准备发布说明与附件
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          IMAGE: ${{ needs.meta.outputs.image }}
+          IMAGE_TAGS: ${{ needs.meta.outputs.image_tags }}
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+          APK_BUILT: ${{ needs.apk.outputs.built }}
+          APK_SHA256: ${{ needs.apk.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/release-assets/easyeye.apk"
+
+          notes=$(awk -v prefix="## [$VERSION]" '
+            index($0, prefix) == 1 { found=1; next }
+            found && (index($0, "## [") == 1 || substr($0, 1, 1) == "[") { exit }
+            found { lines[++n] = $0 }
+            END {
+              s = 1; while (s <= n && lines[s] == "") s++
+              e = n; while (e >= s && lines[e] == "") e--
+              for (i = s; i <= e; i++) print lines[i]
+            }
+          ' CHANGELOG.md)
+
+          {
+            if [ -n "$notes" ]; then
+              printf '%s\n\n' "$notes"
+            fi
+            echo "### 发布产物"
+            echo ""
+            echo "**Docker 镜像（GHCR）**"
+            echo '```sh'
+            echo "docker pull ${IMAGE}:${VERSION}"
+            echo '```'
+            echo "- 标签：$(for t in $IMAGE_TAGS; do printf '`%s` ' "$t"; done)"
+            if [ -n "$IMAGE_DIGEST" ]; then
+              echo "- Digest：\`${IMAGE_DIGEST}\`"
+            fi
+            echo ""
+            if [ "$APK_BUILT" = "true" ]; then
+              echo "**Android App**"
+              echo "- 安装包：\`easyeye-${VERSION}.apk\`（已内置在上方 Docker 镜像中，也可直接从服务器 \`/download/android\` 下载）"
+              echo "- SHA-256：\`${APK_SHA256}\`"
+            else
+              echo "**Android App**"
+              echo "- 本次发布未配置签名密钥，未附带签名 APK。"
+            fi
+            echo ""
+            echo "**SBOM**"
+            echo "- \`easyeye-${VERSION}-sbom.spdx.json\`（SPDX JSON）"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "EasyEye $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release upload "$TAG" --clobber "$RUNNER_TEMP/release-assets/"*
+          else
+            args=(--title "EasyEye $TAG" --notes-file "$RUNNER_TEMP/notes.md")
+            if [ "$PRERELEASE" = "true" ]; then
+              args+=(--prerelease)
+            fi
+            if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              args+=(--target "$GITHUB_SHA")
+            fi
+            gh release create "$TAG" "${args[@]}" "$RUNNER_TEMP/release-assets/"*
+          fi
