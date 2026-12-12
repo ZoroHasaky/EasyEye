@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { NMessageProvider } from 'naive-ui'
+import { NDialogProvider, NMessageProvider } from 'naive-ui'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { vi } from 'vitest'
 import { defineComponent, h, type Component } from 'vue'
@@ -87,7 +87,7 @@ export interface Mounted {
   pinia: Pinia
 }
 
-/** 挂载页面，带上 Pinia、i18n、内存路由和消息提示的 Provider。 */
+/** 挂载页面，带上 Pinia、i18n、内存路由和消息提示、确认对话框的 Provider。 */
 export async function mountView(component: Component, path = '/'): Promise<Mounted> {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -108,7 +108,10 @@ export async function mountView(component: Component, path = '/'): Promise<Mount
   await router.push(path)
   await router.isReady()
   const Root = defineComponent({
-    render: () => h(NMessageProvider, null, { default: () => h(component) }),
+    render: () =>
+      h(NMessageProvider, null, {
+        default: () => h(NDialogProvider, null, { default: () => h(component) }),
+      }),
   })
   const wrapper = mount(Root, {
     global: { plugins: [pinia, createAppI18n(), router] },

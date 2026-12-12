@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { darkTheme, dateZhCN, lightTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
+import {
+  darkTheme,
+  dateZhCN,
+  lightTheme,
+  NConfigProvider,
+  NDialogProvider,
+  NMessageProvider,
+  zhCN,
+} from 'naive-ui'
 import { computed } from 'vue'
 import { RouterView } from 'vue-router'
 import InsecureBanner from '@/components/InsecureBanner.vue'
@@ -21,8 +29,10 @@ const themeOverrides = computed(() => naiveOverrides(resolved.value))
     :date-locale="dateZhCN"
   >
     <NMessageProvider>
-      <InsecureBanner />
-      <RouterView />
+      <NDialogProvider>
+        <InsecureBanner />
+        <RouterView />
+      </NDialogProvider>
     </NMessageProvider>
   </NConfigProvider>
 </template>
