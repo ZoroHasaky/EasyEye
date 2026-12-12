@@ -139,14 +139,14 @@ async function move(i: number, d: -1 | 1) {
 }
 .empty {
   padding: 12px 0;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .room {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  border-bottom: 1px solid #242a35;
+  border-bottom: 1px solid var(--ee-line);
 }
 .name {
   flex: 1;

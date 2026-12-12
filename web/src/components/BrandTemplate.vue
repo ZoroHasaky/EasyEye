@@ -57,7 +57,7 @@ function apply(id: string) {
 }
 .note {
   font-size: 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   line-height: 1.6;
 }
 </style>

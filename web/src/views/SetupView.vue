@@ -292,19 +292,22 @@ async function submit() {
 </template>
 
 <style scoped>
+/* 卡片居中；窗口比卡片矮时整页滚动（用 margin: auto 居中，内容超出时顶部不会被截掉） */
 .page {
-  min-height: 80vh;
-  display: grid;
-  place-items: center;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
   padding: 24px 16px;
 }
 .card {
   width: 100%;
   max-width: 480px;
+  margin: auto;
 }
 .intro {
   margin: -12px 0 20px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .steps {
   margin-bottom: 24px;
@@ -316,18 +319,18 @@ async function submit() {
   margin-bottom: 8px;
 }
 .code :deep(input) {
-  font-family: Consolas, 'JetBrains Mono', monospace;
+  font-family: var(--ee-mono);
   letter-spacing: 0.15em;
   text-transform: uppercase;
 }
 .help {
   margin: 4px 0 16px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
   line-height: 1.7;
 }
 code {
-  font-family: Consolas, 'JetBrains Mono', monospace;
+  font-family: var(--ee-mono);
   font-size: 12px;
   word-break: break-all;
   color: var(--ee-text);

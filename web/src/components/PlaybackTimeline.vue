@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useTheme } from '@/theme/mode'
+import { rgba, token } from '@/theme/tokens'
 import { formatClock } from '@/utils/tz'
 
 // 时间轴（docs/05 §2.4）：canvas 绘制。三档缩放（24 小时 / 1 小时 / 10 分钟），滚轮、双指和按钮都能缩放；
@@ -28,13 +30,21 @@ const props = defineProps<{
 const emit = defineEmits<{ seek: [number] }>()
 const { t } = useI18n()
 
-const COLORS = {
-  track: '#1b2029',
-  recording: '#3b5bab',
-  tick: '#3a4150',
-  label: '#7d8596',
-  playhead: '#ffffff',
-}
+// canvas 里用不了 CSS 变量，颜色按当前主题从设计变量取，切换主题时重画
+const { resolved } = useTheme()
+const colors = computed(() => {
+  const v = (name: string) => token(resolved.value, name)
+  return {
+    track: v('line'),
+    recording: rgba(v('rec-bar')),
+    motion: v('motion'),
+    tick: v('line-strong'),
+    label: v('muted'),
+    hover: rgba(v('text'), 0.45),
+    playhead: v('st-recording'),
+    font: v('mono'),
+  }
+})
 const TRACK_TOP = 28
 const TRACK_HEIGHT = 32
 const MOTION_LEAD = 2000
@@ -93,7 +103,7 @@ function setZoom(z: number, anchor?: number) {
 function motionColor(peak = 0.2): string {
   // 峰值 0.01 → 浅；0.3 以上 → 最深
   const k = Math.min(1, Math.max(0, (peak - 0.01) / 0.29))
-  return `rgb(230 162 60 / ${Math.round(45 + k * 55)}%)`
+  return rgba(colors.value.motion, 0.45 + k * 0.55)
 }
 
 function draw() {
@@ -109,7 +119,7 @@ function draw() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
   g.clearRect(0, 0, width.value, h)
 
-  g.fillStyle = COLORS.track
+  g.fillStyle = colors.value.track
   g.fillRect(0, TRACK_TOP, width.value, TRACK_HEIGHT)
   const bar = (start: number, end: number, color: string, top = TRACK_TOP, height = TRACK_HEIGHT) => {
     const x0 = Math.max(0, xOf(start))
@@ -119,7 +129,7 @@ function draw() {
     // 很短的片段也至少画 2 像素，否则看不见
     g.fillRect(x0, top, Math.max(2, x1 - x0), height)
   }
-  for (const r of props.recordings) bar(r.start, r.end, COLORS.recording)
+  for (const r of props.recordings) bar(r.start, r.end, colors.value.recording)
   // 移动片段画在录像条的下半部分，两者重叠时都能看到
   for (const m of props.motion)
     bar(m.start - MOTION_LEAD, m.end, motionColor(m.peak), TRACK_TOP + TRACK_HEIGHT / 2, TRACK_HEIGHT / 2)
@@ -128,19 +138,19 @@ function draw() {
   const z = ZOOMS[zoom.value]!
   let labelEvery = z.label
   while ((labelEvery / span.value) * width.value < 44) labelEvery *= 2
-  g.font = '11px ui-monospace, Menlo, Consolas, monospace'
+  g.font = `11px ${colors.value.font}`
   g.textBaseline = 'top'
   const first = props.from + Math.ceil((viewStart.value - props.from) / z.tick) * z.tick
   for (let time = first; time <= viewEnd.value + 1; time += z.tick) {
     const x = Math.round(xOf(time)) + 0.5
-    g.strokeStyle = COLORS.tick
+    g.strokeStyle = colors.value.tick
     g.beginPath()
     g.moveTo(x, TRACK_TOP + TRACK_HEIGHT)
     g.lineTo(x, TRACK_TOP + TRACK_HEIGHT + 5)
     g.stroke()
     if ((time - props.from) % labelEvery === 0) {
       const label = time >= props.to ? '24:00' : formatClock(time, props.timeZone).slice(0, 5)
-      g.fillStyle = COLORS.label
+      g.fillStyle = colors.value.label
       g.textAlign = x < 20 ? 'left' : x > width.value - 20 ? 'right' : 'center'
       g.fillText(label, x, TRACK_TOP + TRACK_HEIGHT + 8)
     }
@@ -152,8 +162,8 @@ function draw() {
     g.fillStyle = color
     g.fillRect(x - w / 2, TRACK_TOP - 4, w, TRACK_HEIGHT + 8)
   }
-  mark(hover.value, 'rgb(255 255 255 / 45%)', 1)
-  mark(props.position, COLORS.playhead, 2)
+  mark(hover.value, colors.value.hover, 1)
+  mark(props.position, colors.value.playhead, 2)
 }
 
 let ro: ResizeObserver | undefined
@@ -179,6 +189,7 @@ watch(
     hover.value,
     zoom.value,
     viewStart.value,
+    colors.value,
   ],
   draw,
   { deep: true },
@@ -342,16 +353,16 @@ const bubble = computed(() => {
 .zoom button {
   padding: 1px 8px;
   font-size: 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   background: transparent;
-  border: 1px solid #2d3340;
+  border: 1px solid var(--ee-line);
   border-radius: 4px;
   cursor: pointer;
 }
 .zoom button.active {
-  color: #fff;
-  background: #2d3a57;
-  border-color: #3b5bab;
+  color: var(--ee-primary-text);
+  background: var(--ee-surface);
+  border-color: var(--ee-line-strong);
 }
 .timeline {
   position: relative;
@@ -372,17 +383,13 @@ const bubble = computed(() => {
   top: 0;
   transform: translateX(-50%);
   padding: 1px 6px;
-  font:
-    12px ui-monospace,
-    Menlo,
-    Consolas,
-    monospace;
-  color: #0d0f13;
-  background: #fff;
+  font: 12px var(--ee-mono);
+  color: var(--ee-surface);
+  background: var(--ee-text);
   border-radius: 4px;
   pointer-events: none;
 }
 .bubble.hover {
-  background: #c9d6f2;
+  background: var(--ee-muted);
 }
 </style>

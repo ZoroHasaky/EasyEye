@@ -10,7 +10,7 @@ declare module 'vue-router' {
   }
 }
 
-// 页面清单见 docs/05 §2.2，M1 起逐步补齐。
+// 页面清单见 docs/05 §2.2。
 export function createAppRouter(): Router {
   const router = createRouter({
     history: createWebHistory(),
@@ -45,7 +45,13 @@ export function createAppRouter(): Router {
             name: 'playback',
             component: () => import('./views/PlaybackView.vue'),
           },
-          { path: 'system', name: 'system', component: () => import('./views/SystemView.vue') },
+          // “管理”下的三个页面：摄像头、家庭成员、系统
+          {
+            path: 'system',
+            name: 'system',
+            component: () => import('./views/SystemView.vue'),
+            meta: { admin: true },
+          },
           {
             path: 'cameras',
             name: 'cameras',

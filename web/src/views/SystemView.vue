@@ -7,6 +7,8 @@ import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
+import ManageTabs from '@/components/ManageTabs.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import ThresholdDialog from '@/components/ThresholdDialog.vue'
 import { formatBytes, formatDateTime } from '@/utils/format'
 
@@ -108,13 +110,20 @@ function bitrate(c: CameraSystemStatus): string {
 const isAdmin = computed(() => session.user?.role === 'admin')
 const thresholdDialog = ref(false)
 const tz = computed(() => status.value?.timezone)
+
+// 录像盘空间不足、已经提前删除旧录像的提示（实时推送来的）。全文只在这里显示，导航上只有一个圆点
+const storageWarning = computed(() => {
+  const a = cams.alert
+  if (a?.level !== 'warning') return ''
+  return a.deletedBefore
+    ? t('alert.warning', { time: formatDateTime(a.deletedBefore, tz.value) })
+    : t('alert.warningNoTime')
+})
 </script>
 
 <template>
-  <section class="page">
-    <header class="head">
-      <h1>{{ t('system.title') }}</h1>
-    </header>
+  <PageHeader :title="t('nav.manage')"><ManageTabs /></PageHeader>
+  <section class="ee-body">
     <div v-if="loading" class="center"><NSpin /></div>
     <NEmpty v-else-if="!status" :description="error" class="center" data-test="status-error">
       <template #extra>
@@ -124,6 +133,9 @@ const tz = computed(() => status.value?.timezone)
     <template v-else>
       <NAlert v-if="status.recordingPaused" type="error" class="paused" data-test="paused">
         {{ t('system.paused') }}
+      </NAlert>
+      <NAlert v-else-if="storageWarning" type="warning" class="paused" data-test="storage-warning">
+        {{ storageWarning }}
       </NAlert>
       <div class="cards">
         <div v-if="storage" class="card wide" data-test="storage-card">
@@ -257,17 +269,6 @@ const tz = computed(() => status.value?.timezone)
 </template>
 
 <style scoped>
-.page {
-  max-width: 1280px;
-  margin: 0 auto;
-}
-.head {
-  margin-bottom: 16px;
-}
-h1 {
-  margin: 0;
-  font-size: 22px;
-}
 .center {
   min-height: 40vh;
   display: grid;
@@ -285,12 +286,12 @@ h1 {
 .card,
 .table-card {
   padding: 18px 20px;
-  background: #14171d;
-  border: 1px solid #242a35;
-  border-radius: 10px;
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-lg);
 }
 .c-title {
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   margin-bottom: 8px;
 }
 .big {
@@ -302,21 +303,21 @@ h1 {
   margin-left: 4px;
   font-size: 14px;
   font-weight: normal;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .c-sub {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   line-height: 1.6;
 }
 .c-sub.warn {
-  color: #f5a524;
+  color: var(--ee-warning);
 }
 .bar {
   position: relative;
   height: 8px;
   margin: 4px 0 10px;
-  background: #242a35;
+  background: var(--ee-line);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -327,16 +328,16 @@ h1 {
   bottom: 0;
 }
 .b-other {
-  background: #5c6371;
+  background: var(--ee-muted);
 }
 .b-rec {
-  background: #4f8cff;
+  background: var(--ee-primary);
 }
 .ok {
-  color: #34c37b;
+  color: var(--ee-success);
 }
 .bad {
-  color: #f07178;
+  color: var(--ee-danger);
 }
 .t-head {
   display: flex;
@@ -356,7 +357,7 @@ h1 {
   gap: 12px;
   min-width: 640px;
   padding: 10px 0;
-  border-bottom: 1px solid #242a35;
+  border-bottom: 1px solid var(--ee-line);
   font-size: 14px;
 }
 .tr.admin {
@@ -368,17 +369,17 @@ h1 {
 }
 .th {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .name {
   font-weight: 600;
 }
 .mono {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--ee-mono);
 }
 .empty {
   display: block;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .dot {
   display: inline-block;
@@ -387,13 +388,13 @@ h1 {
   margin-right: 6px;
   border-radius: 50%;
   vertical-align: middle;
-  background: #6b7280;
+  background: var(--ee-st-idle);
 }
 .dot.rec {
-  background: #f05252;
+  background: var(--ee-st-recording);
 }
 .dot.ok {
-  background: #34c37b;
+  background: var(--ee-st-online);
 }
 @media (max-width: 1000px) {
   .cards {

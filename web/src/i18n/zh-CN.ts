@@ -5,16 +5,32 @@ export default {
     nameEn: 'EasyEye',
   },
   nav: {
-    live: '实时预览',
-    playback: '录像回放',
+    live: '实况',
+    playback: '回放',
+    manage: '管理',
+    me: '我的',
     cameras: '摄像头',
     members: '家庭成员',
     system: '系统',
   },
   user: {
-    account: '我的账号',
     logout: '退出登录',
     loggedOut: '已退出登录',
+    admin: '管理员',
+    member: '家庭成员',
+  },
+  server: {
+    lan: '局域网',
+    external: '外网',
+    connected: '实时状态已连接',
+    reconnecting: '实时状态断开了，正在重新连接',
+  },
+  theme: {
+    title: '外观主题',
+    help: '可以跟随系统的深色模式，也可以固定用浅色或深色。',
+    system: '跟随系统',
+    light: '浅色',
+    dark: '深色',
   },
   common: {
     next: '下一步',
@@ -37,6 +53,7 @@ export default {
     warning: '录像盘空间不足，已提前删除 {time} 之前的录像',
     warningNoTime: '录像盘空间不足，已提前删除最旧的录像',
     critical: '录像盘已满，录像已暂停。请清理录像盘或缩短保留天数',
+    view: '查看',
   },
   insecure: {
     title: '正在通过外网明文访问',
@@ -256,7 +273,6 @@ export default {
     revoked: '已注销这台设备',
   },
   account: {
-    title: '我的账号',
     password: '修改密码',
     current: '当前密码',
     new: '新密码',

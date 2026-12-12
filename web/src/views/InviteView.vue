@@ -124,22 +124,24 @@ async function submit() {
 </template>
 
 <style scoped>
+/* 卡片居中；窗口比卡片矮时整页滚动 */
 .invite-page {
-  min-height: 100vh;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 16px;
 }
 .card {
   width: min(420px, 100%);
+  margin: auto;
 }
 h2 {
   margin: 16px 0 4px;
   font-size: 18px;
 }
 .muted {
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
 }
 .center {

@@ -15,6 +15,8 @@ export interface EventHandlers {
   onEvent(e: ServerEvent): void
   /** 每次连上（包括重连）时调用。重连后应重新拉取完整状态 */
   onOpen?(): void
+  /** 连接断开、开始自动重连时调用 */
+  onClose?(): void
 }
 
 export function eventsUrl(): string {
@@ -56,6 +58,7 @@ export class EventStream {
     }
     ws.onclose = () => {
       if (this.closed || this.ws !== ws) return
+      this.handlers.onClose?.()
       this.timer = setTimeout(() => this.open(), retryDelay(this.attempt++) * 1000)
     }
   }

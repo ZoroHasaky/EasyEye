@@ -32,10 +32,10 @@ defineProps<{ subtitle?: string }>()
   margin-left: 4px;
   font-size: 13px;
   font-weight: 400;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .sub {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 </style>

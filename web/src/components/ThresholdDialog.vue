@@ -105,7 +105,7 @@ async function save() {
 <style scoped>
 .help {
   margin: 0 0 12px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -125,15 +125,15 @@ async function save() {
 }
 .range {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .warn {
   margin: 10px 0 0 24px;
   font-size: 13px;
-  color: #f5a524;
+  color: var(--ee-warning);
 }
 .error {
-  color: #f07178;
+  color: var(--ee-danger);
 }
 .footer {
   display: flex;

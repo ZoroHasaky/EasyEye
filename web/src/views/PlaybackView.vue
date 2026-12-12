@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
+import PageHeader from '@/components/PageHeader.vue'
 import PlaybackTimeline, { type MotionRange, type Range } from '@/components/PlaybackTimeline.vue'
 import RecordingCalendar from '@/components/RecordingCalendar.vue'
 import { PlaybackController, SPEEDS, type PlaybackState } from '@/player/playback'
@@ -353,167 +354,171 @@ function onCalendarSelect(d: string) {
 </script>
 
 <template>
-  <div v-if="loading" class="center"><NSpin /></div>
-  <section v-else-if="loadError" class="center">
-    <NEmpty :description="loadError">
-      <template #extra>
-        <NButton @click="loadCameras">{{ t('common.retry') }}</NButton>
-      </template>
-    </NEmpty>
-  </section>
-  <section v-else-if="cams.cameras.length === 0" class="center">
-    <NEmpty :description="t('live.empty')" size="large" data-test="empty" />
-  </section>
-  <div v-else class="playback">
-    <aside class="side" :class="{ open: showCalendar }">
-      <RecordingCalendar
-        v-model:month="month"
-        :selected="date"
-        :days="calendarDays"
-        :today="today"
-        :loading="calendarLoading"
-        @select="onCalendarSelect"
-      />
-      <div class="side-title">{{ t('live.cameras') }}</div>
-      <div class="cams">
-        <button
-          v-for="c in cams.cameras"
-          :key="c.id"
-          type="button"
-          class="cam"
-          :class="{ active: c.id === cameraId }"
-          :data-test="`pb-cam-${c.id}`"
-          @click="selectCamera(c)"
-        >
-          <img
-            v-if="c.enabled && c.status?.online"
-            class="thumb"
-            :src="snapshotUrl(c.id)"
-            alt=""
-            loading="lazy"
-          />
-          <span v-else class="thumb" />
-          <span class="cam-name">{{ c.name }}</span>
-        </button>
-      </div>
-    </aside>
-
-    <section class="main">
-      <div ref="stage" class="stage" :class="{ fs: fullscreen }">
-        <video
-          ref="video"
-          class="video"
-          :muted="muted"
-          playsinline
-          disablepictureinpicture
-          data-test="playback-video"
-          @click="player?.toggle()"
-        />
-        <div class="stamp" data-test="stamp">{{ date }} {{ clock }}</div>
-        <div v-if="statusText" class="overlay" :class="{ dim: state === 'waiting' || state === 'loading' }">
-          <NSpin v-if="state === 'loading' || state === 'waiting'" size="small" />
-          <span data-test="playback-status">{{ statusText }}</span>
-        </div>
-      </div>
-
-      <div class="controls">
-        <NButton :disabled="!canPrev" data-test="prev-seg" @click="jump(-1)"
-          >‹ {{ t(hasMotion ? 'playback.prevMotion' : 'playback.prev') }}</NButton
-        >
-        <NButton
-          type="primary"
-          circle
-          class="play"
-          :disabled="state === 'no_recording' || state === 'idle'"
-          data-test="play"
-          :title="state === 'playing' ? t('playback.pause') : t('playback.play')"
-          @click="player?.toggle()"
-        >
-          {{ state === 'playing' || state === 'waiting' ? '❚❚' : '▶' }}
-        </NButton>
-        <NButton :disabled="!canNext" data-test="next-seg" @click="jump(1)"
-          >{{ t(hasMotion ? 'playback.nextMotion' : 'playback.next') }} ›</NButton
-        >
-        <div class="now">
-          <div class="clock" data-test="clock">{{ clock }}</div>
-          <div class="sub">{{ camera?.name }} · {{ formatDay(date) }}</div>
-        </div>
-        <span class="label">{{ t('playback.speed') }}</span>
-        <NButtonGroup size="small">
-          <NButton
-            v-for="s in SPEEDS"
-            :key="s"
-            :type="speed === s ? 'primary' : 'default'"
-            :data-test="`speed-${s}`"
-            @click="speed = s"
-          >
-            {{ s }}×
-          </NButton>
-        </NButtonGroup>
-        <NButton size="small" data-test="pb-mute" @click="muted = !muted">
-          {{ muted ? t('player.unmute') : t('player.mute') }}
-        </NButton>
-        <NButton size="small" data-test="pb-screenshot" @click="screenshot">{{
-          t('player.screenshot')
-        }}</NButton>
-        <NButton size="small" @click="toggleFullscreen">
-          {{ fullscreen ? t('live.exitFullscreen') : t('live.fullscreen') }}
-        </NButton>
-      </div>
-
-      <div class="timeline-card">
-        <div class="tl-head">
-          <button type="button" class="day-btn" data-test="day-title" @click="showCalendar = !showCalendar">
-            {{ formatDay(date) }}
-          </button>
-          <span class="tl-sub">{{ recordings.length ? recordedText : t('playback.noRecordingDay') }}</span>
-          <span class="legend">
-            <i class="lg rec" />{{ t('playback.legendRecording') }} <i class="lg motion" />{{
-              t('playback.legendMotion')
-            }}
-            <i class="lg none" />{{ t('playback.legendNone') }}
-          </span>
-        </div>
-        <div v-if="timelineError" class="tl-error">{{ timelineError }}</div>
-        <PlaybackTimeline
-          :from="dayFrom"
-          :to="dayTo"
-          :recordings="recordings"
-          :motion="motion"
-          :position="position"
-          :time-zone="timeZone"
-          @seek="seek"
-        />
-      </div>
+  <PageHeader :title="t('nav.playback')" />
+  <div class="ee-body">
+    <div v-if="loading" class="center"><NSpin /></div>
+    <section v-else-if="loadError" class="center">
+      <NEmpty :description="loadError">
+        <template #extra>
+          <NButton @click="loadCameras">{{ t('common.retry') }}</NButton>
+        </template>
+      </NEmpty>
     </section>
+    <section v-else-if="cams.cameras.length === 0" class="center">
+      <NEmpty :description="t('live.empty')" size="large" data-test="empty" />
+    </section>
+    <div v-else class="playback">
+      <aside class="side" :class="{ open: showCalendar }">
+        <RecordingCalendar
+          v-model:month="month"
+          :selected="date"
+          :days="calendarDays"
+          :today="today"
+          :loading="calendarLoading"
+          @select="onCalendarSelect"
+        />
+        <div class="side-title">{{ t('live.cameras') }}</div>
+        <div class="cams">
+          <button
+            v-for="c in cams.cameras"
+            :key="c.id"
+            type="button"
+            class="cam"
+            :class="{ active: c.id === cameraId }"
+            :data-test="`pb-cam-${c.id}`"
+            @click="selectCamera(c)"
+          >
+            <img
+              v-if="c.enabled && c.status?.online"
+              class="thumb"
+              :src="snapshotUrl(c.id)"
+              alt=""
+              loading="lazy"
+            />
+            <span v-else class="thumb" />
+            <span class="cam-name">{{ c.name }}</span>
+          </button>
+        </div>
+      </aside>
+
+      <section class="main">
+        <div ref="stage" class="stage" :class="{ fs: fullscreen }">
+          <video
+            ref="video"
+            class="video"
+            :muted="muted"
+            playsinline
+            disablepictureinpicture
+            data-test="playback-video"
+            @click="player?.toggle()"
+          />
+          <div class="stamp" data-test="stamp">{{ date }} {{ clock }}</div>
+          <div v-if="statusText" class="overlay" :class="{ dim: state === 'waiting' || state === 'loading' }">
+            <NSpin v-if="state === 'loading' || state === 'waiting'" size="small" />
+            <span data-test="playback-status">{{ statusText }}</span>
+          </div>
+        </div>
+
+        <div class="controls">
+          <NButton :disabled="!canPrev" data-test="prev-seg" @click="jump(-1)"
+            >‹ {{ t(hasMotion ? 'playback.prevMotion' : 'playback.prev') }}</NButton
+          >
+          <NButton
+            type="primary"
+            circle
+            class="play"
+            :disabled="state === 'no_recording' || state === 'idle'"
+            data-test="play"
+            :title="state === 'playing' ? t('playback.pause') : t('playback.play')"
+            @click="player?.toggle()"
+          >
+            {{ state === 'playing' || state === 'waiting' ? '❚❚' : '▶' }}
+          </NButton>
+          <NButton :disabled="!canNext" data-test="next-seg" @click="jump(1)"
+            >{{ t(hasMotion ? 'playback.nextMotion' : 'playback.next') }} ›</NButton
+          >
+          <div class="now">
+            <div class="clock" data-test="clock">{{ clock }}</div>
+            <div class="sub">{{ camera?.name }} · {{ formatDay(date) }}</div>
+          </div>
+          <span class="label">{{ t('playback.speed') }}</span>
+          <NButtonGroup size="small">
+            <NButton
+              v-for="s in SPEEDS"
+              :key="s"
+              :type="speed === s ? 'primary' : 'default'"
+              :data-test="`speed-${s}`"
+              @click="speed = s"
+            >
+              {{ s }}×
+            </NButton>
+          </NButtonGroup>
+          <NButton size="small" data-test="pb-mute" @click="muted = !muted">
+            {{ muted ? t('player.unmute') : t('player.mute') }}
+          </NButton>
+          <NButton size="small" data-test="pb-screenshot" @click="screenshot">{{
+            t('player.screenshot')
+          }}</NButton>
+          <NButton size="small" @click="toggleFullscreen">
+            {{ fullscreen ? t('live.exitFullscreen') : t('live.fullscreen') }}
+          </NButton>
+        </div>
+
+        <div class="timeline-card">
+          <div class="tl-head">
+            <button type="button" class="day-btn" data-test="day-title" @click="showCalendar = !showCalendar">
+              {{ formatDay(date) }}
+            </button>
+            <span class="tl-sub">{{ recordings.length ? recordedText : t('playback.noRecordingDay') }}</span>
+            <span class="legend">
+              <i class="lg rec" />{{ t('playback.legendRecording') }} <i class="lg motion" />{{
+                t('playback.legendMotion')
+              }}
+              <i class="lg none" />{{ t('playback.legendNone') }}
+            </span>
+          </div>
+          <div v-if="timelineError" class="tl-error">{{ timelineError }}</div>
+          <PlaybackTimeline
+            :from="dayFrom"
+            :to="dayTo"
+            :recordings="recordings"
+            :motion="motion"
+            :position="position"
+            :time-zone="timeZone"
+            @seek="seek"
+          />
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .center {
-  min-height: 60vh;
+  min-height: 100%;
   display: grid;
   place-items: center;
 }
 .playback {
   display: flex;
-  margin: -20px;
-  min-height: calc(100vh - 56px);
+  gap: 20px;
+  min-height: 100%;
 }
 .side {
   flex: none;
   width: 300px;
-  padding: 20px 16px;
-  background: #11141a;
-  border-right: 1px solid #242a35;
+  padding: 16px;
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-lg);
   overflow-y: auto;
 }
 .side-title {
   margin: 20px 4px 8px;
   padding-top: 16px;
   font-size: 13px;
-  color: var(--ee-text-2);
-  border-top: 1px solid #242a35;
+  color: var(--ee-muted);
+  border-top: 1px solid var(--ee-line);
 }
 .cam {
   display: flex;
@@ -531,7 +536,7 @@ function onCalendarSelect(d: string) {
 }
 .cam:hover,
 .cam.active {
-  background: #1b2029;
+  background: var(--ee-hover);
 }
 .thumb {
   flex: none;
@@ -539,7 +544,7 @@ function onCalendarSelect(d: string) {
   height: 40px;
   border-radius: 4px;
   object-fit: cover;
-  background: #000;
+  background: var(--ee-stage);
 }
 .cam-name {
   overflow: hidden;
@@ -552,13 +557,13 @@ function onCalendarSelect(d: string) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 20px;
 }
 .stage {
   position: relative;
   aspect-ratio: 16 / 9;
-  max-height: calc(100vh - 330px);
-  background: #000;
+  max-height: calc(100vh - 360px);
+  color: var(--ee-player-text);
+  background: var(--ee-stage);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -576,11 +581,7 @@ function onCalendarSelect(d: string) {
   position: absolute;
   top: 12px;
   left: 14px;
-  font:
-    14px ui-monospace,
-    Menlo,
-    Consolas,
-    monospace;
+  font: 14px var(--ee-mono);
   color: #fff;
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
   pointer-events: none;
@@ -592,11 +593,11 @@ function onCalendarSelect(d: string) {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #0d0f13;
+  background: var(--ee-stage);
   pointer-events: none;
 }
 .overlay.dim {
-  background: rgb(13 15 19 / 50%);
+  background: var(--ee-player-scrim);
 }
 .controls {
   display: flex;
@@ -613,24 +614,20 @@ function onCalendarSelect(d: string) {
   min-width: 0;
 }
 .clock {
-  font:
-    600 22px ui-monospace,
-    Menlo,
-    Consolas,
-    monospace;
+  font: 600 22px var(--ee-mono);
 }
 .sub {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .label {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .timeline-card {
   padding: 14px 20px 10px;
-  background: #14171d;
-  border: 1px solid #242a35;
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
   border-radius: 8px;
 }
 .tl-head {
@@ -651,12 +648,12 @@ function onCalendarSelect(d: string) {
 }
 .tl-sub {
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .legend {
   margin-left: auto;
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
 }
 .lg {
   display: inline-block;
@@ -666,50 +663,40 @@ function onCalendarSelect(d: string) {
   border-radius: 2px;
 }
 .lg.rec {
-  background: #3b5bab;
+  background: var(--ee-rec-bar);
 }
 .lg.none {
-  background: #1b2029;
+  background: var(--ee-line);
 }
 .lg.motion {
-  background: #e6a23c;
+  background: var(--ee-motion);
 }
 .tl-error {
   font-size: 13px;
-  color: #f07178;
+  color: var(--ee-danger);
 }
 /* 手机竖屏：从上到下为视频、时间轴；日历和摄像头列表收在日期按钮里（docs/05 §2.4） */
 @media (max-width: 760px) {
   .playback {
     flex-direction: column;
-    margin: -12px;
+    gap: 12px;
   }
   .side {
     display: none;
     width: auto;
-    border-right: none;
-    border-bottom: 1px solid #242a35;
   }
   .side.open {
     display: block;
     order: 3;
   }
-  .main {
-    padding: 0 0 12px;
-  }
   .stage {
-    border-radius: 0;
     max-height: none;
   }
-  .controls {
-    padding: 0 12px;
-  }
   .timeline-card {
-    margin: 0 12px;
     padding: 10px 12px 6px;
   }
   .day-btn {
-    color: #7ca8ff;
+    color: var(--ee-primary-text);
     cursor: pointer;
   }
   .day-btn::after {

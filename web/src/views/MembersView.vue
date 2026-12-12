@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
+import ManageTabs from '@/components/ManageTabs.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import QrCode from '@/components/QrCode.vue'
 import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
@@ -233,9 +235,10 @@ const isSelf = (m: Member) => m.id === session.user?.id
 </script>
 
 <template>
-  <section class="page" data-test="members-page">
+  <PageHeader :title="t('nav.manage')"><ManageTabs /></PageHeader>
+  <section class="ee-body" data-test="members-page">
     <div class="head">
-      <h1>{{ t('members.title') }}</h1>
+      <h2>{{ t('members.title') }}</h2>
       <span class="sub">{{ t('members.summary', { n: members.length }) }}</span>
       <NButton type="primary" class="add" data-test="new-invite" @click="newInvite"
         >+ {{ t('members.invite') }}</NButton
@@ -301,7 +304,7 @@ const isSelf = (m: Member) => m.id === session.user?.id
       </div>
     </div>
 
-    <h2>{{ t('members.invites') }}</h2>
+    <h3>{{ t('members.invites') }}</h3>
     <p v-if="!invites.length" class="muted">{{ t('members.noInvites') }}</p>
     <div v-for="i in [...pending, ...done]" :key="i.id" class="row invite" :data-test="`invite-${i.id}`">
       <div class="who">
@@ -454,28 +457,29 @@ const isSelf = (m: Member) => m.id === session.user?.id
 </template>
 
 <style scoped>
-.page {
-  max-width: 1080px;
-  margin: 0 auto;
-}
 .head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
-  margin-bottom: 16px;
-}
-h1 {
-  margin: 0;
-  font-size: 22px;
+  min-height: 48px;
+  margin-bottom: 8px;
 }
 h2 {
+  margin: 0;
+  font-size: var(--ee-fs-section);
+  line-height: var(--ee-lh-section);
+  font-weight: 600;
+}
+h3 {
   margin: 28px 0 10px;
-  font-size: 16px;
+  font-size: var(--ee-fs-card);
+  line-height: var(--ee-lh-card);
+  font-weight: 600;
 }
 .sub,
 .muted,
 .uname {
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   font-size: 13px;
 }
 .add {
@@ -490,7 +494,7 @@ h2 {
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--ee-border, rgba(255, 255, 255, 0.07));
+  border-bottom: 1px solid var(--ee-line);
 }
 .row.disabled .who {
   opacity: 0.55;
@@ -508,7 +512,7 @@ h2 {
 .perms {
   margin-top: 2px;
   font-size: 13px;
-  color: var(--ee-text-2);
+  color: var(--ee-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

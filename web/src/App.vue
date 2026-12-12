@@ -1,31 +1,21 @@
 <script setup lang="ts">
-import {
-  darkTheme,
-  dateZhCN,
-  NConfigProvider,
-  NMessageProvider,
-  zhCN,
-  type GlobalThemeOverrides,
-} from 'naive-ui'
+import { darkTheme, dateZhCN, lightTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
+import { computed } from 'vue'
 import { RouterView } from 'vue-router'
 import InsecureBanner from '@/components/InsecureBanner.vue'
+import { useTheme } from '@/theme/mode'
+import { naiveOverrides } from '@/theme/naive'
 
-// 与渲染图（design/mockups）一致的主色
-const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#4F8CFF',
-    primaryColorHover: '#7CA8FF',
-    primaryColorPressed: '#3B73E0',
-    primaryColorSuppl: '#4F8CFF',
-    bodyColor: '#0D0F13',
-    cardColor: '#14171D',
-  },
-}
+// 浅色 / 深色跟着 theme/mode.ts 走；Naive UI 的颜色、圆角从同一套设计变量生成（theme/naive.ts）
+const { resolved } = useTheme()
+const theme = computed(() => (resolved.value === 'dark' ? darkTheme : lightTheme))
+const themeOverrides = computed(() => naiveOverrides(resolved.value))
 </script>
 
 <template>
   <NConfigProvider
-    :theme="darkTheme"
+    class="app"
+    :theme="theme"
     :theme-overrides="themeOverrides"
     :locale="zhCN"
     :date-locale="dateZhCN"
@@ -36,3 +26,12 @@ const themeOverrides: GlobalThemeOverrides = {
     </NMessageProvider>
   </NConfigProvider>
 </template>
+
+<style scoped>
+/* 整个应用占满窗口：顶部是可能出现的安全警告，下面是页面。页面各自处理滚动 */
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+</style>
