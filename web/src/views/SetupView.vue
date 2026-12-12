@@ -2,7 +2,6 @@
 import {
   NAlert,
   NButton,
-  NCard,
   NForm,
   NFormItem,
   NInput,
@@ -19,6 +18,7 @@ import { api, toApiError, type ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import BrandHeader from '@/components/BrandHeader.vue'
+import CenteredCard from '@/components/CenteredCard.vue'
 import { useSessionStore } from '@/stores/session'
 import { formatBytes } from '@/utils/format'
 
@@ -151,164 +151,136 @@ async function submit() {
 </script>
 
 <template>
-  <main class="page">
-    <NCard class="card">
-      <BrandHeader :subtitle="t('setup.title')" />
-      <template v-if="loadError">
-        <NAlert type="error" class="alert" data-test="load-error">{{ loadError }}</NAlert>
+  <CenteredCard :width="480">
+    <BrandHeader :title="t('setup.title')" :subtitle="t('setup.subtitle')" />
+    <template v-if="loadError">
+      <NAlert type="error" class="alert" data-test="load-error">{{ loadError }}</NAlert>
+      <div class="actions">
+        <NButton @click="loadStatus">{{ t('common.retry') }}</NButton>
+      </div>
+    </template>
+    <NSpin v-else-if="!status" />
+    <template v-else>
+      <NSteps :current="step" size="small" class="steps">
+        <NStep :title="t('setup.steps.code')" />
+        <NStep :title="t('setup.steps.admin')" />
+        <NStep :title="t('setup.steps.home')" />
+      </NSteps>
+      <NAlert v-if="errors[step]" type="error" class="alert" data-test="error">{{ errors[step] }}</NAlert>
+
+      <NForm v-show="step === 1" @submit.prevent="next">
+        <NFormItem :label="t('setup.code.label')" :show-feedback="false" class="item">
+          <NInput
+            v-model:value="code"
+            :placeholder="t('setup.code.placeholder')"
+            :maxlength="9"
+            :disabled="locked"
+            :input-props="{
+              autocomplete: 'one-time-code',
+              autocapitalize: 'characters',
+              spellcheck: false,
+            }"
+            class="code"
+            data-test="code"
+          />
+        </NFormItem>
+        <p class="help">
+          {{ t('setup.code.help') }}<br />
+          <code>docker exec easyeye easyeye setup-code</code>
+        </p>
         <div class="actions">
-          <NButton @click="loadStatus">{{ t('common.retry') }}</NButton>
+          <NButton type="primary" attr-type="submit" :disabled="locked" data-test="next">{{
+            t('common.next')
+          }}</NButton>
         </div>
-      </template>
-      <NSpin v-else-if="!status" />
-      <template v-else>
-        <p class="intro">{{ t('setup.subtitle') }}</p>
-        <NSteps :current="step" size="small" class="steps">
-          <NStep :title="t('setup.steps.code')" />
-          <NStep :title="t('setup.steps.admin')" />
-          <NStep :title="t('setup.steps.home')" />
-        </NSteps>
-        <NAlert v-if="errors[step]" type="error" class="alert" data-test="error">{{ errors[step] }}</NAlert>
+      </NForm>
 
-        <NForm v-show="step === 1" @submit.prevent="next">
-          <NFormItem :label="t('setup.code.label')" :show-feedback="false" class="item">
-            <NInput
-              v-model:value="code"
-              :placeholder="t('setup.code.placeholder')"
-              :maxlength="9"
-              :disabled="locked"
-              :input-props="{
-                autocomplete: 'one-time-code',
-                autocapitalize: 'characters',
-                spellcheck: false,
-              }"
-              class="code"
-              data-test="code"
-            />
-          </NFormItem>
-          <p class="help">
-            {{ t('setup.code.help') }}<br />
-            <code>docker exec easyeye easyeye setup-code</code>
-          </p>
-          <div class="actions">
-            <NButton type="primary" attr-type="submit" :disabled="locked" data-test="next">{{
-              t('common.next')
-            }}</NButton>
-          </div>
-        </NForm>
+      <NForm v-show="step === 2" @submit.prevent="next">
+        <NFormItem :label="t('setup.admin.username')" :feedback="t('setup.admin.usernameHelp')" class="item">
+          <NInput
+            v-model:value="username"
+            :input-props="{ autocomplete: 'username', autocapitalize: 'off', spellcheck: false }"
+            data-test="username"
+          />
+        </NFormItem>
+        <NFormItem :label="t('setup.admin.displayName')" :show-feedback="false" class="item">
+          <NInput
+            v-model:value="displayName"
+            :placeholder="t('setup.admin.displayNamePlaceholder')"
+            :maxlength="32"
+            data-test="display-name"
+          />
+        </NFormItem>
+        <NFormItem :label="t('setup.admin.password')" :feedback="t('setup.admin.passwordHelp')" class="item">
+          <NInput
+            v-model:value="password"
+            type="password"
+            show-password-on="click"
+            :input-props="{ autocomplete: 'new-password' }"
+            data-test="password"
+          />
+        </NFormItem>
+        <NFormItem :label="t('setup.admin.confirm')" :show-feedback="false" class="item">
+          <NInput
+            v-model:value="confirm"
+            type="password"
+            show-password-on="click"
+            :input-props="{ autocomplete: 'new-password' }"
+            data-test="confirm"
+          />
+        </NFormItem>
+        <div class="actions">
+          <NButton @click="step = 1">{{ t('common.back') }}</NButton>
+          <NButton type="primary" attr-type="submit" data-test="next">{{ t('common.next') }}</NButton>
+        </div>
+      </NForm>
 
-        <NForm v-show="step === 2" @submit.prevent="next">
-          <NFormItem
-            :label="t('setup.admin.username')"
-            :feedback="t('setup.admin.usernameHelp')"
-            class="item"
-          >
-            <NInput
-              v-model:value="username"
-              :input-props="{ autocomplete: 'username', autocapitalize: 'off', spellcheck: false }"
-              data-test="username"
-            />
-          </NFormItem>
-          <NFormItem :label="t('setup.admin.displayName')" :show-feedback="false" class="item">
-            <NInput
-              v-model:value="displayName"
-              :placeholder="t('setup.admin.displayNamePlaceholder')"
-              :maxlength="32"
-              data-test="display-name"
-            />
-          </NFormItem>
-          <NFormItem
-            :label="t('setup.admin.password')"
-            :feedback="t('setup.admin.passwordHelp')"
-            class="item"
-          >
-            <NInput
-              v-model:value="password"
-              type="password"
-              show-password-on="click"
-              :input-props="{ autocomplete: 'new-password' }"
-              data-test="password"
-            />
-          </NFormItem>
-          <NFormItem :label="t('setup.admin.confirm')" :show-feedback="false" class="item">
-            <NInput
-              v-model:value="confirm"
-              type="password"
-              show-password-on="click"
-              :input-props="{ autocomplete: 'new-password' }"
-              data-test="confirm"
-            />
-          </NFormItem>
-          <div class="actions">
-            <NButton @click="step = 1">{{ t('common.back') }}</NButton>
-            <NButton type="primary" attr-type="submit" data-test="next">{{ t('common.next') }}</NButton>
-          </div>
-        </NForm>
-
-        <NForm v-show="step === 3" @submit.prevent="submit">
-          <NFormItem
-            :label="t('setup.home.serverName')"
-            :feedback="t('setup.home.serverNameHelp')"
-            class="item"
-          >
-            <NInput
-              v-model:value="serverName"
-              :placeholder="t('setup.home.serverNamePlaceholder')"
-              :maxlength="32"
-              data-test="server-name"
-            />
-          </NFormItem>
-          <NFormItem :label="t('setup.home.timezone')" :feedback="t('setup.home.timezoneHelp')" class="item">
-            <NSelect v-model:value="timezone" :options="timezones" filterable data-test="timezone" />
-          </NFormItem>
-          <NFormItem :label="t('setup.home.recordings')" :show-feedback="false" class="item">
-            <div class="recordings">
-              <code data-test="recordings-dir">{{ status.recordingsDir }}</code>
-              <div v-if="storage" class="capacity" data-test="capacity">
-                {{
-                  t('setup.home.capacity', {
-                    total: formatBytes(storage.totalBytes),
-                    free: formatBytes(storage.freeBytes),
-                  })
-                }}
-              </div>
-              <div v-else class="capacity">{{ t('setup.home.capacityUnknown') }}</div>
-              <p class="help">{{ t('setup.home.recordingsHelp') }}</p>
+      <NForm v-show="step === 3" @submit.prevent="submit">
+        <NFormItem
+          :label="t('setup.home.serverName')"
+          :feedback="t('setup.home.serverNameHelp')"
+          class="item"
+        >
+          <NInput
+            v-model:value="serverName"
+            :placeholder="t('setup.home.serverNamePlaceholder')"
+            :maxlength="32"
+            data-test="server-name"
+          />
+        </NFormItem>
+        <NFormItem :label="t('setup.home.timezone')" :feedback="t('setup.home.timezoneHelp')" class="item">
+          <NSelect v-model:value="timezone" :options="timezones" filterable data-test="timezone" />
+        </NFormItem>
+        <NFormItem :label="t('setup.home.recordings')" :show-feedback="false" class="item">
+          <div class="recordings">
+            <code data-test="recordings-dir">{{ status.recordingsDir }}</code>
+            <div v-if="storage" class="capacity" data-test="capacity">
+              {{
+                t('setup.home.capacity', {
+                  total: formatBytes(storage.totalBytes),
+                  free: formatBytes(storage.freeBytes),
+                })
+              }}
             </div>
-          </NFormItem>
-          <NAlert v-if="lowSpace" type="warning" class="alert" data-test="low-space">{{
-            t('setup.home.lowSpace')
-          }}</NAlert>
-          <div class="actions">
-            <NButton @click="step = 2">{{ t('common.back') }}</NButton>
-            <NButton type="primary" attr-type="submit" :loading="busy" data-test="submit">{{
-              t('setup.submit')
-            }}</NButton>
+            <div v-else class="capacity">{{ t('setup.home.capacityUnknown') }}</div>
+            <p class="help">{{ t('setup.home.recordingsHelp') }}</p>
           </div>
-        </NForm>
-      </template>
-    </NCard>
-  </main>
+        </NFormItem>
+        <NAlert v-if="lowSpace" type="warning" class="alert" data-test="low-space">{{
+          t('setup.home.lowSpace')
+        }}</NAlert>
+        <div class="actions">
+          <NButton @click="step = 2">{{ t('common.back') }}</NButton>
+          <NButton type="primary" attr-type="submit" :loading="busy" data-test="submit">{{
+            t('setup.submit')
+          }}</NButton>
+        </div>
+      </NForm>
+    </template>
+  </CenteredCard>
 </template>
 
 <style scoped>
-/* 卡片居中；窗口比卡片矮时整页滚动（用 margin: auto 居中，内容超出时顶部不会被截掉） */
-.page {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  padding: 24px 16px;
-}
-.card {
-  width: 100%;
-  max-width: 480px;
-  margin: auto;
-}
-.intro {
-  margin: -12px 0 20px;
-  color: var(--ee-muted);
-}
 .steps {
   margin-bottom: 24px;
 }
@@ -325,9 +297,12 @@ async function submit() {
 }
 .help {
   margin: 4px 0 16px;
+  padding: 10px 12px;
   color: var(--ee-muted);
   font-size: 13px;
   line-height: 1.7;
+  background: var(--ee-field);
+  border-radius: var(--ee-r-md);
 }
 code {
   font-family: var(--ee-mono);

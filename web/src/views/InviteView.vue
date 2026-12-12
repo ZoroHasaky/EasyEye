@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NSpin } from 'naive-ui'
+import { NAlert, NButton, NForm, NFormItem, NInput, NSpin } from 'naive-ui'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import BrandHeader from '@/components/BrandHeader.vue'
+import CenteredCard from '@/components/CenteredCard.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import { useSessionStore } from '@/stores/session'
 import { formatDateTime } from '@/utils/format'
 
@@ -67,79 +69,75 @@ async function submit() {
 </script>
 
 <template>
-  <div class="invite-page" data-test="invite-page">
-    <NCard class="card">
-      <BrandHeader />
-      <div v-if="checking" class="center"><NSpin /></div>
-      <NAlert v-else-if="invalid" type="error" data-test="invite-invalid">{{ invalid }}</NAlert>
-      <template v-else>
-        <h2>{{ t('invite.title', { name: serverName }) }}</h2>
-        <p class="muted">{{ t('invite.expires', { time: formatDateTime(expiresAt) }) }}</p>
-        <template v-if="!registering">
-          <div class="choices">
-            <NButton tag="a" href="/download/android" size="large" data-test="invite-app">{{
-              t('invite.app')
-            }}</NButton>
-            <NButton type="primary" size="large" data-test="invite-browser" @click="registering = true">
-              {{ t('invite.browser') }}
-            </NButton>
-          </div>
-          <p class="muted">{{ t('invite.appHelp') }}</p>
-        </template>
-        <NForm v-else label-placement="top" :show-feedback="false" class="form" @submit.prevent="submit">
-          <NFormItem :label="t('invite.username')">
-            <NInput
-              v-model:value="username"
-              :placeholder="t('invite.usernameHelp')"
-              data-test="invite-username"
-            />
-          </NFormItem>
-          <NFormItem :label="t('invite.displayName')">
-            <NInput v-model:value="displayName" :placeholder="t('invite.displayNameHelp')" :maxlength="32" />
-          </NFormItem>
-          <NFormItem :label="t('invite.password')">
-            <NInput
-              v-model:value="password"
-              type="password"
-              show-password-on="click"
-              :input-props="{ autocomplete: 'new-password' }"
-              data-test="invite-password"
-            />
-          </NFormItem>
-          <NAlert v-if="error" type="error" :show-icon="false" data-test="invite-error">{{ error }}</NAlert>
-          <NButton
-            type="primary"
-            attr-type="submit"
-            block
-            :loading="busy"
-            :disabled="!username || password.length < 8"
-            data-test="invite-submit"
-          >
-            {{ t('invite.submit') }}
+  <CenteredCard :width="420" data-test="invite-page">
+    <div v-if="checking" class="center"><NSpin /></div>
+    <template v-else-if="invalid">
+      <BrandHeader :title="t('invite.invalidTitle')" />
+      <NAlert type="error" data-test="invite-invalid">{{ invalid }}</NAlert>
+    </template>
+    <template v-else>
+      <BrandHeader
+        :title="t('invite.title', { name: serverName })"
+        :subtitle="t('invite.expires', { time: formatDateTime(expiresAt) })"
+      />
+      <template v-if="!registering">
+        <div class="choices">
+          <NButton type="primary" size="large" data-test="invite-browser" @click="registering = true">
+            <template #icon><AppIcon name="person_add" /></template>
+            {{ t('invite.browser') }}
           </NButton>
-        </NForm>
+          <NButton tag="a" href="/download/android" size="large" data-test="invite-app">
+            <template #icon><AppIcon name="download" /></template>
+            {{ t('invite.app') }}
+          </NButton>
+        </div>
+        <p class="muted">{{ t('invite.appHelp') }}</p>
       </template>
-    </NCard>
-  </div>
+      <NForm v-else label-placement="top" :show-feedback="false" class="form" @submit.prevent="submit">
+        <NFormItem :label="t('invite.username')">
+          <NInput
+            v-model:value="username"
+            size="large"
+            :placeholder="t('invite.usernameHelp')"
+            data-test="invite-username"
+          />
+        </NFormItem>
+        <NFormItem :label="t('invite.displayName')">
+          <NInput
+            v-model:value="displayName"
+            size="large"
+            :placeholder="t('invite.displayNameHelp')"
+            :maxlength="32"
+          />
+        </NFormItem>
+        <NFormItem :label="t('invite.password')">
+          <NInput
+            v-model:value="password"
+            size="large"
+            type="password"
+            show-password-on="click"
+            :input-props="{ autocomplete: 'new-password' }"
+            data-test="invite-password"
+          />
+        </NFormItem>
+        <NAlert v-if="error" type="error" :show-icon="false" data-test="invite-error">{{ error }}</NAlert>
+        <NButton
+          type="primary"
+          size="large"
+          attr-type="submit"
+          block
+          :loading="busy"
+          :disabled="!username || password.length < 8"
+          data-test="invite-submit"
+        >
+          {{ t('invite.submit') }}
+        </NButton>
+      </NForm>
+    </template>
+  </CenteredCard>
 </template>
 
 <style scoped>
-/* 卡片居中；窗口比卡片矮时整页滚动 */
-.invite-page {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  padding: 16px;
-}
-.card {
-  width: min(420px, 100%);
-  margin: auto;
-}
-h2 {
-  margin: 16px 0 4px;
-  font-size: 18px;
-}
 .muted {
   color: var(--ee-muted);
   font-size: 13px;
@@ -153,7 +151,7 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 16px 0 8px;
+  margin-bottom: 12px;
 }
 .form {
   display: flex;
