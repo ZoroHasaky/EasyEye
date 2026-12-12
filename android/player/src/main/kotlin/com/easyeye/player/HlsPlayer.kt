@@ -36,6 +36,12 @@ class HlsPlayer(
             httpStatus: Int,
             message: String,
         )
+
+        /** 播放状态变化（Player.STATE_*），回放用来显示缓冲、暂停和播完 */
+        fun onStateChanged(
+            playbackState: Int,
+            playWhenReady: Boolean,
+        ) = Unit
     }
 
     private val sourceFactory = HlsMediaSource.Factory(OkHttpDataSource.Factory(http))
@@ -48,6 +54,13 @@ class HlsPlayer(
             object : Player.Listener {
                 override fun onRenderedFirstFrame() = listener.onFirstFrame()
 
+                override fun onPlaybackStateChanged(playbackState: Int) = listener.onStateChanged(playbackState, player.playWhenReady)
+
+                override fun onPlayWhenReadyChanged(
+                    playWhenReady: Boolean,
+                    reason: Int,
+                ) = listener.onStateChanged(player.playbackState, playWhenReady)
+
                 override fun onPlayerError(error: PlaybackException) {
                     val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0
                     listener.onError(status, error.errorCodeName)
@@ -56,12 +69,32 @@ class HlsPlayer(
         )
     }
 
-    /** 直播从最新位置开始，点播从 [startPositionMs] 开始。 */
+    /**
+     * 直播从最新位置开始，点播从 [startPositionMs] 开始。
+     * [recorded] 为 true 时是录像回放：包含正在写入录像的列表是 EVENT 类型，Media3 按直播处理，
+     * 固定为 1 倍速，不为追赶直播边缘自动调整速度。
+     */
     fun play(
         url: String,
         startPositionMs: Long = 0,
+        recorded: Boolean = false,
     ) {
-        player.setMediaSource(sourceFactory.createMediaSource(MediaItem.fromUri(url)), startPositionMs)
+        val item =
+            MediaItem
+                .Builder()
+                .setUri(url)
+                .apply {
+                    if (recorded) {
+                        setLiveConfiguration(
+                            MediaItem.LiveConfiguration
+                                .Builder()
+                                .setMinPlaybackSpeed(1f)
+                                .setMaxPlaybackSpeed(1f)
+                                .build(),
+                        )
+                    }
+                }.build()
+        player.setMediaSource(sourceFactory.createMediaSource(item), startPositionMs)
         player.prepare()
         player.playWhenReady = true
     }
@@ -71,6 +104,15 @@ class HlsPlayer(
     }
 
     fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+
+    /** 当前播放位置（毫秒，相对于列表开始） */
+    val positionMs: Long get() = player.currentPosition
+
+    var playWhenReady: Boolean
+        get() = player.playWhenReady
+        set(value) {
+            player.playWhenReady = value
+        }
 
     fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
 

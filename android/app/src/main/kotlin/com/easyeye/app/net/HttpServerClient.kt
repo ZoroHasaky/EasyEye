@@ -8,7 +8,9 @@ import com.easyeye.app.server.ProbeResult
 import com.easyeye.app.server.ServerIdentity
 import com.easyeye.app.server.ServerRecord
 import com.easyeye.app.server.Tokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.Call
@@ -46,9 +48,12 @@ class HttpServerClient(
                 .addQueryParameter("nonce", nonce)
                 .build()
         val client = http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
-        client.newCall(Request.Builder().url(url).build()).await().use { resp ->
-            if (!resp.isSuccessful) throw IOException("system/info: HTTP ${resp.code}")
-            return json.decodeFromString(SystemInfo.serializer(), resp.body.string())
+        // await 只等到响应头，读响应体也是网络操作，放在 IO 线程
+        return withContext(Dispatchers.IO) {
+            client.newCall(Request.Builder().url(url).build()).await().use { resp ->
+                if (!resp.isSuccessful) throw IOException("system/info: HTTP ${resp.code}")
+                json.decodeFromString(SystemInfo.serializer(), resp.body.string())
+            }
         }
     }
 

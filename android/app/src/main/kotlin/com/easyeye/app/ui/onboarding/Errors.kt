@@ -24,6 +24,10 @@ private fun messageRes(e: ApiError): Int =
         "invalid_username" -> R.string.err_invalid_username
         "weak_password" -> weakPasswordRes(e.details["reason"])
         "bad_request" -> R.string.err_bad_request
+        "forbidden" -> R.string.err_forbidden
+        "not_found" -> R.string.err_not_found
+        "camera_offline" -> R.string.err_camera_offline
+        "no_recording" -> R.string.err_no_recording
         else -> R.string.err_unknown
     }
 

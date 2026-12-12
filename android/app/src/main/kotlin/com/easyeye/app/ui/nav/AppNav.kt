@@ -24,6 +24,7 @@ import com.easyeye.app.ui.onboarding.LoginScreen
 import com.easyeye.app.ui.onboarding.OnboardingViewModel
 import com.easyeye.app.ui.onboarding.RegisterScreen
 import com.easyeye.app.ui.onboarding.ScanScreen
+import com.easyeye.app.ui.playback.PlaybackScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
@@ -56,6 +57,13 @@ object Cameras
 @Serializable
 data class Live(
     val cameraId: Long,
+)
+
+/** 录像回放。[cameraId] 为 null 时选第一个摄像头；[at] 是开始播放的时刻（毫秒），为 null 时从这一天开始 */
+@Serializable
+data class Playback(
+    val cameraId: Long? = null,
+    val at: Long? = null,
 )
 
 @HiltViewModel
@@ -133,13 +141,13 @@ fun AppNav(vm: AppViewModel = hiltViewModel()) {
             )
         }
         composable<Cameras> { HomeScreen(onOpenCamera = { nav.navigate(Live(it.id)) }) }
+        composable<Playback> { PlaybackScreen(onBack = { nav.popBackStack() }) }
         composable<Live> {
             LiveScreen(
                 onBack = { nav.popBackStack() },
                 // 切换摄像头：替换当前页，返回时回到列表
                 onSwitch = { id -> nav.navigate(Live(id)) { popUpTo<Live> { inclusive = true } } },
-                // 回放在 M3-A5 加入
-                onPlayback = {},
+                onPlayback = { id -> nav.navigate(Playback(id)) },
             )
         }
     }

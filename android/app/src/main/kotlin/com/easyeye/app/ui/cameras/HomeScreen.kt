@@ -23,8 +23,9 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.easyeye.api.models.Camera
 import com.easyeye.app.R
+import com.easyeye.app.ui.playback.PlaybackScreen
 
-/** 登录后的主页：底部三个标签（design/mockups app-a1）。回放、我的在 M3-A5、M3-A6 加入。 */
+/** 登录后的主页：底部三个标签（design/mockups app-a1）。“我的”在 M3-A6 加入。 */
 @Composable
 fun HomeScreen(
     onOpenCamera: (Camera) -> Unit,
@@ -57,6 +58,10 @@ fun HomeScreen(
                         onLogout = vm::logout,
                         onOpen = onOpenCamera,
                     )
+                }
+
+                1 -> {
+                    PlaybackScreen(onBack = null)
                 }
 
                 else -> {
