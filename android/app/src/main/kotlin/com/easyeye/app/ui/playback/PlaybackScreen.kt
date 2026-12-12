@@ -99,10 +99,14 @@ private object Tick {
     const val POSITION_MS = 250L
 }
 
-/** 录像回放（docs/05 §2.4、§3.4，design/mockups app-a3）。[onBack] 为 null 时是主页的“回放”标签，没有返回按钮。 */
+/**
+ * 录像回放（docs/05 §2.4、§3.4，design/mockups app-a3）。[onBack] 为 null 时是主页的“回放”标签，没有返回按钮；
+ * 进入、退出全屏时调用 [onFullscreen]，主页据此隐藏底部标签栏。
+ */
 @Composable
 fun PlaybackScreen(
     onBack: (() -> Unit)?,
+    onFullscreen: (Boolean) -> Unit = {},
     vm: PlaybackViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -243,6 +247,9 @@ fun PlaybackScreen(
         }
     }
     BackHandler(enabled = landscape) { toggleFullscreen() }
+    val reportFullscreen by rememberUpdatedState(onFullscreen)
+    LaunchedEffect(landscape) { reportFullscreen(landscape) }
+    DisposableEffect(Unit) { onDispose { reportFullscreen(false) } }
 
     if (list.loaded && list.cameras.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -288,26 +295,33 @@ fun PlaybackScreen(
                     modifier = Modifier.align(Alignment.TopStart).padding(10.dp).testTag("stamp"),
                 )
                 StatusOverlay(state, controller?.error)
-                if (landscape) {
-                    IconButton(
-                        onClick = toggleFullscreen,
-                        modifier =
-                            Modifier
-                                .align(
-                                    Alignment.BottomEnd,
-                                ).padding(8.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_fullscreen_exit),
-                            stringResource(R.string.live_exit_fullscreen),
-                            tint = Color.White,
-                        )
-                    }
-                }
             }
         }
-        if (landscape) return@Column
+        // 全屏时画面下方保留播放控制和时间轴（不显示缩放按钮，仍可双指缩放）
+        if (landscape) {
+            FullscreenBar(
+                state = state,
+                clock = position?.let { HomeTime.clock(it, ui.zone) } ?: "--:--:--",
+                speed = speed,
+                onSpeed = { speed = it },
+                onToggle = { controller?.toggle() },
+                onPrev = { jump(false) },
+                onNext = { jump(true) },
+                onExit = toggleFullscreen,
+            )
+            PlaybackTimeline(
+                ui.dayFrom,
+                ui.dayTo,
+                ui.recordings,
+                ui.motion,
+                position,
+                ui.zone,
+                onSeek = seek,
+                modifier = Modifier.background(MaterialTheme.colorScheme.surface).padding(bottom = 4.dp),
+                showZoom = false,
+            )
+            return@Column
+        }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text(
                 position?.let { HomeTime.clock(it, ui.zone) } ?: "--:--:--",
@@ -611,6 +625,56 @@ private fun Controls(
             "next-seg",
             onNext,
         )
+    }
+}
+
+/** 全屏时画面下方的一行控制：上一个、播放/暂停、下一个、时刻、倍速、退出全屏 */
+@Composable
+private fun FullscreenBar(
+    state: PlaybackState,
+    clock: String,
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+    onToggle: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onExit: () -> Unit,
+) {
+    val playing = state == PlaybackState.PLAYING || state == PlaybackState.BUFFERING
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onPrev, modifier = Modifier.testTag("fs-prev")) {
+            Icon(painterResource(R.drawable.ic_skip_previous), stringResource(R.string.pb_prev))
+        }
+        IconButton(
+            onClick = onToggle,
+            enabled = state != PlaybackState.NO_RECORDING && state != PlaybackState.IDLE,
+            modifier = Modifier.testTag("fs-play"),
+        ) {
+            Icon(
+                painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                stringResource(if (playing) R.string.pb_pause else R.string.pb_play),
+            )
+        }
+        IconButton(onClick = onNext, modifier = Modifier.testTag("fs-next")) {
+            Icon(painterResource(R.drawable.ic_skip_next), stringResource(R.string.pb_next))
+        }
+        Text(
+            clock,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            modifier = Modifier.weight(1f).padding(start = 8.dp).testTag("fs-clock"),
+        )
+        val speeds = PlaybackController.SPEEDS
+        TextButton(onClick = { onSpeed(speeds[(speeds.indexOf(speed) + 1) % speeds.size]) }, modifier = Modifier.testTag("fs-speed")) {
+            Text(if (speed == 0.5f) "0.5×" else "${speed.toInt()}×", fontWeight = FontWeight.Bold)
+        }
+        IconButton(onClick = onExit, modifier = Modifier.testTag("fs-exit")) {
+            Icon(painterResource(R.drawable.ic_fullscreen_exit), stringResource(R.string.live_exit_fullscreen))
+        }
     }
 }
 

@@ -1,14 +1,17 @@
 package com.easyeye.app.ui.cameras
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.easyeye.api.apis.AuthApi
 import com.easyeye.api.models.User
 import com.easyeye.app.cameras.CameraList
 import com.easyeye.app.cameras.CameraRepository
+import com.easyeye.app.cameras.GridLayout
 import com.easyeye.app.server.Connection
 import com.easyeye.app.server.ConnectionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +25,7 @@ import javax.inject.Inject
 class CamerasViewModel
     @Inject
     constructor(
+        @ApplicationContext context: Context,
         private val repo: CameraRepository,
         private val connection: ConnectionManager,
         private val auth: AuthApi,
@@ -74,4 +78,24 @@ class CamerasViewModel
         }
 
         fun retry() = connection.reselect()
+
+        private val prefs = context.getSharedPreferences("cameras", Context.MODE_PRIVATE)
+
+        private val _grid = MutableStateFlow(prefs.getString(KEY_VIEW, null)?.let { GridLayout.of(it) })
+
+        /** 多画面布局；null 为缩略图列表。选择保存在本机 */
+        val grid: StateFlow<GridLayout?> = _grid.asStateFlow()
+
+        fun selectGrid(layout: GridLayout?) {
+            _grid.value = layout
+            prefs.edit().putString(KEY_VIEW, layout?.name).apply()
+        }
+
+        fun webRtcFailed(address: String?) = connection.webRtcFailed(address)
+
+        fun markWebRtcFailed(address: String) = connection.markWebRtcFailed(address)
+
+        private companion object {
+            const val KEY_VIEW = "view"
+        }
     }

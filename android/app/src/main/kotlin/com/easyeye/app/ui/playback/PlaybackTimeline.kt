@@ -79,6 +79,7 @@ fun PlaybackTimeline(
     zone: ZoneId,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    showZoom: Boolean = true,
 ) {
     var view by remember(from, to) { mutableStateOf(TimelineView(from, to)) }
     var dragging by remember { mutableStateOf<Long?>(null) }
@@ -154,6 +155,7 @@ fun PlaybackTimeline(
         ) {
             drawTimeline(view, recordings, motion, dragging ?: pos, zone, measurer, labelStyle)
         }
+        if (!showZoom) return@Column
         Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
