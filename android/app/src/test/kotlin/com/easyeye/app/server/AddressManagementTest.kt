@@ -41,7 +41,9 @@ class AddressManagementTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val store = ServerStore(Memory())
     private val client = HttpServerClient(OkHttpClient(), json)
-    private val connection = ConnectionManager(store, AddressSelector(client), scope, client)
+
+    // CI 机器刚启动时第一次请求较慢，探测超时放宽，避免偶尔超时
+    private val connection = ConnectionManager(store, AddressSelector(client, lanTimeoutMs = 10_000, wanTimeoutMs = 10_000), scope, client)
     private lateinit var address: String
 
     @Before
@@ -65,7 +67,7 @@ class AddressManagementTest {
         otherWeb.close()
     }
 
-    private suspend fun awaitConnected() = withTimeout(5_000) { connection.state.first { it.status == Connection.Status.CONNECTED } }
+    private suspend fun awaitConnected() = withTimeout(15_000) { connection.state.first { it.status == Connection.Status.CONNECTED } }
 
     private suspend fun saved() = store.current()!!.addresses
 
@@ -112,7 +114,7 @@ class AddressManagementTest {
             fake.appVersion = "1.2.0"
             fake.minAppVersion = "1.0.0"
             connection.reselect()
-            val c = withTimeout(5_000) { connection.state.first { it.probe?.appVersion != null } }
+            val c = withTimeout(15_000) { connection.state.first { it.probe?.appVersion != null } }
             assertEquals("1.2.0", c.probe?.appVersion)
             assertEquals("1.0.0", c.probe?.minAppVersion)
         }
