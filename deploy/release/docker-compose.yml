@@ -1,0 +1,58 @@
+# 易家看（EasyEye）部署文件，随 GitHub Release 发布，不需要源码和 .env。
+# 用法：把本文件放进一个空目录（例如 /volume1/docker/easyeye），按下面的说明修改后执行
+#   docker compose up -d
+#
+# 需要修改的地方都标了「可修改」：
+#   1. 目录：程序数据默认在本文件旁边的 ./data，录像默认在 ./recordings。
+#      录像很占空间（每路 1080p 摄像头每天约 20～40 GB），建议改到大硬盘上，只改冒号左边的路径。
+#   2. 用户：容器以 1000:1000 运行，两个目录的属主必须是这个用户（ls -nd 目录 查看数字 ID）。
+#      改用户时 user 和 tmpfs 里的 uid、gid 要一起改。
+#   3. 时区和端口：一般不用改。
+services:
+  easyeye:
+    image: ghcr.io/zorohasaky/easyeye:latest
+    container_name: easyeye
+    # host 网络：局域网发现摄像头、App 发现服务器和 WebRTC 都能直接工作。
+    # NAS 不允许 host 网络时，见文件末尾的 bridge 网络说明
+    network_mode: host
+    # 可修改：运行容器的用户 ID:组 ID
+    user: "1000:1000"
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      # 可修改：家庭时区，初始化向导的默认值，回放按它划分日期
+      TZ: Asia/Shanghai
+      # 网页和 App 访问的端口
+      EASYEYE_HTTP_PORT: "8800"
+      # WebRTC 实时画面的端口（UDP 和 TCP）
+      EASYEYE_WEBRTC_PORT: "8189"
+      # 内部端口的起点，只监听 127.0.0.1；与宿主机上的其他程序冲突时改成别的值，例如 28000
+      EASYEYE_MTX_PORT_BASE: "18000"
+      # 放在 HTTPS 反向代理后面时，填代理的 IP 或网段（例如 172.17.0.0/16）
+      EASYEYE_TRUSTED_PROXIES: ""
+      EASYEYE_LOG_LEVEL: info
+    volumes:
+      # 可修改：程序数据（数据库、密钥、截图缓存），很小
+      - ./data:/data
+      # 可修改：录像目录，建议改到大硬盘，例如 /volume1/easyeye/recordings:/recordings
+      - ./recordings:/recordings
+    tmpfs:
+      - /tmp
+      # uid、gid 与上面的 user 保持一致
+      - /run/easyeye:mode=0700,uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+# bridge 网络：删掉上面的 network_mode: host，加上下面的端口映射，并在 environment 中加
+#   EASYEYE_WEBRTC_HOSTS: "<宿主机的局域网 IP>"
+# 否则 WebRTC 连不通，只能用延迟较高的 LL-HLS。8189 的宿主机端口不能改。
+# bridge 网络下不能自动发现摄像头，App 也不能自动发现服务器（扫码添加不受影响）。
+#    ports:
+#      - "8800:8800/tcp"
+#      - "8189:8189/udp"
+#      - "8189:8189/tcp"

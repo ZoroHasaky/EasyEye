@@ -1,7 +1,7 @@
 # docs/07 §6。推送 vX.Y.Z（或 vX.Y.Z-beta.N）标签或手动触发时：
 # 1. 构建并校验签名 release APK；
 # 2. 构建内含 APK 的 Docker 镜像，做启动与 /download/android 冒烟检查、Trivy 高危阻断、生成 SBOM 并推送到 GHCR；
-# 3. 创建（或更新）GitHub Release，附带签名 APK、SHA-256 校验和、SBOM 与变更日志。
+# 3. 创建（或更新）GitHub Release，附带部署用的 docker-compose.yml、签名 APK、SHA-256 校验和、SBOM 与变更日志。
 name: release
 
 on:
@@ -258,6 +258,12 @@ jobs:
           set -euo pipefail
           rm -f "$RUNNER_TEMP/release-assets/easyeye.apk"
 
+          # 部署用的 docker-compose.yml：镜像固定为本次发布的版本
+          compose="$RUNNER_TEMP/release-assets/docker-compose.yml"
+          sed "s|image: ${IMAGE}:latest|image: ${IMAGE}:${VERSION}|" deploy/release/docker-compose.yml > "$compose"
+          grep -qF "image: ${IMAGE}:${VERSION}" "$compose"
+          (cd "$RUNNER_TEMP/release-assets" && docker compose -f docker-compose.yml config -q)
+
           notes=$(awk -v prefix="## [$VERSION]" '
             index($0, prefix) == 1 { found=1; next }
             found && (index($0, "## [") == 1 || substr($0, 1, 1) == "[") { exit }
@@ -283,6 +289,9 @@ jobs:
             if [ -n "$IMAGE_DIGEST" ]; then
               echo "- Digest：\`${IMAGE_DIGEST}\`"
             fi
+            echo ""
+            echo "**部署文件**"
+            echo "- \`docker-compose.yml\`：放进一个空目录，按文件中的说明修改目录后执行 \`docker compose up -d\`"
             echo ""
             if [ "$APK_BUILT" = "true" ]; then
               echo "**Android App**"
