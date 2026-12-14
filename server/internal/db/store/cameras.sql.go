@@ -12,30 +12,32 @@ import (
 
 const createCamera = `-- name: CreateCamera :one
 INSERT INTO cameras (name, room_id, sort, enabled, main_url, sub_url, username, onvif_port, brand, model, record_enabled,
-                     record_audio, retention_days, motion_enabled, motion_sensitivity, stream_info, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     record_audio, retention_days, recordings_limit_bytes, motion_enabled, motion_sensitivity, stream_info, created_at,
+                     updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type CreateCameraParams struct {
-	Name              string
-	RoomID            sql.NullInt64
-	Sort              int64
-	Enabled           int64
-	MainUrl           string
-	SubUrl            string
-	Username          string
-	OnvifPort         sql.NullInt64
-	Brand             string
-	Model             string
-	RecordEnabled     int64
-	RecordAudio       int64
-	RetentionDays     int64
-	MotionEnabled     int64
-	MotionSensitivity int64
-	StreamInfo        string
-	CreatedAt         int64
-	UpdatedAt         int64
+	Name                 string
+	RoomID               sql.NullInt64
+	Sort                 int64
+	Enabled              int64
+	MainUrl              string
+	SubUrl               string
+	Username             string
+	OnvifPort            sql.NullInt64
+	Brand                string
+	Model                string
+	RecordEnabled        int64
+	RecordAudio          int64
+	RetentionDays        int64
+	RecordingsLimitBytes int64
+	MotionEnabled        int64
+	MotionSensitivity    int64
+	StreamInfo           string
+	CreatedAt            int64
+	UpdatedAt            int64
 }
 
 // The password is encrypted with the camera id as associated data, so it is set by SetCameraPassword after insert.
@@ -54,6 +56,7 @@ func (q *Queries) CreateCamera(ctx context.Context, arg CreateCameraParams) (int
 		arg.RecordEnabled,
 		arg.RecordAudio,
 		arg.RetentionDays,
+		arg.RecordingsLimitBytes,
 		arg.MotionEnabled,
 		arg.MotionSensitivity,
 		arg.StreamInfo,
@@ -84,7 +87,7 @@ func (q *Queries) DeleteCamera(ctx context.Context, arg DeleteCameraParams) (int
 }
 
 const getCamera = `-- name: GetCamera :one
-SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at FROM cameras WHERE id = ? AND deleted_at IS NULL
+SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at, recordings_limit_bytes FROM cameras WHERE id = ? AND deleted_at IS NULL
 `
 
 func (q *Queries) GetCamera(ctx context.Context, id int64) (Camera, error) {
@@ -113,13 +116,14 @@ func (q *Queries) GetCamera(ctx context.Context, id int64) (Camera, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.RecordingsLimitBytes,
 	)
 	return i, err
 }
 
 const listCameras = `-- name: ListCameras :many
 
-SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at FROM cameras WHERE deleted_at IS NULL ORDER BY sort, id
+SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at, recordings_limit_bytes FROM cameras WHERE deleted_at IS NULL ORDER BY sort, id
 `
 
 // Keep this file ASCII-only: sqlc v1.31 miscomputes query offsets when comments contain multi-byte characters.
@@ -156,6 +160,7 @@ func (q *Queries) ListCameras(ctx context.Context) ([]Camera, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.RecordingsLimitBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -232,28 +237,29 @@ func (q *Queries) SetCameraSort(ctx context.Context, arg SetCameraSortParams) er
 const updateCamera = `-- name: UpdateCamera :exec
 UPDATE cameras
 SET name = ?, room_id = ?, enabled = ?, main_url = ?, sub_url = ?, username = ?, onvif_port = ?, brand = ?, model = ?, record_enabled = ?,
-    record_audio = ?, retention_days = ?, motion_enabled = ?, motion_sensitivity = ?, stream_info = ?, updated_at = ?
+    record_audio = ?, retention_days = ?, recordings_limit_bytes = ?, motion_enabled = ?, motion_sensitivity = ?, stream_info = ?, updated_at = ?
 WHERE id = ? AND deleted_at IS NULL
 `
 
 type UpdateCameraParams struct {
-	Name              string
-	RoomID            sql.NullInt64
-	Enabled           int64
-	MainUrl           string
-	SubUrl            string
-	Username          string
-	OnvifPort         sql.NullInt64
-	Brand             string
-	Model             string
-	RecordEnabled     int64
-	RecordAudio       int64
-	RetentionDays     int64
-	MotionEnabled     int64
-	MotionSensitivity int64
-	StreamInfo        string
-	UpdatedAt         int64
-	ID                int64
+	Name                 string
+	RoomID               sql.NullInt64
+	Enabled              int64
+	MainUrl              string
+	SubUrl               string
+	Username             string
+	OnvifPort            sql.NullInt64
+	Brand                string
+	Model                string
+	RecordEnabled        int64
+	RecordAudio          int64
+	RetentionDays        int64
+	RecordingsLimitBytes int64
+	MotionEnabled        int64
+	MotionSensitivity    int64
+	StreamInfo           string
+	UpdatedAt            int64
+	ID                   int64
 }
 
 func (q *Queries) UpdateCamera(ctx context.Context, arg UpdateCameraParams) error {
@@ -270,6 +276,7 @@ func (q *Queries) UpdateCamera(ctx context.Context, arg UpdateCameraParams) erro
 		arg.RecordEnabled,
 		arg.RecordAudio,
 		arg.RetentionDays,
+		arg.RecordingsLimitBytes,
 		arg.MotionEnabled,
 		arg.MotionSensitivity,
 		arg.StreamInfo,

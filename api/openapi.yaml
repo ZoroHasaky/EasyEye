@@ -100,8 +100,8 @@ paths:
       operationId: updateStorageSettings
       summary: 修改录像存储设置（管理员）
       description: |
-        修改后立即按新阈值检查一次水位（docs/03 §6.2）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes]
-        时返回 bad_request（details.field = thresholdBytes，details.min、details.max）。
+        修改后立即按新设置检查一次（docs/03 §6.2、§6.4）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes]、
+        limitBytes 超出 [minLimitBytes, maxLimitBytes] 时返回 bad_request（details.field 为字段名，details.min、details.max）。
       requestBody:
         required: true
         content:
@@ -1148,7 +1148,8 @@ components:
             $ref: "#/components/schemas/CameraSystemStatus"
     StorageSettings:
       type: object
-      required: [autoThresholdBytes, effectiveThresholdBytes, minThresholdBytes, maxThresholdBytes]
+      required:
+        [autoThresholdBytes, effectiveThresholdBytes, minThresholdBytes, maxThresholdBytes, minLimitBytes, maxLimitBytes]
       properties:
         thresholdBytes:
           type: integer
@@ -1169,6 +1170,17 @@ components:
           type: integer
           format: int64
           description: 卷容量的一半
+        limitBytes:
+          type: integer
+          format: int64
+          description: 所有录像合计最多使用的空间；没有时不限制，录像可以用到可用空间低于阈值为止
+        minLimitBytes:
+          type: integer
+          format: int64
+        maxLimitBytes:
+          type: integer
+          format: int64
+          description: 卷容量
     StorageSettingsInput:
       type: object
       required: [thresholdBytes]
@@ -1177,6 +1189,10 @@ components:
           type: [integer, "null"]
           format: int64
           description: 水位阈值（字节）；null 表示恢复自动
+        limitBytes:
+          type: [integer, "null"]
+          format: int64
+          description: 录像合计的容量上限（字节）；null 或不传表示不限制
     MemoryUsage:
       type: object
       required: [totalBytes, availableBytes]
@@ -1209,6 +1225,10 @@ components:
           type: integer
           format: int64
           description: 可用空间低于这个值时开始提前删除最旧的录像
+        limitBytes:
+          type: integer
+          format: int64
+          description: 录像合计的容量上限；没有时不限制
     StorageAlert:
       type: object
       required: [level, at]
@@ -1251,8 +1271,9 @@ components:
           type: number
           format: double
           description: |
-            按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
-            录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。
+            按当前码率估算，录像还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
+            录像可用的空间（已用 + 可用 - 阈值，设置了录像合计的容量上限时不超过上限）计算；
+            摄像头设置了自己的容量上限时，还不超过“上限 ÷ 它的码率”。比保留天数短时界面提示。
     SystemInfo:
       type: object
       required: [name, version, apiVersion, setupRequired, serverId, publicKey, fingerprint, connection]
@@ -1654,7 +1675,21 @@ components:
     Camera:
       type: object
       required:
-        [id, name, roomId, sort, enabled, recordEnabled, recordAudio, retentionDays, motionEnabled, motionSensitivity, motionMasks, streamInfo]
+        [
+          id,
+          name,
+          roomId,
+          sort,
+          enabled,
+          recordEnabled,
+          recordAudio,
+          retentionDays,
+          recordingsLimitBytes,
+          motionEnabled,
+          motionSensitivity,
+          motionMasks,
+          streamInfo,
+        ]
       properties:
         id:
           type: integer
@@ -1702,6 +1737,10 @@ components:
           type: integer
           minimum: 1
           maximum: 365
+        recordingsLimitBytes:
+          type: integer
+          format: int64
+          description: 这个摄像头的录像最多使用的空间，0 表示不限制。超过时提前删除它最旧的录像（docs/03 §6.4）
         motionEnabled:
           type: boolean
         motionSensitivity:
@@ -1818,6 +1857,11 @@ components:
           minimum: 1
           maximum: 365
           description: 新建时默认 7
+        recordingsLimitBytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 录像容量上限（字节），0 表示不限制，否则至少 1 GB。新建时默认 0
         motionEnabled:
           type: boolean
         motionSensitivity:

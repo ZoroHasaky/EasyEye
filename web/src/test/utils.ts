@@ -69,6 +69,7 @@ export const camera = (id: number, over: Record<string, unknown> = {}) => ({
   recordEnabled: true,
   recordAudio: true,
   retentionDays: 7,
+  recordingsLimitBytes: 0,
   motionEnabled: true,
   motionSensitivity: 5,
   motionMasks: [],

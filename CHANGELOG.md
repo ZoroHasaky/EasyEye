@@ -4,6 +4,18 @@
 
 ## [未发布]
 
+## [0.3.0] - 2026-12-14
+
+可以限制录像最多使用的空间（全部录像合计、每个摄像头单独），修复 Web 浅色主题下单选按钮选中项文字看不见的问题。
+
+### 录像存储
+
+- 可以设置录像最多使用的空间（系统页“录像存储设置”），不再默认用到录像盘的可用空间低于阈值为止；每个摄像头也可以在摄像头设置中单独限制录像容量。超过时从最旧的录像开始删除（docs/03 §6.4）。
+
+### Web
+
+- 修复浅色主题下按钮式单选（添加摄像头的添加方式、移动侦测灵敏度）选中的一格文字看不见的问题。
+
 ### 发布与构建
 
 - GitHub Release 附带部署用的 `docker-compose.yml`（镜像固定为该版本），只用这一个文件即可部署，不需要源码和 `.env`；README 的部署说明改为围绕它编写，并说明程序数据和录像的默认目录及修改方法。
@@ -77,6 +89,7 @@ Web 与 Android 端视觉体系全面统一改版，更换全新品牌图标，�
 - Web 还没有“外网访问设置”页面（docs/05 §2.5），外网地址只能通过 `EASYEYE_WEBRTC_HOSTS` 配置 WebRTC 候选。
 - 外网使用 WebRTC 需要开放 8189 端口；只有 HTTPS 反代时 App 和 Web 自动改用 LL-HLS，延迟更高。
 
-[未发布]: https://github.com/ZoroHasaky/EasyEye/compare/v0.2.0...HEAD
+[未发布]: https://github.com/ZoroHasaky/EasyEye/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.1.0

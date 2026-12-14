@@ -69,6 +69,13 @@ describe('Naive UI theme', () => {
     expect(wrapper.findAll('.n-button')).toHaveLength(3)
     expect(wrapper.find('.n-alert').exists()).toBe(true)
   })
+
+  it.each(['light', 'dark'] as const)('keeps the checked radio button readable (%s)', (name) => {
+    // 浅色主题里选中格的底色是白色，文字曾经也被设成了白色
+    const radio = naiveOverrides(name).Radio
+    expect(radio?.buttonTextColorActive).toBe(token(name, 'primary-text'))
+    expect(radio?.buttonColorActive).toBe(token(name, 'surface'))
+  })
 })
 
 describe('theme mode', () => {

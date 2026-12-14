@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  * @param recordingsBytes 已用空间（管理员可见）
  * @param oldestRecording
  * @param averageBitrateKbps 近 24 小时录像的平均码率（管理员可见）
- * @param estimatedDays 按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和 录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。 
+ * @param estimatedDays 按当前码率估算，录像还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和 录像可用的空间（已用 + 可用 - 阈值，设置了录像合计的容量上限时不超过上限）计算； 摄像头设置了自己的容量上限时，还不超过“上限 ÷ 它的码率”。比保留天数短时界面提示。 
  */
 @Serializable
 
@@ -66,7 +66,7 @@ data class CameraSystemStatus (
     @SerialName(value = "averageBitrateKbps")
     val averageBitrateKbps: kotlin.Int? = null,
 
-    /* 按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和 录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。  */
+    /* 按当前码率估算，录像还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和 录像可用的空间（已用 + 可用 - 阈值，设置了录像合计的容量上限时不超过上限）计算； 摄像头设置了自己的容量上限时，还不超过“上限 ÷ 它的码率”。比保留天数短时界面提示。  */
     @SerialName(value = "estimatedDays")
     val estimatedDays: kotlin.Double? = null
 

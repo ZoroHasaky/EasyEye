@@ -9,7 +9,7 @@ import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
 import ManageTabs from '@/components/ManageTabs.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import ThresholdDialog from '@/components/ThresholdDialog.vue'
+import StorageDialog from '@/components/StorageDialog.vue'
 import { formatBytes, formatDateTime } from '@/utils/format'
 
 type SystemStatus = components['schemas']['SystemStatus']
@@ -108,7 +108,7 @@ function bitrate(c: CameraSystemStatus): string {
 }
 
 const isAdmin = computed(() => session.user?.role === 'admin')
-const thresholdDialog = ref(false)
+const storageDialog = ref(false)
 const tz = computed(() => status.value?.timezone)
 
 // 录像盘空间不足、已经提前删除旧录像的提示（实时推送来的）。全文只在这里显示，导航上只有一个圆点
@@ -142,7 +142,12 @@ const storageWarning = computed(() => {
           <div class="c-title">{{ t('system.storage') }} · {{ storage.dir }}</div>
           <div class="big">
             {{ formatBytes(storage.recordingsBytes) }}
-            <small
+            <small v-if="storage.limitBytes" data-test="storage-limit"
+              >{{ t('system.used') }} /
+              {{ t('system.limitOf', { limit: formatBytes(storage.limitBytes) }) }} ·
+              {{ t('system.capacity', { total: formatBytes(storage.totalBytes) }) }}</small
+            >
+            <small v-else
               >{{ t('system.used') }} /
               {{ t('system.capacity', { total: formatBytes(storage.totalBytes) }) }}</small
             >
@@ -163,10 +168,10 @@ const storageWarning = computed(() => {
               text
               type="primary"
               size="small"
-              data-test="change-threshold"
-              @click="thresholdDialog = true"
+              data-test="change-storage"
+              @click="storageDialog = true"
             >
-              {{ t('system.changeThreshold') }}
+              {{ t('system.changeStorage') }}
             </NButton>
           </div>
           <div
@@ -264,7 +269,7 @@ const storageWarning = computed(() => {
         </div>
       </div>
     </template>
-    <ThresholdDialog v-model:show="thresholdDialog" @saved="load" />
+    <StorageDialog v-model:show="storageDialog" @saved="load" />
   </section>
 </template>
 

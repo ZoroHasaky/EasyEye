@@ -41,6 +41,7 @@ import kotlinx.serialization.Contextual
  * @param recordEnabled
  * @param recordAudio
  * @param retentionDays 新建时默认 7
+ * @param recordingsLimitBytes 录像容量上限（字节），0 表示不限制，否则至少 1 GB。新建时默认 0
  * @param motionEnabled
  * @param motionSensitivity 新建时默认 5
  * @param onvifPort 通过 ONVIF 添加时填 onvif/probe 返回的端口，用于截图；0 表示不用 ONVIF
@@ -86,6 +87,10 @@ data class CameraInput (
     /* 新建时默认 7 */
     @SerialName(value = "retentionDays")
     val retentionDays: kotlin.Int? = null,
+
+    /* 录像容量上限（字节），0 表示不限制，否则至少 1 GB。新建时默认 0 */
+    @SerialName(value = "recordingsLimitBytes")
+    val recordingsLimitBytes: kotlin.Long? = null,
 
     @SerialName(value = "motionEnabled")
     val motionEnabled: kotlin.Boolean? = null,

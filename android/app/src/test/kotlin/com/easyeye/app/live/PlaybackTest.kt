@@ -26,6 +26,7 @@ class PlaybackTest {
         recordEnabled = true,
         recordAudio = true,
         retentionDays = 7,
+        recordingsLimitBytes = 0,
         motionEnabled = false,
         motionSensitivity = 5,
         motionMasks = emptyList(),

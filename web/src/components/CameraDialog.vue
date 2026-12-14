@@ -68,6 +68,9 @@ const roomId = ref<number | string>(0)
 const enabled = ref(true)
 const recordEnabled = ref(true)
 const retentionDays = ref(7)
+// 录像容量上限（GB），0 表示不限制（docs/03 §6.4）
+const GB = 1024 ** 3
+const limitGb = ref(0)
 const recordAudio = ref(true)
 const motionEnabled = ref(true)
 const motionSensitivity = ref(5)
@@ -96,6 +99,7 @@ function reset() {
   enabled.value = c?.enabled ?? true
   recordEnabled.value = c?.recordEnabled ?? true
   retentionDays.value = c?.retentionDays ?? 7
+  limitGb.value = Math.round((c?.recordingsLimitBytes ?? 0) / GB)
   recordAudio.value = c?.recordAudio ?? true
   motionEnabled.value = c?.motionEnabled ?? true
   motionSensitivity.value = c?.motionSensitivity ?? 5
@@ -212,6 +216,7 @@ async function submit() {
       enabled: enabled.value,
       recordEnabled: recordEnabled.value,
       retentionDays: retentionDays.value,
+      recordingsLimitBytes: Math.round(limitGb.value || 0) * GB,
       recordAudio: recordAudio.value,
       motionEnabled: motionEnabled.value,
       motionSensitivity: motionSensitivity.value,
@@ -246,6 +251,19 @@ const estimate = computed(() => {
   if (!props.bitrateKbps || !recordEnabled.value) return undefined
   const perDay = ((props.bitrateKbps * 1000) / 8) * 86400
   const total = perDay * retentionDays.value
+  const limit = limitGb.value * GB
+  if (limit > 0 && total > limit) {
+    // 容量上限比保留天数先到：按上限能保留的天数提示
+    return {
+      text: t('cameras.storage.limited', {
+        perDay: formatBytes(perDay),
+        limit: formatBytes(limit),
+        days: Math.max(0, Math.floor(limit / perDay)),
+      }),
+      tight: true,
+      limited: true,
+    }
+  }
   return {
     text: t('cameras.storage.estimate', {
       perDay: formatBytes(perDay),
@@ -254,6 +272,7 @@ const estimate = computed(() => {
       free: props.freeBytes === undefined ? '-' : formatBytes(props.freeBytes),
     }),
     tight: props.freeBytes !== undefined && total > props.freeBytes,
+    limited: false,
   }
 })
 
@@ -385,6 +404,22 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
             <template #suffix>{{ t('cameras.form.days', { n: '' }).trim() }}</template>
           </NInputNumber>
         </NFormItem>
+        <NFormItem :label="t('cameras.form.limit')">
+          <div class="field">
+            <NInputNumber
+              v-model:value="limitGb"
+              :min="0"
+              :max="1048576"
+              :precision="0"
+              :placeholder="t('cameras.form.noLimit')"
+              class="days"
+              data-test="recordings-limit"
+            >
+              <template #suffix>GB</template>
+            </NInputNumber>
+            <div class="help">{{ t('cameras.form.limitHelp') }}</div>
+          </div>
+        </NFormItem>
         <NFormItem :label="t('cameras.form.recordAudio')">
           <div class="field">
             <NSwitch v-model:value="recordAudio" data-test="record-audio" />
@@ -412,7 +447,7 @@ const title = computed(() => (editing.value ? t('cameras.editTitle') : t('camera
           class="estimate"
         >
           {{ estimate.text }}
-          <template v-if="estimate.tight">{{ t('cameras.storage.tight') }}</template>
+          <template v-if="estimate.tight && !estimate.limited">{{ t('cameras.storage.tight') }}</template>
         </NAlert>
       </template>
     </NForm>

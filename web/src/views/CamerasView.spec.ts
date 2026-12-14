@@ -218,10 +218,18 @@ describe('CamerasView', () => {
     await flushPromises()
     expect(($('[data-test="password"] input') as HTMLInputElement).placeholder).toContain('已保存')
     await type('[data-test="name"]', '大门')
+    await type('[data-test="recordings-limit"]', '50')
+    $('[data-test="recordings-limit"] input')!.dispatchEvent(new Event('blur'))
+    await flushPromises()
     await click('[data-test="submit"]')
     const patch = calls.find((c) => c.method === 'PATCH')
     const body = await patch?.json()
-    expect(body).toMatchObject({ name: '大门', enabled: true, recordEnabled: true })
+    expect(body).toMatchObject({
+      name: '大门',
+      enabled: true,
+      recordEnabled: true,
+      recordingsLimitBytes: 50 * 1024 ** 3,
+    })
     expect(body).not.toHaveProperty('mainUrl')
     expect(body).not.toHaveProperty('password')
   })

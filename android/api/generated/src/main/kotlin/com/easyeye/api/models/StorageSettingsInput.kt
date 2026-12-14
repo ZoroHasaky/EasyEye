@@ -30,6 +30,7 @@ import kotlinx.serialization.Contextual
 
 /**
  * @param thresholdBytes 水位阈值（字节）；null 表示恢复自动
+ * @param limitBytes 录像合计的容量上限（字节）；null 或不传表示不限制
  */
 @Serializable
 
@@ -37,7 +38,11 @@ data class StorageSettingsInput (
 
     /* 水位阈值（字节）；null 表示恢复自动 */
     @SerialName(value = "thresholdBytes")
-    val thresholdBytes: kotlin.Long?
+    val thresholdBytes: kotlin.Long?,
+
+    /* 录像合计的容量上限（字节）；null 或不传表示不限制 */
+    @SerialName(value = "limitBytes")
+    val limitBytes: kotlin.Long? = null
 
 ) {
 

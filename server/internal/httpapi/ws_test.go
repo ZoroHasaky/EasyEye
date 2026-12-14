@@ -20,9 +20,15 @@ type fakeStorage struct {
 	alert     recording.Alert
 	usage     map[int64]recording.Usage
 	threshold uint64
+	limit     uint64
 }
 
 func (f *fakeStorage) Threshold() uint64 { return f.threshold }
+func (f *fakeStorage) Limit() uint64     { return f.limit }
+func (f *fakeStorage) SetLimit(_ context.Context, b uint64) error {
+	f.limit = b
+	return nil
+}
 func (f *fakeStorage) SetThreshold(_ context.Context, b uint64) error {
 	f.threshold = b
 	return nil
@@ -210,5 +216,26 @@ func TestStorageSettings(t *testing.T) {
 	rec = ts.do(t, req{method: http.MethodPut, path: "/api/v1/system/storage", header: h, body: StorageSettingsInput{ThresholdBytes: nil}})
 	if rec.Code != http.StatusOK || fs.threshold != 0 {
 		t.Fatalf("reset to automatic: %d %d", rec.Code, fs.threshold)
+	}
+
+	// 录像合计的容量上限：1 GB～卷容量，null 表示不限制
+	if st.LimitBytes != nil || st.MinLimitBytes != 1<<30 || st.MaxLimitBytes <= st.MaxThresholdBytes {
+		t.Fatalf("limit defaults %+v", st)
+	}
+	l := int64(2 << 30)
+	rec = ts.do(t, req{method: http.MethodPut, path: "/api/v1/system/storage", header: h, body: StorageSettingsInput{LimitBytes: &l}})
+	st = decode[StorageSettings](t, rec)
+	if rec.Code != http.StatusOK || fs.limit != 2<<30 || st.LimitBytes == nil || *st.LimitBytes != l || st.ThresholdBytes != nil {
+		t.Fatalf("set limit: %d %+v", rec.Code, st)
+	}
+	for _, bad := range []int64{1 << 20, st.MaxLimitBytes + 1} {
+		rec = ts.do(t, req{method: http.MethodPut, path: "/api/v1/system/storage", header: h, body: StorageSettingsInput{LimitBytes: &bad}})
+		if rec.Code != http.StatusBadRequest || fs.limit != 2<<30 {
+			t.Fatalf("limit %d accepted: %d", bad, rec.Code)
+		}
+	}
+	rec = ts.do(t, req{method: http.MethodPut, path: "/api/v1/system/storage", header: h, body: StorageSettingsInput{}})
+	if rec.Code != http.StatusOK || fs.limit != 0 {
+		t.Fatalf("remove limit: %d %d", rec.Code, fs.limit)
 	}
 }

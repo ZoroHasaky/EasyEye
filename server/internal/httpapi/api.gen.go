@@ -407,7 +407,10 @@ type Camera struct {
 	// RecordAudio 录像时是否录制声音
 	RecordAudio   bool `json:"recordAudio"`
 	RecordEnabled bool `json:"recordEnabled"`
-	RetentionDays int  `json:"retentionDays"`
+
+	// RecordingsLimitBytes 这个摄像头的录像最多使用的空间，0 表示不限制。超过时提前删除它最旧的录像（docs/03 §6.4）
+	RecordingsLimitBytes int64 `json:"recordingsLimitBytes"`
+	RetentionDays        int   `json:"retentionDays"`
 
 	// RoomId 0 表示不属于任何房间
 	RoomId int64 `json:"roomId"`
@@ -448,6 +451,9 @@ type CameraInput struct {
 	Password      *string `json:"password,omitempty"`
 	RecordAudio   *bool   `json:"recordAudio,omitempty"`
 	RecordEnabled *bool   `json:"recordEnabled,omitempty"`
+
+	// RecordingsLimitBytes 录像容量上限（字节），0 表示不限制，否则至少 1 GB。新建时默认 0
+	RecordingsLimitBytes *int64 `json:"recordingsLimitBytes,omitempty"`
 
 	// RetentionDays 新建时默认 7
 	RetentionDays *int `json:"retentionDays,omitempty"`
@@ -500,8 +506,9 @@ type CameraSystemStatus struct {
 	AverageBitrateKbps *int `json:"averageBitrateKbps,omitempty"`
 	Enabled            bool `json:"enabled"`
 
-	// EstimatedDays 按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
-	// 录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。
+	// EstimatedDays 按当前码率估算，录像还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
+	// 录像可用的空间（已用 + 可用 - 阈值，设置了录像合计的容量上限时不超过上限）计算；
+	// 摄像头设置了自己的容量上限时，还不超过“上限 ÷ 它的码率”。比保留天数短时界面提示。
 	EstimatedDays   *float64   `json:"estimatedDays,omitempty"`
 	Id              int64      `json:"id"`
 	Name            string     `json:"name"`
@@ -890,8 +897,15 @@ type StorageSettings struct {
 	// EffectiveThresholdBytes 当前生效的阈值，可用空间低于它时开始提前删除最旧的录像
 	EffectiveThresholdBytes int64 `json:"effectiveThresholdBytes"`
 
+	// LimitBytes 所有录像合计最多使用的空间；没有时不限制，录像可以用到可用空间低于阈值为止
+	LimitBytes *int64 `json:"limitBytes,omitempty"`
+
+	// MaxLimitBytes 卷容量
+	MaxLimitBytes int64 `json:"maxLimitBytes"`
+
 	// MaxThresholdBytes 卷容量的一半
 	MaxThresholdBytes int64 `json:"maxThresholdBytes"`
+	MinLimitBytes     int64 `json:"minLimitBytes"`
 	MinThresholdBytes int64 `json:"minThresholdBytes"`
 
 	// ThresholdBytes 管理员设置的水位阈值；没有时为自动
@@ -900,6 +914,9 @@ type StorageSettings struct {
 
 // StorageSettingsInput defines model for StorageSettingsInput.
 type StorageSettingsInput struct {
+	// LimitBytes 录像合计的容量上限（字节）；null 或不传表示不限制
+	LimitBytes *int64 `json:"limitBytes"`
+
 	// ThresholdBytes 水位阈值（字节）；null 表示恢复自动
 	ThresholdBytes *int64 `json:"thresholdBytes"`
 }
@@ -915,6 +932,9 @@ type StorageStatus struct {
 	// Dir Examples: /recordings
 	Dir       string `json:"dir"`
 	FreeBytes int64  `json:"freeBytes"`
+
+	// LimitBytes 录像合计的容量上限；没有时不限制
+	LimitBytes *int64 `json:"limitBytes,omitempty"`
 
 	// RecordingsBytes EasyEye 录像占用的空间
 	RecordingsBytes int64 `json:"recordingsBytes"`

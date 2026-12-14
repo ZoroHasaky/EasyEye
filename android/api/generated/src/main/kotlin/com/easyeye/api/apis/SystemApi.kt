@@ -57,7 +57,7 @@ interface SystemApi {
     /**
      * PUT system/storage
      * 修改录像存储设置（管理员）
-     * 修改后立即按新阈值检查一次水位（docs/03 §6.2）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes] 时返回 bad_request（details.field &#x3D; thresholdBytes，details.min、details.max）。 
+     * 修改后立即按新设置检查一次（docs/03 §6.2、§6.4）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes]、 limitBytes 超出 [minLimitBytes, maxLimitBytes] 时返回 bad_request（details.field 为字段名，details.min、details.max）。 
      * Responses:
      *  - 200: 修改后的存储设置
      *  - 0: 错误。客户端按 code 显示本地化文案，不直接显示 message。

@@ -36,6 +36,7 @@ import kotlinx.serialization.Contextual
  * @param freeBytes
  * @param recordingsBytes EasyEye 录像占用的空间
  * @param thresholdBytes 可用空间低于这个值时开始提前删除最旧的录像
+ * @param limitBytes 录像合计的容量上限；没有时不限制
  */
 @Serializable
 
@@ -56,7 +57,11 @@ data class StorageStatus (
 
     /* 可用空间低于这个值时开始提前删除最旧的录像 */
     @SerialName(value = "thresholdBytes")
-    val thresholdBytes: kotlin.Long
+    val thresholdBytes: kotlin.Long,
+
+    /* 录像合计的容量上限；没有时不限制 */
+    @SerialName(value = "limitBytes")
+    val limitBytes: kotlin.Long? = null
 
 ) {
 
