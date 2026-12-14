@@ -69,7 +69,7 @@ async function submit() {
 </script>
 
 <template>
-  <CenteredCard :width="420" data-test="invite-page">
+  <CenteredCard :width="430" :badge="serverName || undefined" data-test="invite-page">
     <div v-if="checking" class="center"><NSpin /></div>
     <template v-else-if="invalid">
       <BrandHeader :title="t('invite.invalidTitle')" />
@@ -82,11 +82,11 @@ async function submit() {
       />
       <template v-if="!registering">
         <div class="choices">
-          <NButton type="primary" size="large" data-test="invite-browser" @click="registering = true">
+          <NButton type="primary" size="large" block data-test="invite-browser" @click="registering = true">
             <template #icon><AppIcon name="person_add" /></template>
             {{ t('invite.browser') }}
           </NButton>
-          <NButton tag="a" href="/download/android" size="large" data-test="invite-app">
+          <NButton tag="a" href="/download/android" size="large" block data-test="invite-app">
             <template #icon><AppIcon name="download" /></template>
             {{ t('invite.app') }}
           </NButton>
@@ -100,7 +100,9 @@ async function submit() {
             size="large"
             :placeholder="t('invite.usernameHelp')"
             data-test="invite-username"
-          />
+          >
+            <template #prefix><AppIcon name="person" class="field-icon" /></template>
+          </NInput>
         </NFormItem>
         <NFormItem :label="t('invite.displayName')">
           <NInput
@@ -118,7 +120,9 @@ async function submit() {
             show-password-on="click"
             :input-props="{ autocomplete: 'new-password' }"
             data-test="invite-password"
-          />
+          >
+            <template #prefix><AppIcon name="key" class="field-icon" /></template>
+          </NInput>
         </NFormItem>
         <NAlert v-if="error" type="error" :show-icon="false" data-test="invite-error">{{ error }}</NAlert>
         <NButton
@@ -139,24 +143,32 @@ async function submit() {
 
 <style scoped>
 .muted {
+  margin: 0;
+  padding: 10px 12px;
   color: var(--ee-muted);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.65;
+  background: var(--ee-field);
+  border-radius: var(--ee-r-md);
 }
 .center {
   display: flex;
   justify-content: center;
-  padding: 24px;
+  padding: 28px;
 }
 .choices {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 14px;
+}
+.field-icon {
+  margin-right: 4px;
+  color: var(--ee-muted);
 }
 </style>

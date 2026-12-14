@@ -32,7 +32,6 @@ export interface Picked {
 }
 
 // 用 ONVIF 添加摄像头（docs/05 §2.5 添加向导）：局域网发现 → 输入账号密码 → 读取并选择码流。
-// discover 为 true 时先扫描局域网；否则直接输入 IP。
 const props = defineProps<{ discover: boolean }>()
 const emit = defineEmits<{ picked: [Picked]; manual: [] }>()
 const { t, te } = useI18n()
@@ -132,9 +131,9 @@ function use() {
 
 <template>
   <div class="onvif">
-    <template v-if="discover">
+    <div v-if="discover" class="scan-card">
       <div class="scan-head">
-        <span>{{ t('cameras.onvif.scanTitle') }}</span>
+        <span class="scan-title">{{ t('cameras.onvif.scanTitle') }}</span>
         <NButton size="small" :loading="scanning" data-test="scan" @click="scan">{{
           t('cameras.onvif.rescan')
         }}</NButton>
@@ -156,13 +155,13 @@ function use() {
             :data-test="`found-${d.host}`"
             @click="choose(d)"
           >
-            <span class="ip">{{ d.host }}</span>
+            <span class="ip ee-mono">{{ d.host }}</span>
             <span class="name">{{ [d.name, d.model].filter((x) => x && x !== 'MODEL').join(' · ') }}</span>
             <NTag v-if="d.added" size="small" :bordered="false">{{ t('cameras.onvif.added') }}</NTag>
           </li>
         </ul>
       </template>
-    </template>
+    </div>
 
     <NForm
       v-if="!discover || host"
@@ -233,10 +232,23 @@ function use() {
   flex-direction: column;
   gap: 14px;
 }
+.scan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--ee-surface-subtle);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
+}
 .scan-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.scan-title {
+  font-size: 13px;
+  font-weight: 600;
 }
 .hint {
   display: flex;
@@ -251,8 +263,9 @@ function use() {
   list-style: none;
   margin: 0;
   padding: 0;
+  background: var(--ee-surface);
   border: 1px solid var(--ee-line);
-  border-radius: 6px;
+  border-radius: var(--ee-r-sm);
   max-height: 220px;
   overflow: auto;
 }
@@ -260,7 +273,7 @@ function use() {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 9px 12px;
   cursor: pointer;
 }
 .found li + li {
@@ -271,8 +284,8 @@ function use() {
   background: var(--ee-primary-soft);
 }
 .ip {
-  font-variant-numeric: tabular-nums;
-  min-width: 120px;
+  min-width: 124px;
+  font-weight: 500;
 }
 .name {
   flex: 1;
@@ -283,6 +296,10 @@ function use() {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding: 14px 16px;
+  background: var(--ee-surface-subtle);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
 }
 .host {
   display: flex;

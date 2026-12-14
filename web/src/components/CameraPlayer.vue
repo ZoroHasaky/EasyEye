@@ -228,7 +228,7 @@ defineExpose({ screenshot, state, method, playingStream })
       <NConfigProvider v-if="overlay.spin" :theme="darkTheme" :theme-overrides="ON_VIDEO" abstract>
         <NSpin size="small" />
       </NConfigProvider>
-      <AppIcon v-else name="videocam_off" :size="28" class="o-icon" />
+      <span v-else class="o-badge"><AppIcon name="videocam_off" :size="24" /></span>
       <div class="o-title">{{ overlay.title }}</div>
       <div v-if="overlay.help" class="o-help">{{ overlay.help }}</div>
     </div>
@@ -238,7 +238,7 @@ defineExpose({ screenshot, state, method, playingStream })
       </template>
       {{ notice }}
     </NTooltip>
-    <div class="foot">
+    <div v-if="!bare || $slots.controls || (state === 'playing' && method === 'hls')" class="foot">
       <span v-if="!bare" class="label" :title="t(status.key)">
         <span class="ee-dot" :class="status.kind" />
         <span class="cam-name">{{ camera.name }}</span>
@@ -262,7 +262,7 @@ defineExpose({ screenshot, state, method, playingStream })
   aspect-ratio: 16 / 9;
   color: var(--ee-player-text);
   background: var(--ee-stage);
-  border-radius: var(--ee-r-xl);
+  border-radius: var(--ee-r-lg);
   overflow: hidden;
   user-select: none;
 }
@@ -275,11 +275,12 @@ defineExpose({ screenshot, state, method, playingStream })
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  border: 1px solid rgb(255 255 255 / 6%);
   pointer-events: none;
+  transition: border-color 0.15s ease;
 }
-/* 离线的格子在深色画布上也要看得出边界 */
 .player.off::after {
-  border: 1px solid var(--ee-line);
+  border-color: var(--ee-line);
 }
 .player.selected::after,
 .player.grid:hover::after {
@@ -309,16 +310,23 @@ defineExpose({ screenshot, state, method, playingStream })
   background: var(--ee-stage);
 }
 .overlay.dim {
-  background: rgb(0 0 0 / 50%);
+  background: rgb(0 0 0 / 54%);
 }
-.o-icon {
+.o-badge {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
   color: var(--ee-player-muted);
+  background: var(--ee-player-surface);
+  border-radius: 50%;
 }
 .o-title {
   font-size: 14px;
   font-weight: 500;
 }
 .o-help {
+  max-width: 240px;
   font-size: 12px;
   color: var(--ee-player-muted);
 }
@@ -327,10 +335,11 @@ defineExpose({ screenshot, state, method, playingStream })
   top: 10px;
   left: 10px;
   right: 10px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   font-size: 12px;
   color: var(--ee-st-waiting);
   background: var(--ee-player-pill);
+  border: 1px solid var(--ee-player-border-subtle);
   border-radius: var(--ee-r-pill);
   white-space: nowrap;
   overflow: hidden;
@@ -338,16 +347,19 @@ defineExpose({ screenshot, state, method, playingStream })
 }
 .foot {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 10px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   align-items: flex-end;
   gap: 6px;
+  padding: 22px 10px 10px;
+  background: linear-gradient(to top, rgb(0 0 0 / 48%), transparent);
   pointer-events: none;
 }
 .label,
-.controls {
+.controls,
+.tag {
   pointer-events: auto;
 }
 .label {
@@ -361,6 +373,7 @@ defineExpose({ screenshot, state, method, playingStream })
   font-weight: 500;
   color: #fff;
   background: var(--ee-player-pill);
+  border: 1px solid var(--ee-player-border-subtle);
   border-radius: var(--ee-r-pill);
 }
 .cam-name {
@@ -370,11 +383,13 @@ defineExpose({ screenshot, state, method, playingStream })
 }
 .tag {
   flex: none;
-  padding: 3px 8px;
+  padding: 4px 8px;
   font-size: 11px;
   line-height: 14px;
-  color: var(--ee-player-muted);
+  font-family: var(--ee-mono);
+  color: var(--ee-player-text);
   background: var(--ee-player-pill);
+  border: 1px solid var(--ee-player-border-subtle);
   border-radius: var(--ee-r-pill);
 }
 .controls {
@@ -387,14 +402,14 @@ defineExpose({ screenshot, state, method, playingStream })
 @media (hover: hover) {
   .grid .controls {
     opacity: 0;
-    transition: opacity 0.15s;
+    transition: opacity 0.15s ease;
   }
   .grid:hover .controls,
   .grid:focus-within .controls {
     opacity: 1;
   }
 }
-/* 格子太窄时（手机上的宫格）只留名称和必要的按钮 */
+/* 格子太窄时只留名称和放大按钮 */
 @container (max-width: 360px) {
   .tag,
   .controls :deep(.wide-only) {

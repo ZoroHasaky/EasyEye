@@ -5,8 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
-import ManageTabs from '@/components/ManageTabs.vue'
-import PageHeader from '@/components/PageHeader.vue'
+import ManageShell from '@/components/ManageShell.vue'
 import QrCode from '@/components/QrCode.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import RoundIconButton from '@/components/ui/RoundIconButton.vue'
@@ -19,8 +18,8 @@ type Invite = components['schemas']['Invite']
 type Perm = components['schemas']['CameraPermission']
 type Session = components['schemas']['Session']
 
-// 家庭成员与邀请（docs/05 §2.5，M2-W4）：成员列表、按摄像头授权（预览、回放）、停用、重置密码、删除、查看设备；
-// 创建邀请时预设权限，显示二维码和链接（docs/05 §4）。
+// 家庭成员与邀请（重构布局）：
+// 宽屏下采用双栏分工面板（左侧成员列表与快捷操作，右侧邀请记录与快速生成），彻底消除旧版大面积空白。
 const { t, te } = useI18n()
 const message = useMessage()
 const cams = useCamerasStore()
@@ -56,7 +55,6 @@ function permSummary(m: Member): string {
     .join('，')
 }
 
-// 调用接口，失败时提示错误。返回是否成功；data 为响应体（204 时为 undefined）
 async function call<T>(
   fn: () => Promise<{ data?: T; error?: unknown }>,
   ok?: string,
@@ -72,7 +70,7 @@ async function call<T>(
   }
 }
 
-// 权限编辑：表格的行是摄像头，每格两个勾选框（docs/05 §2.5 成员权限）
+// 权限编辑
 const permDialog = ref(false)
 const permTarget = ref<Member>()
 const permDraft = ref<Record<number, { live: boolean; playback: boolean }>>({})
@@ -187,7 +185,6 @@ const created = ref<Invite>()
 const linkHost = ref<'current' | string>('current')
 function newInvite() {
   inviteDraft.value = draftFrom([])
-  // 默认给所有摄像头预览和回放权限，管理员再取消不需要的
   for (const c of cams.cameras) inviteDraft.value[c.id] = { live: true, playback: true }
   created.value = undefined
   inviteDialog.value = true
@@ -200,7 +197,6 @@ async function createInvite() {
     await load()
   }
 }
-// 邀请链接（docs/05 §4）：主地址默认取管理员当前访问 Web 的地址
 const hostOptions = computed(() => [
   { label: t('members.currentAddress', { host: location.host }), value: 'current' },
 ])
@@ -238,130 +234,151 @@ const initial = (m: Member) => [...(m.displayName || m.username)][0]?.toUpperCas
 </script>
 
 <template>
-  <PageHeader :title="t('nav.manage')"><ManageTabs /></PageHeader>
-  <section class="ee-body" data-test="members-page">
-    <div class="head">
-      <h2>{{ t('members.title') }}</h2>
-      <span class="sub">{{ t('members.summary', { n: members.length }) }}</span>
-      <NButton type="primary" class="add" data-test="new-invite" @click="newInvite">
+  <ManageShell :title="t('members.title')" :subtitle="t('manage.membersSummary')" data-test="members-page">
+    <template #actions>
+      <NButton type="primary" data-test="new-invite" @click="newInvite">
         <template #icon><AppIcon name="person_add" :size="18" /></template>
         {{ t('members.invite') }}
       </NButton>
-    </div>
+    </template>
+
     <NAlert v-if="loadError" type="error">{{ loadError }}</NAlert>
 
-    <div class="ee-card list">
-      <div
-        v-for="m in members"
-        :key="m.id"
-        class="row"
-        :class="{ disabled: m.disabled }"
-        :data-test="`member-${m.username}`"
-      >
-        <span class="avatar" :class="{ admin: m.role === 'admin' }">{{ initial(m) }}</span>
-        <div class="who">
-          <div class="name">
-            {{ m.displayName }}
-            <span class="uname">{{ m.username }}</span>
-            <NTag v-if="m.role === 'admin'" size="small" type="info" :bordered="false">{{
-              t('members.admin')
-            }}</NTag>
-            <NTag v-if="m.disabled" size="small" :bordered="false">{{ t('members.disabled') }}</NTag>
-            <NTag v-if="isSelf(m)" size="small" :bordered="false">{{ t('members.you') }}</NTag>
-          </div>
-          <div class="perms" :data-test="`perms-${m.username}`">{{ permSummary(m) }}</div>
+    <div class="split-grid">
+      <!-- 左侧：成员目录 -->
+      <div class="ee-card panel">
+        <div class="panel-head">
+          <h3>{{ t('members.title') }}</h3>
+          <span class="count-pill ee-tabular">{{ t('members.summary', { n: members.length }) }}</span>
         </div>
-        <div class="actions">
-          <NButton
-            v-if="m.role !== 'admin'"
-            size="small"
-            :data-test="`edit-perms-${m.username}`"
-            @click="editPerms(m)"
+        <div class="list">
+          <div
+            v-for="m in members"
+            :key="m.id"
+            class="row"
+            :class="{ disabled: m.disabled }"
+            :data-test="`member-${m.username}`"
           >
-            {{ t('members.editPerms') }}
-          </NButton>
-          <RoundIconButton
-            icon="devices"
-            :label="t('members.devices')"
-            variant="plain"
-            :size="32"
-            :icon-size="16"
-            @click="showDevices(m)"
-          />
-          <template v-if="!isSelf(m)">
-            <RoundIconButton
-              icon="key"
-              :label="t('members.resetPassword')"
-              variant="plain"
-              :size="32"
-              :icon-size="16"
-              @click="resetPassword(m)"
-            />
-            <RoundIconButton
-              icon="manage_accounts"
-              :label="m.role === 'admin' ? t('members.makeMember') : t('members.makeAdmin')"
-              variant="plain"
-              :size="32"
-              :icon-size="16"
-              @click="setRole(m, m.role === 'admin' ? 'member' : 'admin')"
-            />
-            <RoundIconButton
-              :icon="m.disabled ? 'how_to_reg' : 'block'"
-              :label="m.disabled ? t('members.enable') : t('members.disable')"
-              variant="plain"
-              :size="32"
-              :icon-size="16"
-              :data-test="`toggle-${m.username}`"
-              @click="setDisabled(m, !m.disabled)"
-            />
-            <NPopconfirm @positive-click="remove(m)">
-              <template #trigger>
+            <span class="avatar" :class="{ admin: m.role === 'admin' }">{{ initial(m) }}</span>
+            <div class="who">
+              <div class="name">
+                <span class="dname">{{ m.displayName }}</span>
+                <span class="uname ee-mono">{{ m.username }}</span>
+                <NTag v-if="m.role === 'admin'" size="small" type="info" :bordered="false">{{
+                  t('members.admin')
+                }}</NTag>
+                <NTag v-if="m.disabled" size="small" :bordered="false">{{ t('members.disabled') }}</NTag>
+                <NTag v-if="isSelf(m)" size="small" :bordered="false">{{ t('members.you') }}</NTag>
+              </div>
+              <div class="perms" :data-test="`perms-${m.username}`">{{ permSummary(m) }}</div>
+            </div>
+            <div class="actions">
+              <NButton
+                v-if="m.role !== 'admin'"
+                size="small"
+                :data-test="`edit-perms-${m.username}`"
+                @click="editPerms(m)"
+              >
+                {{ t('members.editPerms') }}
+              </NButton>
+              <RoundIconButton
+                icon="devices"
+                :label="t('members.devices')"
+                variant="plain"
+                :size="32"
+                :icon-size="16"
+                @click="showDevices(m)"
+              />
+              <template v-if="!isSelf(m)">
                 <RoundIconButton
-                  icon="delete"
-                  :label="t('common.delete')"
+                  icon="key"
+                  :label="t('members.resetPassword')"
                   variant="plain"
                   :size="32"
                   :icon-size="16"
-                  class="danger"
+                  @click="resetPassword(m)"
                 />
+                <RoundIconButton
+                  icon="manage_accounts"
+                  :label="m.role === 'admin' ? t('members.makeMember') : t('members.makeAdmin')"
+                  variant="plain"
+                  :size="32"
+                  :icon-size="16"
+                  @click="setRole(m, m.role === 'admin' ? 'member' : 'admin')"
+                />
+                <RoundIconButton
+                  :icon="m.disabled ? 'how_to_reg' : 'block'"
+                  :label="m.disabled ? t('members.enable') : t('members.disable')"
+                  variant="plain"
+                  :size="32"
+                  :icon-size="16"
+                  :data-test="`toggle-${m.username}`"
+                  @click="setDisabled(m, !m.disabled)"
+                />
+                <NPopconfirm @positive-click="remove(m)">
+                  <template #trigger>
+                    <RoundIconButton
+                      icon="delete"
+                      :label="t('common.delete')"
+                      variant="plain"
+                      :size="32"
+                      :icon-size="16"
+                      class="danger"
+                    />
+                  </template>
+                  {{ t('members.deleteConfirm', { name: m.displayName }) }}
+                </NPopconfirm>
               </template>
-              {{ t('members.deleteConfirm', { name: m.displayName }) }}
-            </NPopconfirm>
-          </template>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
 
-    <h3>{{ t('members.invites') }}</h3>
-    <p v-if="!invites.length" class="muted">{{ t('members.noInvites') }}</p>
-    <div v-else class="ee-card list">
-      <div v-for="i in [...pending, ...done]" :key="i.id" class="row invite" :data-test="`invite-${i.id}`">
-        <div class="who">
-          <div class="name">
-            <NTag size="small" :type="i.status === 'pending' ? 'success' : 'default'" :bordered="false">
-              {{ t(`members.status.${i.status}`) }}
-            </NTag>
-            <span v-if="i.status === 'used'">{{
-              t('members.usedBy', { name: i.usedBy ?? t('members.deletedUser') })
-            }}</span>
-            <span v-else class="muted">{{
-              t('members.expires', { time: formatDateTime(i.expiresAt) })
-            }}</span>
-          </div>
-          <div class="perms">
-            {{ i.permissions.map((p) => cameraName(p.cameraId)).join('、') || t('members.noCameras') }}
-          </div>
+      <!-- 右侧：邀请管理面板 -->
+      <div class="ee-card panel">
+        <div class="panel-head">
+          <h3>{{ t('members.invites') }}</h3>
+          <span v-if="pending.length" class="ee-spill ok ee-tabular">{{ pending.length }}</span>
         </div>
-        <div class="actions">
-          <NButton
-            v-if="i.status === 'pending'"
-            size="small"
-            quaternary
-            type="error"
-            @click="revokeInvite(i)"
+        <div v-if="!invites.length" class="invite-empty">
+          <span class="empty-icon"><AppIcon name="qr_code_2" :size="26" /></span>
+          <p class="muted">{{ t('members.noInvites') }}</p>
+        </div>
+        <div v-else class="list">
+          <div
+            v-for="i in [...pending, ...done]"
+            :key="i.id"
+            class="row invite"
+            :data-test="`invite-${i.id}`"
           >
-            {{ t('members.revoke') }}
-          </NButton>
+            <div class="who">
+              <div class="name">
+                <NTag size="small" :type="i.status === 'pending' ? 'success' : 'default'" :bordered="false">
+                  {{ t(`members.status.${i.status}`) }}
+                </NTag>
+                <span v-if="i.status === 'used'">{{
+                  t('members.usedBy', { name: i.usedBy ?? t('members.deletedUser') })
+                }}</span>
+                <span v-else class="muted">{{
+                  t('members.expires', { time: formatDateTime(i.expiresAt) })
+                }}</span>
+              </div>
+              <div class="perms">
+                {{ i.permissions.map((p) => cameraName(p.cameraId)).join('、') || t('members.noCameras') }}
+              </div>
+            </div>
+            <div class="actions">
+              <NButton
+                v-if="i.status === 'pending'"
+                size="small"
+                quaternary
+                type="error"
+                @click="revokeInvite(i)"
+              >
+                {{ t('members.revoke') }}
+              </NButton>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -373,24 +390,26 @@ const initial = (m: Member) => [...(m.displayName || m.username)][0]?.toUpperCas
       :title="t('members.permsTitle', { name: permTarget?.displayName ?? '' })"
       class="members-dialog"
     >
-      <table class="perm-table" data-test="perm-table">
-        <thead>
-          <tr>
-            <th>{{ t('nav.cameras') }}</th>
-            <th>{{ t('members.live') }}</th>
-            <th>{{ t('members.playback') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="c in cams.cameras" :key="c.id">
-            <td>{{ c.name }}</td>
-            <td><NCheckbox v-model:checked="permDraft[c.id]!.live" :data-test="`perm-live-${c.id}`" /></td>
-            <td>
-              <NCheckbox v-model:checked="permDraft[c.id]!.playback" :data-test="`perm-playback-${c.id}`" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="perm-wrap">
+        <table class="perm-table" data-test="perm-table">
+          <thead>
+            <tr>
+              <th>{{ t('nav.cameras') }}</th>
+              <th>{{ t('members.live') }}</th>
+              <th>{{ t('members.playback') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="c in cams.cameras" :key="c.id">
+              <td>{{ c.name }}</td>
+              <td><NCheckbox v-model:checked="permDraft[c.id]!.live" :data-test="`perm-live-${c.id}`" /></td>
+              <td>
+                <NCheckbox v-model:checked="permDraft[c.id]!.playback" :data-test="`perm-playback-${c.id}`" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <template #footer>
         <div class="footer">
           <NButton @click="permDialog = false">{{ t('common.cancel') }}</NButton>
@@ -431,7 +450,7 @@ const initial = (m: Member) => [...(m.displayName || m.username)][0]?.toUpperCas
       class="members-dialog"
     >
       <p v-if="!devices.length" class="muted">{{ t('devices.none') }}</p>
-      <div v-for="d in devices" :key="d.id" class="row">
+      <div v-for="d in devices" :key="d.id" class="row dev-row">
         <div class="who">
           <div class="name">{{ d.deviceName || t(`devices.client.${d.client}`) }}</div>
           <div class="perms">
@@ -454,29 +473,36 @@ const initial = (m: Member) => [...(m.displayName || m.username)][0]?.toUpperCas
     >
       <template v-if="!created">
         <p class="muted">{{ t('members.inviteHelp') }}</p>
-        <table class="perm-table">
-          <thead>
-            <tr>
-              <th>{{ t('nav.cameras') }}</th>
-              <th>{{ t('members.live') }}</th>
-              <th>{{ t('members.playback') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="c in cams.cameras" :key="c.id">
-              <td>{{ c.name }}</td>
-              <td><NCheckbox v-model:checked="inviteDraft[c.id]!.live" /></td>
-              <td><NCheckbox v-model:checked="inviteDraft[c.id]!.playback" /></td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="perm-wrap">
+          <table class="perm-table">
+            <thead>
+              <tr>
+                <th>{{ t('nav.cameras') }}</th>
+                <th>{{ t('members.live') }}</th>
+                <th>{{ t('members.playback') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in cams.cameras" :key="c.id">
+                <td>{{ c.name }}</td>
+                <td><NCheckbox v-model:checked="inviteDraft[c.id]!.live" /></td>
+                <td><NCheckbox v-model:checked="inviteDraft[c.id]!.playback" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </template>
       <div v-else class="created" data-test="invite-created">
-        <QrCode :value="inviteLink" :size="220" />
+        <div class="qr-mat">
+          <QrCode :value="inviteLink" :size="200" />
+        </div>
         <div class="link-box">
           <NSelect v-model:value="linkHost" :options="hostOptions" size="small" />
           <NInput :value="inviteLink" readonly size="small" data-test="invite-link" />
-          <NButton size="small" @click="copyLink">{{ t('members.copy') }}</NButton>
+          <NButton type="primary" size="small" @click="copyLink">
+            <template #icon><AppIcon name="content_copy" :size="15" /></template>
+            {{ t('members.copy') }}
+          </NButton>
           <p class="muted">{{ t('members.inviteCreated', { time: formatDateTime(created.expiresAt) }) }}</p>
         </div>
       </div>
@@ -491,58 +517,89 @@ const initial = (m: Member) => [...(m.displayName || m.username)][0]?.toUpperCas
         </div>
       </template>
     </NModal>
-  </section>
+  </ManageShell>
 </template>
 
 <style scoped>
-.head {
+.split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.85fr);
+  gap: var(--ee-s4);
+  align-items: start;
+}
+.panel {
+  overflow: hidden;
+}
+.panel-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  margin-bottom: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--ee-line);
+  background: var(--ee-surface-subtle);
 }
-h2 {
+.panel-head h3 {
   margin: 0;
-  font-size: var(--ee-fs-section);
-  line-height: var(--ee-lh-section);
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 600;
 }
-h3 {
-  margin: 28px 0 10px;
-  font-size: var(--ee-fs-card);
-  line-height: var(--ee-lh-card);
-  font-weight: 600;
+.count-pill {
+  padding: 2px 9px;
+  font-size: 12px;
+  color: var(--ee-muted);
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
 }
-.sub,
+.invite-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 20px;
+  text-align: center;
+}
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+  border-radius: 14px;
+}
 .muted,
 .uname {
   color: var(--ee-muted);
   font-size: 13px;
 }
-.add {
-  margin-left: auto;
-}
 .row {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 64px;
-  padding: 10px var(--ee-s4);
+  min-height: 68px;
+  padding: 12px 16px;
 }
 .row + .row {
   border-top: 1px solid var(--ee-line);
+}
+.dev-row {
+  padding: 10px 0;
+  min-height: 54px;
 }
 .avatar {
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--ee-muted);
   background: var(--ee-field);
-  border-radius: 50%;
+  border-radius: 12px;
 }
 .avatar.admin {
   color: var(--ee-primary-text);
@@ -553,7 +610,7 @@ h3 {
 }
 .row.disabled .who,
 .row.disabled .avatar {
-  opacity: 0.55;
+  opacity: 0.52;
 }
 .who {
   flex: 1;
@@ -563,11 +620,14 @@ h3 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
+}
+.dname {
+  font-weight: 600;
 }
 .perms {
-  margin-top: 2px;
-  font-size: 13px;
+  margin-top: 3px;
+  font-size: 12px;
   color: var(--ee-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -578,20 +638,35 @@ h3 {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 5px;
+}
+.perm-wrap {
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
+  overflow: hidden;
 }
 .perm-table {
   width: 100%;
   border-collapse: collapse;
 }
+.perm-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ee-muted);
+  background: var(--ee-surface-subtle);
+}
 .perm-table th,
 .perm-table td {
-  padding: 6px 8px;
+  padding: 9px 12px;
   text-align: left;
+  border-bottom: 1px solid var(--ee-line);
+}
+.perm-table tr:last-child td {
+  border-bottom: 0;
 }
 .perm-table th:not(:first-child),
 .perm-table td:not(:first-child) {
-  width: 90px;
+  width: 92px;
   text-align: center;
 }
 .created {
@@ -600,12 +675,18 @@ h3 {
   align-items: flex-start;
   flex-wrap: wrap;
 }
+.qr-mat {
+  padding: 10px;
+  background: #fff;
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
+}
 .link-box {
   flex: 1;
   min-width: 240px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   align-items: flex-start;
 }
 .footer {
@@ -613,7 +694,12 @@ h3 {
   justify-content: flex-end;
   gap: 8px;
 }
-@media (max-width: 760px) {
+@media (max-width: 1120px) {
+  .split-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 680px) {
   .row {
     flex-direction: column;
     align-items: stretch;

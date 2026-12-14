@@ -9,8 +9,7 @@ import { formatBytes } from '@/utils/format'
 
 type StorageSettings = components['schemas']['StorageSettings']
 
-// 录像存储设置（docs/03 §6.2、§6.4）：录像合计最多使用的空间（默认不限制），以及提前删除旧录像的
-// 磁盘水位阈值（默认自动：卷容量 10% 和 20 GB 中较大的）。
+// 录像存储设置（docs/03 §6.2、§6.4）：录像合计最多使用的空间，以及提前删除旧录像的磁盘水位阈值。
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{ 'update:show': [boolean]; saved: [] }>()
 const { t, te } = useI18n()
@@ -42,7 +41,6 @@ watch(
     }
     settings.value = data
     limitMode.value = data.limitBytes ? 'custom' : 'none'
-    // 没有设置时建议卷容量的 90%
     limitGb.value = Math.floor((data.limitBytes ?? data.maxLimitBytes * 0.9) / GB)
     mode.value = data.thresholdBytes ? 'custom' : 'auto'
     gb.value = Math.round((data.thresholdBytes ?? data.autoThresholdBytes) / GB)
@@ -80,56 +78,59 @@ async function save() {
     data-test="storage-dialog"
     @update:show="emit('update:show', $event)"
   >
-    <section class="section">
-      <div class="s-title">{{ t('system.limit.title') }}</div>
-      <p class="help">{{ t('system.limit.help') }}</p>
-      <NRadioGroup v-model:value="limitMode" class="modes">
-        <NRadio value="none" data-test="limit-none">{{ t('system.limit.none') }}</NRadio>
-        <NRadio value="custom" data-test="limit-custom">{{ t('system.limit.custom') }}</NRadio>
-      </NRadioGroup>
-      <div v-if="limitMode === 'custom'" class="custom">
-        <NInputNumber
-          v-model:value="limitGb"
-          :min="minLimitGb"
-          :max="maxLimitGb"
-          :precision="0"
-          class="gb"
-          data-test="limit-gb"
-        >
-          <template #suffix>GB</template>
-        </NInputNumber>
-        <span class="range">{{ t('system.range', { min: minLimitGb, max: maxLimitGb }) }}</span>
-      </div>
-    </section>
+    <div class="sections">
+      <section class="section">
+        <div class="s-title">{{ t('system.limit.title') }}</div>
+        <p class="help">{{ t('system.limit.help') }}</p>
+        <NRadioGroup v-model:value="limitMode" class="modes">
+          <NRadio value="none" data-test="limit-none">{{ t('system.limit.none') }}</NRadio>
+          <NRadio value="custom" data-test="limit-custom">{{ t('system.limit.custom') }}</NRadio>
+        </NRadioGroup>
+        <div v-if="limitMode === 'custom'" class="custom">
+          <NInputNumber
+            v-model:value="limitGb"
+            :min="minLimitGb"
+            :max="maxLimitGb"
+            :precision="0"
+            class="gb"
+            data-test="limit-gb"
+          >
+            <template #suffix>GB</template>
+          </NInputNumber>
+          <span class="range">{{ t('system.range', { min: minLimitGb, max: maxLimitGb }) }}</span>
+        </div>
+      </section>
 
-    <section class="section">
-      <div class="s-title">{{ t('system.threshold.title') }}</div>
-      <p class="help">{{ t('system.threshold.help') }}</p>
-      <NRadioGroup v-model:value="mode" class="modes">
-        <NRadio value="auto" data-test="threshold-auto">
-          {{
-            t('system.threshold.auto', {
-              size: settings ? formatBytes(settings.autoThresholdBytes) : '-',
-            })
-          }}
-        </NRadio>
-        <NRadio value="custom" data-test="threshold-custom">{{ t('system.threshold.custom') }}</NRadio>
-      </NRadioGroup>
-      <div v-if="mode === 'custom'" class="custom">
-        <NInputNumber
-          v-model:value="gb"
-          :min="minGb"
-          :max="maxGb"
-          :precision="0"
-          class="gb"
-          data-test="threshold-gb"
-        >
-          <template #suffix>GB</template>
-        </NInputNumber>
-        <span class="range">{{ t('system.range', { min: minGb, max: maxGb }) }}</span>
-      </div>
-      <p v-if="mode === 'custom' && gb < 10" class="warn">{{ t('system.threshold.lowWarn') }}</p>
-    </section>
+      <section class="section">
+        <div class="s-title">{{ t('system.threshold.title') }}</div>
+        <p class="help">{{ t('system.threshold.help') }}</p>
+        <NRadioGroup v-model:value="mode" class="modes">
+          <NRadio value="auto" data-test="threshold-auto">
+            {{
+              t('system.threshold.auto', {
+                size: settings ? formatBytes(settings.autoThresholdBytes) : '-',
+              })
+            }}
+          </NRadio>
+          <NRadio value="custom" data-test="threshold-custom">{{ t('system.threshold.custom') }}</NRadio>
+        </NRadioGroup>
+        <div v-if="mode === 'custom'" class="custom">
+          <NInputNumber
+            v-model:value="gb"
+            :min="minGb"
+            :max="maxGb"
+            :precision="0"
+            class="gb"
+            data-test="threshold-gb"
+          >
+            <template #suffix>GB</template>
+          </NInputNumber>
+          <span class="range">{{ t('system.range', { min: minGb, max: maxGb }) }}</span>
+        </div>
+        <p v-if="mode === 'custom' && gb < 10" class="warn">{{ t('system.threshold.lowWarn') }}</p>
+      </section>
+    </div>
+
     <p v-if="error" class="error" data-test="storage-error">{{ error }}</p>
     <template #footer>
       <div class="footer">
@@ -143,20 +144,27 @@ async function save() {
 </template>
 
 <style scoped>
-.section + .section {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--ee-line);
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.section {
+  padding: 14px 16px;
+  background: var(--ee-surface-subtle);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
 }
 .s-title {
   margin-bottom: 4px;
+  font-size: 14px;
   font-weight: 600;
 }
 .help {
   margin: 0 0 12px;
   color: var(--ee-muted);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1.65;
 }
 .modes {
   display: flex;
@@ -173,15 +181,16 @@ async function save() {
   width: 140px;
 }
 .range {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--ee-muted);
 }
 .warn {
   margin: 10px 0 0 24px;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--ee-warning);
 }
 .error {
+  margin-top: 12px;
   color: var(--ee-danger);
 }
 .footer {
@@ -193,6 +202,6 @@ async function save() {
 
 <style>
 .storage-dialog {
-  width: min(520px, calc(100vw - 32px));
+  width: min(540px, calc(100vw - 32px));
 }
 </style>

@@ -4,8 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
 
-// 标题栏右侧的服务器名称和连接方式（局域网 / 外网）。
-// 圆点是实时推送的连接状态：绿色表示连着，黄色表示断开后正在重连（这期间摄像头状态不会更新）。
+// 服务器状态胶囊：连接状态圆点、服务器名称和连接方式（局域网 / 外网）。
 const { t } = useI18n()
 const session = useSessionStore()
 const cams = useCamerasStore()
@@ -17,17 +16,46 @@ const via = computed(() => {
 </script>
 
 <template>
-  <span class="ee-pill" :title="t(cams.connected ? 'server.connected' : 'server.reconnecting')">
+  <span
+    class="server-pill"
+    :class="{ live: cams.connected }"
+    :title="t(cams.connected ? 'server.connected' : 'server.reconnecting')"
+  >
     <span class="ee-dot" :class="cams.connected ? 'online' : 'waiting'" />
     <span class="name" data-test="server-name">{{ session.info?.name }}</span>
-    <span v-if="via" class="via">· {{ via }}</span>
+    <span v-if="via" class="via">{{ via }}</span>
   </span>
 </template>
 
 <style scoped>
+.server-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--ee-text);
+  white-space: nowrap;
+  background: var(--ee-field);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
+}
 .name {
-  max-width: 14em;
+  max-width: 12em;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.via {
+  padding-left: 6px;
+  color: var(--ee-muted);
+  border-left: 1px solid var(--ee-line-strong);
+}
+@media (max-width: 780px) {
+  .via {
+    display: none;
+  }
 }
 </style>

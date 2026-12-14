@@ -11,7 +11,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import { safeRedirect } from '@/router'
 import { useSessionStore } from '@/stores/session'
 
-// 登录页（docs/05 §2.2）。样子和 App 的登录页相同：标志、标题、服务器名称，带图标的输入框。
+// 登录页（docs/05 §2.2）：双栏品牌卡片（桌面）/ 原生全幅画布（手机）。
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -42,7 +42,7 @@ async function submit() {
 </script>
 
 <template>
-  <CenteredCard :width="400">
+  <CenteredCard :width="420" :badge="session.info?.name">
     <BrandHeader :title="t('login.title')" :subtitle="session.info?.name" />
     <NAlert v-if="expired" type="info" class="alert">{{ t('login.expired') }}</NAlert>
     <NAlert v-if="error" type="error" class="alert" data-test="error">{{ error }}</NAlert>
@@ -78,10 +78,10 @@ async function submit() {
           {{ t('login.forgot') }}
         </button>
       </div>
-      <p v-if="showForgot" class="help">
-        {{ t('login.forgotHelp') }}<br />
+      <div v-if="showForgot" class="help">
+        <p>{{ t('login.forgotHelp') }}</p>
         <code>docker exec -it easyeye easyeye reset-password &lt;{{ t('login.username') }}&gt;</code>
-      </p>
+      </div>
       <NButton
         type="primary"
         size="large"
@@ -116,18 +116,27 @@ async function submit() {
   font-size: 13px;
 }
 .help {
-  margin: -8px 0 20px;
-  padding: 10px 12px;
-  font-size: 13px;
-  line-height: 1.7;
+  margin: -6px 0 20px;
+  padding: 12px 14px;
+  font-size: 12px;
+  line-height: 1.65;
   color: var(--ee-muted);
   background: var(--ee-field);
+  border: 1px solid var(--ee-line);
   border-radius: var(--ee-r-md);
 }
+.help p {
+  margin: 0 0 6px;
+}
 code {
+  display: block;
+  padding: 6px 8px;
   font-family: var(--ee-mono);
   font-size: 12px;
   word-break: break-all;
   color: var(--ee-text);
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-sm);
 }
 </style>

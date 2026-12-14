@@ -19,6 +19,7 @@ import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import BrandHeader from '@/components/BrandHeader.vue'
 import CenteredCard from '@/components/CenteredCard.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import { useSessionStore } from '@/stores/session'
 import { formatBytes } from '@/utils/format'
 
@@ -151,7 +152,7 @@ async function submit() {
 </script>
 
 <template>
-  <CenteredCard :width="480">
+  <CenteredCard :width="500">
     <BrandHeader :title="t('setup.title')" :subtitle="t('setup.subtitle')" />
     <template v-if="loadError">
       <NAlert type="error" class="alert" data-test="load-error">{{ loadError }}</NAlert>
@@ -159,7 +160,7 @@ async function submit() {
         <NButton @click="loadStatus">{{ t('common.retry') }}</NButton>
       </div>
     </template>
-    <NSpin v-else-if="!status" />
+    <div v-else-if="!status" class="loading"><NSpin /></div>
     <template v-else>
       <NSteps :current="step" size="small" class="steps">
         <NStep :title="t('setup.steps.code')" />
@@ -172,6 +173,7 @@ async function submit() {
         <NFormItem :label="t('setup.code.label')" :show-feedback="false" class="item">
           <NInput
             v-model:value="code"
+            size="large"
             :placeholder="t('setup.code.placeholder')"
             :maxlength="9"
             :disabled="locked"
@@ -184,33 +186,39 @@ async function submit() {
             data-test="code"
           />
         </NFormItem>
-        <p class="help">
-          {{ t('setup.code.help') }}<br />
+        <div class="help">
+          <p>{{ t('setup.code.help') }}</p>
           <code>docker exec easyeye easyeye setup-code</code>
-        </p>
+        </div>
         <div class="actions">
-          <NButton type="primary" attr-type="submit" :disabled="locked" data-test="next">{{
+          <NButton type="primary" size="large" attr-type="submit" :disabled="locked" data-test="next">{{
             t('common.next')
           }}</NButton>
         </div>
       </NForm>
 
       <NForm v-show="step === 2" @submit.prevent="next">
-        <NFormItem :label="t('setup.admin.username')" :feedback="t('setup.admin.usernameHelp')" class="item">
-          <NInput
-            v-model:value="username"
-            :input-props="{ autocomplete: 'username', autocapitalize: 'off', spellcheck: false }"
-            data-test="username"
-          />
-        </NFormItem>
-        <NFormItem :label="t('setup.admin.displayName')" :show-feedback="false" class="item">
-          <NInput
-            v-model:value="displayName"
-            :placeholder="t('setup.admin.displayNamePlaceholder')"
-            :maxlength="32"
-            data-test="display-name"
-          />
-        </NFormItem>
+        <div class="grid-2">
+          <NFormItem
+            :label="t('setup.admin.username')"
+            :feedback="t('setup.admin.usernameHelp')"
+            class="item"
+          >
+            <NInput
+              v-model:value="username"
+              :input-props="{ autocomplete: 'username', autocapitalize: 'off', spellcheck: false }"
+              data-test="username"
+            />
+          </NFormItem>
+          <NFormItem :label="t('setup.admin.displayName')" :show-feedback="false" class="item">
+            <NInput
+              v-model:value="displayName"
+              :placeholder="t('setup.admin.displayNamePlaceholder')"
+              :maxlength="32"
+              data-test="display-name"
+            />
+          </NFormItem>
+        </div>
         <NFormItem :label="t('setup.admin.password')" :feedback="t('setup.admin.passwordHelp')" class="item">
           <NInput
             v-model:value="password"
@@ -253,7 +261,10 @@ async function submit() {
         </NFormItem>
         <NFormItem :label="t('setup.home.recordings')" :show-feedback="false" class="item">
           <div class="recordings">
-            <code data-test="recordings-dir">{{ status.recordingsDir }}</code>
+            <div class="rec-head">
+              <AppIcon name="storage" :size="18" class="rec-icon" />
+              <code class="dir-code" data-test="recordings-dir">{{ status.recordingsDir }}</code>
+            </div>
             <div v-if="storage" class="capacity" data-test="capacity">
               {{
                 t('setup.home.capacity', {
@@ -262,8 +273,8 @@ async function submit() {
                 })
               }}
             </div>
-            <div v-else class="capacity">{{ t('setup.home.capacityUnknown') }}</div>
-            <p class="help">{{ t('setup.home.recordingsHelp') }}</p>
+            <div v-else class="capacity ee-muted">{{ t('setup.home.capacityUnknown') }}</div>
+            <p class="rec-help">{{ t('setup.home.recordingsHelp') }}</p>
           </div>
         </NFormItem>
         <NAlert v-if="lowSpace" type="warning" class="alert" data-test="low-space">{{
@@ -281,45 +292,99 @@ async function submit() {
 </template>
 
 <style scoped>
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 28px;
+}
 .steps {
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 .alert {
   margin-bottom: 16px;
 }
 .item {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
 }
 .code :deep(input) {
   font-family: var(--ee-mono);
-  letter-spacing: 0.15em;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 .help {
-  margin: 4px 0 16px;
-  padding: 10px 12px;
+  margin: 8px 0 20px;
+  padding: 12px 14px;
   color: var(--ee-muted);
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 12px;
+  line-height: 1.65;
   background: var(--ee-field);
+  border: 1px solid var(--ee-line);
   border-radius: var(--ee-r-md);
 }
-code {
+.help p {
+  margin: 0 0 6px;
+}
+.help code {
+  display: block;
+  padding: 6px 8px;
   font-family: var(--ee-mono);
   font-size: 12px;
   word-break: break-all;
   color: var(--ee-text);
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-sm);
 }
 .recordings {
   width: 100%;
+  padding: 12px 14px;
+  background: var(--ee-field);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
+}
+.rec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rec-icon {
+  color: var(--ee-primary-text);
+}
+.dir-code {
+  font-family: var(--ee-mono);
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-all;
+  color: var(--ee-text);
 }
 .capacity {
-  margin-top: 4px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.rec-help {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ee-muted);
 }
 .actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 12px;
+}
+@media (max-width: 599px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
 }
 </style>

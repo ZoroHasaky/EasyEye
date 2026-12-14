@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { LOGO_URL } from '@/utils/assets'
 
-// 登录、初始化向导、邀请页顶部：标志、大标题和一行说明，和 App 的登录页相同
+// 认证与引导表单顶部：桌面双栏模式下标志在左侧展示板，这里保持简洁标题；窄屏与手机显示完整标志与标题。
 defineProps<{ title: string; subtitle?: string }>()
 </script>
 
 <template>
   <header class="brand-header">
-    <img :src="LOGO_URL" :alt="$t('app.name')" width="52" height="52" class="logo" />
+    <img :src="LOGO_URL" :alt="$t('app.name')" width="48" height="48" class="logo" />
     <h1>{{ title }}</h1>
     <div v-if="subtitle" class="sub" data-test="brand-subtitle">{{ subtitle }}</div>
   </header>
@@ -18,8 +18,9 @@ defineProps<{ title: string; subtitle?: string }>()
   margin-bottom: 24px;
 }
 .logo {
-  display: block;
-  margin-bottom: 18px;
+  display: none;
+  margin-bottom: 16px;
+  border-radius: 12px;
 }
 h1 {
   margin: 0;
@@ -29,9 +30,14 @@ h1 {
   letter-spacing: -0.3px;
 }
 .sub {
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: 13px;
-  line-height: 18px;
+  line-height: 19px;
   color: var(--ee-muted);
+}
+@media (max-width: 859px) {
+  .logo {
+    display: block;
+  }
 }
 </style>

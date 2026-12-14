@@ -5,18 +5,18 @@ import { useI18n } from 'vue-i18n'
 import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
+import ManageShell from '@/components/ManageShell.vue'
+import StorageDialog from '@/components/StorageDialog.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import { useCamerasStore } from '@/stores/cameras'
 import { useSessionStore } from '@/stores/session'
-import ManageTabs from '@/components/ManageTabs.vue'
-import PageHeader from '@/components/PageHeader.vue'
-import StorageDialog from '@/components/StorageDialog.vue'
 import { formatBytes, formatDateTime } from '@/utils/format'
 
 type SystemStatus = components['schemas']['SystemStatus']
 type CameraSystemStatus = components['schemas']['CameraSystemStatus']
 
-// 系统状态（docs/05 §2.2、01 D-03，渲染图 design/mockups/png/web-06-system.png）。所有人可见，
-// 存储容量、各摄像头的录像占用只有管理员看得到（接口不返回）。存储设置、外网访问、关于在 M2-W4 等加入。
+// 系统仪表盘（重构布局）：
+// 顶部全宽存储分析主卡（分色堆叠条 + 图例与水位）+ 三栏主机遥测 Bento 卡（CPU / 内存 / 运行与媒体服务）+ 摄像头遥测表。
 const { t, te } = useI18n()
 const session = useSessionStore()
 const cams = useCamerasStore()
@@ -43,7 +43,6 @@ async function load() {
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   void load()
-  // 摄像头列表用于显示主码流的编码和分辨率
   if (!cams.loaded) void cams.load().catch(() => undefined)
   timer = setInterval(() => {
     if (!document.hidden) void load()
@@ -63,7 +62,6 @@ const storageBar = computed(() => {
   }
 })
 
-// 各摄像头的估算天数相同（按所有摄像头的码率之和计算），取第一个有值的
 const estimatedDays = computed(
   () => status.value?.cameras.find((c) => c.estimatedDays !== undefined)?.estimatedDays,
 )
@@ -88,12 +86,12 @@ const uptime = computed(() => {
   return d > 0 ? t('system.uptimeValue', { d, h }) : t('system.uptimeHours', { h, m })
 })
 
-function state(c: CameraSystemStatus): { text: string; kind: string } {
-  if (!c.enabled) return { text: t('camera.disabled'), kind: 'off' }
+function state(c: CameraSystemStatus): { text: string; kind: string; tone?: string } {
+  if (!c.enabled) return { text: t('camera.disabled'), kind: '' }
   const s = c.status
-  if (!s.online) return { text: t('camera.offline'), kind: 'off' }
-  if (s.recording) return { text: t('camera.recording'), kind: 'rec' }
-  return { text: t('camera.online'), kind: 'ok' }
+  if (!s.online) return { text: t('camera.offline'), kind: '' }
+  if (s.recording) return { text: t('camera.recording'), kind: 'recording', tone: 'ok' }
+  return { text: t('camera.online'), kind: 'online' }
 }
 
 function stream(id: number): string {
@@ -111,7 +109,6 @@ const isAdmin = computed(() => session.user?.role === 'admin')
 const storageDialog = ref(false)
 const tz = computed(() => status.value?.timezone)
 
-// 录像盘空间不足、已经提前删除旧录像的提示（实时推送来的）。全文只在这里显示，导航上只有一个圆点
 const storageWarning = computed(() => {
   const a = cams.alert
   if (a?.level !== 'warning') return ''
@@ -122,8 +119,14 @@ const storageWarning = computed(() => {
 </script>
 
 <template>
-  <PageHeader :title="t('nav.manage')"><ManageTabs /></PageHeader>
-  <section class="ee-body">
+  <ManageShell :title="t('system.title')" :subtitle="t('manage.systemSummary')">
+    <template #actions>
+      <span class="ee-pill live-tick">
+        <span class="ee-dot online" />
+        {{ t('system.refresh') }}
+      </span>
+    </template>
+
     <div v-if="loading" class="center"><NSpin /></div>
     <NEmpty v-else-if="!status" :description="error" class="center" data-test="status-error">
       <template #extra>
@@ -131,65 +134,93 @@ const storageWarning = computed(() => {
       </template>
     </NEmpty>
     <template v-else>
-      <NAlert v-if="status.recordingPaused" type="error" class="paused" data-test="paused">
+      <NAlert v-if="status.recordingPaused" type="error" data-test="paused">
         {{ t('system.paused') }}
       </NAlert>
-      <NAlert v-else-if="storageWarning" type="warning" class="paused" data-test="storage-warning">
+      <NAlert v-else-if="storageWarning" type="warning" data-test="storage-warning">
         {{ storageWarning }}
       </NAlert>
-      <div class="cards">
-        <div v-if="storage" class="card wide" data-test="storage-card">
-          <div class="c-title">{{ t('system.storage') }} · {{ storage.dir }}</div>
-          <div class="big">
-            {{ formatBytes(storage.recordingsBytes) }}
-            <small v-if="storage.limitBytes" data-test="storage-limit"
-              >{{ t('system.used') }} /
-              {{ t('system.limitOf', { limit: formatBytes(storage.limitBytes) }) }} ·
-              {{ t('system.capacity', { total: formatBytes(storage.totalBytes) }) }}</small
-            >
-            <small v-else
-              >{{ t('system.used') }} /
-              {{ t('system.capacity', { total: formatBytes(storage.totalBytes) }) }}</small
-            >
+
+      <!-- 全宽存储分析主卡（仅管理员可见） -->
+      <div v-if="storage" class="ee-card storage-hero" data-test="storage-card">
+        <div class="hero-top">
+          <div class="hero-title-group">
+            <span class="icon-badge"><AppIcon name="storage" :size="20" /></span>
+            <div>
+              <div class="hero-title">{{ t('system.storage') }}</div>
+              <div class="hero-dir ee-mono">{{ storage.dir }}</div>
+            </div>
           </div>
-          <div v-if="storageBar" class="bar">
-            <span class="b-other" :style="{ width: `${storageBar.used}%` }" />
-            <span class="b-rec" :style="{ width: `${storageBar.recordings}%` }" />
+          <NButton size="small" data-test="change-storage" @click="storageDialog = true">
+            <template #icon><AppIcon name="settings" :size="16" /></template>
+            {{ t('system.changeStorage') }}
+          </NButton>
+        </div>
+
+        <div class="hero-num">
+          <strong class="ee-tabular">{{ formatBytes(storage.recordingsBytes) }}</strong>
+          <span v-if="storage.limitBytes" class="hero-cap" data-test="storage-limit">
+            {{ t('system.used') }} / {{ t('system.limitOf', { limit: formatBytes(storage.limitBytes) }) }} ·
+            {{ t('system.capacity', { total: formatBytes(storage.totalBytes) }) }}
+          </span>
+          <span v-else class="hero-cap">
+            {{ t('system.used') }} / {{ t('system.capacity', { total: formatBytes(storage.totalBytes) }) }}
+          </span>
+        </div>
+
+        <div v-if="storageBar" class="bar">
+          <span class="b-other" :style="{ width: `${storageBar.used}%` }" />
+          <span class="b-rec" :style="{ width: `${storageBar.recordings}%` }" />
+        </div>
+
+        <div class="legend-grid">
+          <div class="leg">
+            <span class="l-dot rec" />
+            <span class="l-k">{{ t('system.legendRec') }}</span>
+            <strong class="l-v ee-tabular">{{ formatBytes(storage.recordingsBytes) }}</strong>
           </div>
-          <div class="c-sub">
-            {{
-              t('system.storageDetail', {
-                free: formatBytes(storage.freeBytes),
-                other: formatBytes(storageBar?.other ?? 0),
-                threshold: formatBytes(storage.thresholdBytes),
-              })
-            }}
-            <NButton
-              text
-              type="primary"
-              size="small"
-              data-test="change-storage"
-              @click="storageDialog = true"
-            >
-              {{ t('system.changeStorage') }}
-            </NButton>
+          <div class="leg">
+            <span class="l-dot other" />
+            <span class="l-k">{{ t('system.legendOther') }}</span>
+            <strong class="l-v ee-tabular">{{ formatBytes(storageBar?.other ?? 0) }}</strong>
           </div>
-          <div
-            v-if="estimatedDays !== undefined"
-            class="c-sub"
-            :class="{ warn: estimateShort }"
-            data-test="estimate"
-          >
+          <div class="leg">
+            <span class="l-dot free" />
+            <span class="l-k">{{ t('system.legendFree') }}</span>
+            <strong class="l-v ee-tabular">{{ formatBytes(storage.freeBytes) }}</strong>
+          </div>
+          <div class="leg">
+            <span class="l-dot warn" />
+            <span class="l-k">{{ t('system.thresholdLabel') }}</span>
+            <strong class="l-v ee-tabular">{{ formatBytes(storage.thresholdBytes) }}</strong>
+          </div>
+        </div>
+
+        <div
+          v-if="estimatedDays !== undefined"
+          class="estimate-bar"
+          :class="{ warn: estimateShort }"
+          data-test="estimate"
+        >
+          <AppIcon :name="estimateShort ? 'warning' : 'info'" :size="16" />
+          <span>
             {{
               estimateShort
                 ? t('system.estimateShort', { days: Math.floor(estimatedDays) })
                 : t('system.estimate', { days: Math.floor(estimatedDays) })
             }}
-          </div>
+          </span>
         </div>
-        <div class="card" data-test="cpu-card">
-          <div class="c-title">{{ t('system.cpu') }}</div>
-          <div class="big">
+      </div>
+
+      <!-- 三栏主机负载 Bento 卡 -->
+      <div class="metrics-row">
+        <div class="ee-card metric-card" data-test="cpu-card">
+          <div class="m-head">
+            <span class="m-title">{{ t('system.cpu') }}</span>
+            <span class="m-icon"><AppIcon name="speed" :size="17" /></span>
+          </div>
+          <div class="big ee-tabular">
             {{ status.cpuPercent === undefined ? t('system.unknown') : Math.round(status.cpuPercent)
             }}<small v-if="status.cpuPercent !== undefined">%</small>
           </div>
@@ -201,11 +232,16 @@ const storageWarning = computed(() => {
             :height="6"
           />
         </div>
-        <div class="card" data-test="memory-card">
-          <div class="c-title">{{ t('system.memory') }}</div>
+
+        <div class="ee-card metric-card" data-test="memory-card">
+          <div class="m-head">
+            <span class="m-title">{{ t('system.memory') }}</span>
+            <span class="m-icon"><AppIcon name="computer" :size="17" /></span>
+          </div>
           <template v-if="memory">
-            <div class="big">{{ memory.pct }}<small>%</small></div>
-            <div class="c-sub">
+            <div class="big ee-tabular">{{ memory.pct }}<small>%</small></div>
+            <NProgress type="line" :percentage="memory.pct" :show-indicator="false" :height="6" />
+            <div class="c-sub ee-tabular">
               {{
                 t('system.memoryDetail', { used: formatBytes(memory.used), total: formatBytes(memory.total) })
               }}
@@ -213,22 +249,29 @@ const storageWarning = computed(() => {
           </template>
           <div v-else class="big">{{ t('system.unknown') }}</div>
         </div>
-        <div class="card" data-test="uptime-card">
-          <div class="c-title">{{ t('system.uptime') }}</div>
-          <div class="big">{{ uptime }}</div>
-          <div class="c-sub">
-            {{ t('system.version', { v: status.version }) }} · {{ t('system.mediaEngine') }}
-            <span :class="status.mediaEngine === 'ok' ? 'ok' : 'bad'" data-test="engine">
-              {{ status.mediaEngine === 'ok' ? t('system.engineOk') : t('system.engineDown') }}
-            </span>
+
+        <div class="ee-card metric-card" data-test="uptime-card">
+          <div class="m-head">
+            <span class="m-title">{{ t('system.uptime') }}</span>
+            <span class="m-icon"><AppIcon name="sensors" :size="17" /></span>
+          </div>
+          <div class="big ee-tabular">{{ uptime }}</div>
+          <div class="c-sub engine-line">
+            <span>{{ t('system.version', { v: status.version }) }}</span>
+            <span>·</span>
+            <span>{{ t('system.mediaEngine') }}</span>
+            <span class="ee-spill" :class="status.mediaEngine === 'ok' ? 'ok' : 'bad'" data-test="engine">{{
+              status.mediaEngine === 'ok' ? t('system.engineOk') : t('system.engineDown')
+            }}</span>
           </div>
         </div>
       </div>
 
-      <div class="table-card">
+      <!-- 摄像头实时遥测表 -->
+      <div class="ee-card table-card">
         <div class="t-head">
           <span class="t-title">{{ t('system.cameras') }}</span>
-          <span class="c-sub">{{ t('system.refresh') }}</span>
+          <span class="c-sub ee-tabular">{{ status.cameras.length }}</span>
         </div>
         <div class="table">
           <div class="tr th" :class="{ admin: isAdmin }">
@@ -250,17 +293,21 @@ const storageWarning = computed(() => {
             :data-test="`sys-row-${c.id}`"
           >
             <span class="name">{{ c.name }}</span>
-            <span><i class="dot" :class="state(c).kind" />{{ state(c).text }}</span>
-            <span>{{ stream(c.id) }}</span>
-            <span class="mono">{{ bitrate(c) }}</span>
+            <span>
+              <span class="ee-spill" :class="state(c).tone">
+                <span class="ee-dot" :class="state(c).kind" />{{ state(c).text }}
+              </span>
+            </span>
+            <span class="ee-mono stream-cell">{{ stream(c.id) }}</span>
+            <span class="ee-mono">{{ bitrate(c) }}</span>
             <span>{{
               c.status.viewers ? t('system.viewers', { n: c.status.viewers }) : t('system.unknown')
             }}</span>
             <template v-if="isAdmin">
-              <span>{{
+              <span class="ee-tabular">{{
                 c.recordingsBytes === undefined ? t('system.unknown') : formatBytes(c.recordingsBytes)
               }}</span>
-              <span>{{
+              <span class="ee-mono ee-muted">{{
                 c.oldestRecording ? formatDateTime(c.oldestRecording, tz) : t('system.unknown')
               }}</span>
             </template>
@@ -270,60 +317,78 @@ const storageWarning = computed(() => {
       </div>
     </template>
     <StorageDialog v-model:show="storageDialog" @saved="load" />
-  </section>
+  </ManageShell>
 </template>
 
 <style scoped>
 .center {
-  min-height: 40vh;
+  min-height: 36vh;
   display: grid;
   place-items: center;
 }
-.paused {
-  margin-bottom: 16px;
+.live-tick {
+  font-size: 12px;
+  color: var(--ee-muted);
 }
-.cards {
-  display: grid;
-  grid-template-columns: 1.6fr 1fr 1fr 1fr;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-.card,
-.table-card {
+
+/* 存储主卡 */
+.storage-hero {
   padding: 18px 20px;
-  background: var(--ee-surface);
-  border: 1px solid var(--ee-line);
-  border-radius: var(--ee-r-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
-.c-title {
-  color: var(--ee-muted);
-  margin-bottom: 8px;
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
-.big {
-  font-size: 30px;
+.hero-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.icon-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+  border-radius: 12px;
+}
+.hero-title {
+  font-size: 15px;
   font-weight: 600;
-  margin-bottom: 8px;
 }
-.big small {
-  margin-left: 4px;
-  font-size: 14px;
-  font-weight: normal;
+.hero-dir {
+  font-size: 12px;
   color: var(--ee-muted);
 }
-.c-sub {
+.hero-num {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+.hero-num strong {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+.hero-cap {
   font-size: 13px;
   color: var(--ee-muted);
-  line-height: 1.6;
-}
-.c-sub.warn {
-  color: var(--ee-warning);
 }
 .bar {
   position: relative;
-  height: 8px;
-  margin: 4px 0 10px;
-  background: var(--ee-line);
-  border-radius: 4px;
+  height: 11px;
+  background: var(--ee-field);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
   overflow: hidden;
 }
 .bar span {
@@ -331,26 +396,136 @@ const storageWarning = computed(() => {
   left: 0;
   top: 0;
   bottom: 0;
+  border-radius: inherit;
 }
 .b-other {
-  background: var(--ee-muted);
+  background: var(--ee-line-strong);
 }
 .b-rec {
   background: var(--ee-primary);
 }
-.ok {
-  color: var(--ee-success);
+.legend-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
 }
-.bad {
-  color: var(--ee-danger);
+.leg {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  font-size: 12px;
+  background: var(--ee-field);
+  border-radius: var(--ee-r-md);
+}
+.l-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.l-dot.rec {
+  background: var(--ee-primary);
+}
+.l-dot.other {
+  background: var(--ee-line-strong);
+}
+.l-dot.free {
+  background: var(--ee-st-online);
+}
+.l-dot.warn {
+  background: var(--ee-st-waiting);
+}
+.l-k {
+  color: var(--ee-muted);
+}
+.l-v {
+  margin-left: auto;
+  font-weight: 600;
+}
+.estimate-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+  border-radius: var(--ee-r-md);
+}
+.estimate-bar.warn {
+  color: var(--ee-warning);
+  background: var(--ee-warning-soft);
+}
+
+/* 三栏负载卡 */
+.metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ee-s4);
+}
+.metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+}
+.m-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.m-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ee-muted);
+}
+.m-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+  border-radius: 9px;
+}
+.big {
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+.big small {
+  margin-left: 3px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ee-muted);
+}
+.c-sub {
+  font-size: 12px;
+  color: var(--ee-muted);
+}
+.engine-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 摄像头遥测表 */
+.table-card {
+  overflow: hidden;
 }
 .t-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ee-line);
+  background: var(--ee-surface-subtle);
 }
 .t-title {
+  font-size: 15px;
   font-weight: 600;
 }
 .table {
@@ -359,54 +534,44 @@ const storageWarning = computed(() => {
 .tr {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1.4fr 1fr 0.8fr;
+  align-items: center;
   gap: 12px;
   min-width: 640px;
-  padding: 10px 0;
+  padding: 12px 18px;
   border-bottom: 1px solid var(--ee-line);
   font-size: 14px;
 }
 .tr.admin {
-  grid-template-columns: 1.2fr 1fr 1.4fr 1fr 0.8fr 1fr 1.3fr;
-  min-width: 900px;
+  grid-template-columns: 1.15fr 1fr 1.35fr 0.9fr 0.75fr 0.95fr 1.35fr;
+  min-width: 880px;
 }
 .tr:last-child {
   border-bottom: none;
 }
-.th {
-  font-size: 13px;
+.tr.th {
+  padding: 10px 18px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--ee-muted);
+  background: var(--ee-surface-subtle);
 }
 .name {
   font-weight: 600;
 }
-.mono {
-  font-family: var(--ee-mono);
+.stream-cell {
+  font-size: 12px;
 }
 .empty {
   display: block;
   color: var(--ee-muted);
+  text-align: center;
 }
-.dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 6px;
-  border-radius: 50%;
-  vertical-align: middle;
-  background: var(--ee-st-idle);
-}
-.dot.rec {
-  background: var(--ee-st-recording);
-}
-.dot.ok {
-  background: var(--ee-st-online);
-}
-@media (max-width: 1000px) {
-  .cards {
-    grid-template-columns: 1fr 1fr;
+@media (max-width: 1060px) {
+  .legend-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .card.wide {
-    grid-column: 1 / -1;
+  .metrics-row {
+    grid-template-columns: 1fr;
   }
 }
 </style>
