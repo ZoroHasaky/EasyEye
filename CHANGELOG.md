@@ -4,7 +4,7 @@
 
 ## [未发布]
 
-## [0.4.0] - 2026-12-14
+## [0.3.2] - 2026-12-14
 
 全面重构 Web 端页面布局（顶部指挥栏、实况侧边设备工作台、回放三区 NVR 工作室与全宽时间轴、管理左侧导航控制台、双栏个人中心与品牌分栏登录页），色系保持与 Android App 完全一致。
 
@@ -101,8 +101,8 @@ Web 与 Android 端视觉体系全面统一改版，更换全新品牌图标，�
 - Web 还没有“外网访问设置”页面（docs/05 §2.5），外网地址只能通过 `EASYEYE_WEBRTC_HOSTS` 配置 WebRTC 候选。
 - 外网使用 WebRTC 需要开放 8189 端口；只有 HTTPS 反代时 App 和 Web 自动改用 LL-HLS，延迟更高。
 
-[未发布]: https://github.com/ZoroHasaky/EasyEye/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.4.0
+[未发布]: https://github.com/ZoroHasaky/EasyEye/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.3.2
 [0.3.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.1.0
