@@ -10,19 +10,16 @@ import { snapshotUrl } from '@/utils/snapshot'
 type Point = { x: number; y: number }
 
 // 屏蔽区域编辑器（docs/05 §2.5）：在最新截图上点击添加多边形的顶点，可以拖动顶点、删除多边形。
-// 坐标保存为 0～1 的比例，与分辨率无关。屏蔽区域内的变化不算移动（docs/03 §7.2）。
 const props = defineProps<{ show: boolean; camera?: Camera }>()
 const emit = defineEmits<{ 'update:show': [boolean]; saved: [Camera] }>()
 const { t, te } = useI18n()
 const message = useMessage()
 
 const MAX_MASKS = 16
-// 画布是 16:9，SVG 的坐标是 1000×1000 拉伸上去的：顶点画成椭圆，竖向半径乘上这个比例才显示为圆
 const ASPECT = 16 / 9
 const MAX_POINTS = 32
 
 const masks = ref<Point[][]>([])
-/** 正在画的多边形，点击第一个顶点或“完成”时闭合 */
 const drawing = ref<Point[]>([])
 const selected = ref(-1)
 const imgLoaded = ref(false)
@@ -45,7 +42,6 @@ watch(
     stamp.value = Date.now()
   },
 )
-// 底图不使用缓存（03 §8.3 屏蔽区域编辑器的底图）
 const src = computed(() => (props.camera ? snapshotUrl(props.camera.id, stamp.value) + '&fresh=true' : ''))
 
 function toPoint(e: PointerEvent | MouseEvent): Point {
@@ -54,13 +50,11 @@ function toPoint(e: PointerEvent | MouseEvent): Point {
   return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) }
 }
 
-// 拖动顶点
 let dragging: { mask: number; point: number } | null = null
 let moved = false
 function startDrag(e: PointerEvent, mask: number, point: number) {
   e.stopPropagation()
   if (mask < 0) {
-    // 点击正在画的多边形的第一个顶点：闭合
     if (point === 0 && drawing.value.length >= 3) finish()
     return
   }
@@ -113,7 +107,6 @@ function clearAll() {
   drawing.value = []
   selected.value = -1
 }
-// 常见的时间水印位置：画面左上角（docs/08 §6 发现 3）
 function addTimestamp() {
   masks.value.push([
     { x: 0, y: 0 },
@@ -223,7 +216,7 @@ async function save() {
       <NButton size="small" :disabled="!masks.length && !drawing.length" @click="clearAll">{{
         t('masks.clear')
       }}</NButton>
-      <span class="count">{{ t('masks.count', { n: masks.length }) }}</span>
+      <span class="count ee-tabular">{{ t('masks.count', { n: masks.length }) }}</span>
     </div>
     <NAlert v-if="error" type="error" :show-icon="false" class="error" data-test="mask-error">{{
       error
@@ -242,15 +235,19 @@ async function save() {
 <style scoped>
 .help {
   margin: 0 0 12px;
+  padding: 10px 12px;
   color: var(--ee-muted);
   font-size: 13px;
   line-height: 1.6;
+  background: var(--ee-field);
+  border-radius: var(--ee-r-md);
 }
 .canvas {
   position: relative;
   aspect-ratio: 16 / 9;
   background: var(--ee-stage);
-  border-radius: 6px;
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
   overflow: hidden;
   user-select: none;
 }
@@ -316,11 +313,20 @@ svg {
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--ee-surface-subtle);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
 }
 .count {
   margin-left: auto;
-  font-size: 13px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--ee-muted);
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
 }
 .error {
   margin-top: 12px;

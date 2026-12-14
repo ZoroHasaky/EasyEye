@@ -8,7 +8,7 @@ import type { components } from '@/api/schema'
 type ProbeResult = components['schemas']['ProbeResult']
 type StreamInfo = components['schemas']['StreamInfo']
 
-// 连接测试的结果（docs/03 §3.2，渲染图 design/mockups/png/web-04-add-camera-check.png）
+// 连接测试的结果（docs/03 §3.2）
 const props = defineProps<{ result: ProbeResult; busy?: boolean }>()
 defineEmits<{ rerun: [] }>()
 const { t, te } = useI18n()
@@ -84,14 +84,16 @@ const rows = computed(() => {
     </NAlert>
     <div class="box">
       <div class="title">
-        {{ t('cameras.probe.result') }}
-        <span :class="result.main.ok ? 'ok' : 'bad'" data-test="probe-status">
+        <span>{{ t('cameras.probe.result') }}</span>
+        <span class="ee-spill" :class="result.main.ok ? 'ok' : 'bad'" data-test="probe-status">
           {{ result.main.ok ? t('cameras.probe.ok') : t('cameras.probe.failed') }}
         </span>
       </div>
-      <div v-for="r in rows" :key="r.label" class="row" :data-test="r.test">
-        <span class="label">{{ r.label }}</span>
-        <span class="value" :class="{ bad: !r.ok }">{{ r.value }}</span>
+      <div class="rows">
+        <div v-for="r in rows" :key="r.label" class="row" :data-test="r.test">
+          <span class="label">{{ r.label }}</span>
+          <span class="value" :class="{ bad: !r.ok }">{{ r.value }}</span>
+        </div>
       </div>
     </div>
   </div>
@@ -107,33 +109,42 @@ const rows = computed(() => {
   margin: 0 0 6px;
 }
 .box {
-  padding: 12px 16px;
+  padding: 14px 16px;
+  background: var(--ee-surface-subtle);
   border: 1px solid var(--ee-line);
-  border-radius: 8px;
+  border-radius: var(--ee-r-md);
 }
 .title {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   font-weight: 600;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .row {
   display: flex;
-  gap: 16px;
-  padding: 4px 0;
-  font-size: 14px;
+  gap: 14px;
+  padding: 6px 10px;
+  font-size: 13px;
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-sm);
 }
 .label {
   flex: none;
-  width: 64px;
+  width: 60px;
   color: var(--ee-muted);
 }
-.ok {
-  color: var(--ee-success);
-  font-weight: normal;
+.value {
+  font-weight: 500;
 }
 .bad {
   color: var(--ee-danger);
-  font-weight: normal;
 }
 </style>

@@ -104,58 +104,60 @@ async function move(i: number, d: -1 | 1) {
       </NButton>
     </div>
     <div v-if="rooms.length === 0" class="empty">{{ t('rooms.empty') }}</div>
-    <div v-for="(r, i) in rooms" :key="r.id" class="room" :data-test="`room-row-${r.id}`">
-      <NInput
-        v-if="editingId === r.id"
-        v-model:value="editName"
-        size="small"
-        :maxlength="16"
-        autofocus
-        @keyup.enter="rename(r)"
-        @blur="rename(r)"
-      />
-      <span v-else class="name">{{ r.name }}</span>
-      <span class="ops">
-        <RoundIconButton
-          icon="arrow_upward"
-          :label="t('common.moveUp')"
-          variant="plain"
-          :size="30"
-          :icon-size="16"
-          :disabled="i === 0 || busy"
-          @click="move(i, -1)"
+    <div v-else class="room-box">
+      <div v-for="(r, i) in rooms" :key="r.id" class="room" :data-test="`room-row-${r.id}`">
+        <NInput
+          v-if="editingId === r.id"
+          v-model:value="editName"
+          size="small"
+          :maxlength="16"
+          autofocus
+          @keyup.enter="rename(r)"
+          @blur="rename(r)"
         />
-        <RoundIconButton
-          icon="arrow_downward"
-          :label="t('common.moveDown')"
-          variant="plain"
-          :size="30"
-          :icon-size="16"
-          :disabled="i === rooms.length - 1 || busy"
-          @click="move(i, 1)"
-        />
-        <RoundIconButton
-          icon="edit"
-          :label="t('common.edit')"
-          variant="plain"
-          :size="30"
-          :icon-size="16"
-          @click="startEdit(r)"
-        />
-        <NPopconfirm @positive-click="remove(r)">
-          <template #trigger>
-            <RoundIconButton
-              icon="delete"
-              :label="t('common.delete')"
-              variant="plain"
-              :size="30"
-              :icon-size="16"
-              class="danger"
-            />
-          </template>
-          {{ t('rooms.deleteConfirm', { name: r.name }) }}
-        </NPopconfirm>
-      </span>
+        <span v-else class="name">{{ r.name }}</span>
+        <span class="ops">
+          <RoundIconButton
+            icon="arrow_upward"
+            :label="t('common.moveUp')"
+            variant="plain"
+            :size="30"
+            :icon-size="16"
+            :disabled="i === 0 || busy"
+            @click="move(i, -1)"
+          />
+          <RoundIconButton
+            icon="arrow_downward"
+            :label="t('common.moveDown')"
+            variant="plain"
+            :size="30"
+            :icon-size="16"
+            :disabled="i === rooms.length - 1 || busy"
+            @click="move(i, 1)"
+          />
+          <RoundIconButton
+            icon="edit"
+            :label="t('common.edit')"
+            variant="plain"
+            :size="30"
+            :icon-size="16"
+            @click="startEdit(r)"
+          />
+          <NPopconfirm @positive-click="remove(r)">
+            <template #trigger>
+              <RoundIconButton
+                icon="delete"
+                :label="t('common.delete')"
+                variant="plain"
+                :size="30"
+                :icon-size="16"
+                class="danger"
+              />
+            </template>
+            {{ t('rooms.deleteConfirm', { name: r.name }) }}
+          </NPopconfirm>
+        </span>
+      </div>
     </div>
   </NModal>
 </template>
@@ -164,26 +166,37 @@ async function move(i: number, d: -1 | 1) {
 .add {
   display: flex;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .empty {
-  padding: 12px 0;
+  padding: 20px 0;
+  text-align: center;
   color: var(--ee-muted);
+}
+.room-box {
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-md);
+  overflow: hidden;
 }
 .room {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 46px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--ee-line);
+}
+.room:last-child {
+  border-bottom: 0;
 }
 .name {
   flex: 1;
+  font-weight: 500;
 }
 .ops {
   margin-left: auto;
   display: flex;
-  gap: 6px;
+  gap: 5px;
 }
 .danger {
   color: var(--ee-danger);

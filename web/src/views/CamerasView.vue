@@ -7,9 +7,8 @@ import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import CameraDialog from '@/components/CameraDialog.vue'
-import ManageTabs from '@/components/ManageTabs.vue'
+import ManageShell from '@/components/ManageShell.vue'
 import MaskEditor from '@/components/MaskEditor.vue'
-import PageHeader from '@/components/PageHeader.vue'
 import RoomsDialog from '@/components/RoomsDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import RoundIconButton from '@/components/ui/RoundIconButton.vue'
@@ -20,9 +19,8 @@ import { snapshotUrl } from '@/utils/snapshot'
 
 type SystemStatus = components['schemas']['SystemStatus']
 
-// 管理 · 摄像头（管理员，docs/05 §2.5，渲染图 design/mockups/png/web2-04-manage-cameras-light.png）：
-// 列表、添加、修改、删除、拖动排序，录像和移动侦测直接开关；编辑、屏蔽区域是图标按钮，
-// 停用、上移 / 下移（键盘也能调顺序）、删除收在“更多”里。?add=1 直接打开添加对话框（实况页的“添加摄像头”）。
+// 管理 · 摄像头（重构布局）：
+// 位于 ManageShell 右侧工作台，顶部 3 项状态概览 KPI，下方焕新卡片列表支持拖拽排序、直切录像/侦测与屏蔽区域管理。
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -51,7 +49,6 @@ async function load() {
   }
 }
 
-// 码率、录像占用和剩余空间：列表里显示每台摄像头的录像占用，修改对话框里估算保留天数需要的空间。拿不到时不显示
 async function loadStatus() {
   const { data } = await api.GET('/system/status')
   status.value = data
@@ -99,7 +96,6 @@ async function onSaved(c: Camera, created: boolean) {
   await load()
   if (created) {
     message.success(t('cameras.added'))
-    // 添加完成后跳到这台摄像头的预览画面（docs/05 §2.5）
     await router.push({ name: 'live', query: { camera: String(c.id) } })
   } else {
     message.success(t('common.saved'))
@@ -156,7 +152,7 @@ function move(from: number, to: number) {
   void saveOrder(ids)
 }
 
-// 拖动排序：按住左侧的手柄拖动整行，放下时保存顺序
+// 拖动排序：按住左侧手柄拖动整行，放下时保存顺序
 const armed = ref<number>()
 const dragFrom = ref<number>()
 const dragOver = ref<number>()
@@ -200,7 +196,6 @@ function onMore(c: Camera, i: number, key: string) {
 
 function stateOf(c: Camera): { text: string; kind: string; tone?: string } {
   const s = cameraState(c)
-  // 开了录像却没有在录（例如录像盘满了）要看得出来
   if (s.kind === 'online' && c.recordEnabled)
     return { text: t('camera.recordingPaused'), kind: s.kind, tone: 'warn' }
   return { text: t(s.key), kind: s.kind, tone: s.kind === 'recording' ? 'ok' : undefined }
@@ -218,6 +213,7 @@ function usedText(c: Camera): string {
   return bytes === undefined ? days : `${days} · ${formatBytes(bytes)}`
 }
 
+const inactiveCount = computed(() => Math.max(0, cams.cameras.length - cams.onlineCount))
 const editBitrate = computed(() => {
   const id = editing.value?.id
   return (
@@ -227,14 +223,8 @@ const editBitrate = computed(() => {
 </script>
 
 <template>
-  <PageHeader :title="t('nav.manage')"><ManageTabs /></PageHeader>
-  <section class="ee-body">
-    <header class="head">
-      <h2>{{ t('cameras.title') }}</h2>
-      <span class="ee-muted summary">
-        {{ t('cameras.summary', { total: cams.cameras.length, online: cams.onlineCount }) }}
-      </span>
-      <span class="ee-grow" />
+  <ManageShell :title="t('cameras.title')" :subtitle="t('manage.camerasSummary')">
+    <template #actions>
       <NButton data-test="manage-rooms" @click="roomsDialog = true">
         <template #icon><AppIcon name="meeting_room" :size="18" /></template>
         {{ t('cameras.rooms') }}
@@ -243,7 +233,7 @@ const editBitrate = computed(() => {
         <template #icon><AppIcon name="add" :size="18" /></template>
         {{ t('cameras.add') }}
       </NButton>
-    </header>
+    </template>
 
     <div v-if="loading" class="center"><NSpin /></div>
     <NAlert v-else-if="loadError" type="error" data-test="load-error">
@@ -252,6 +242,22 @@ const editBitrate = computed(() => {
     </NAlert>
     <NEmpty v-else-if="cams.cameras.length === 0" :description="t('cameras.empty')" class="center" />
     <template v-else>
+      <!-- 顶部 3 栏状态摘要 KPI -->
+      <div class="kpi-strip">
+        <div class="ee-card kpi">
+          <span class="kpi-label">{{ t('manage.statTotal') }}</span>
+          <strong class="kpi-val ee-tabular">{{ cams.cameras.length }}</strong>
+        </div>
+        <div class="ee-card kpi">
+          <span class="kpi-label"><span class="ee-dot online" />{{ t('manage.statOnline') }}</span>
+          <strong class="kpi-val ok ee-tabular">{{ cams.onlineCount }}</strong>
+        </div>
+        <div class="ee-card kpi">
+          <span class="kpi-label"><span class="ee-dot" />{{ t('manage.statInactive') }}</span>
+          <strong class="kpi-val ee-tabular">{{ inactiveCount }}</strong>
+        </div>
+      </div>
+
       <div class="ee-card table">
         <div class="tr th">
           <span />
@@ -289,12 +295,14 @@ const editBitrate = computed(() => {
             </span>
             <span class="cam-text">
               <span class="name">{{ c.name }}</span>
-              <span class="ee-muted stream">{{ streamText(c) }}</span>
+              <span class="ee-muted stream ee-mono">{{ streamText(c) }}</span>
             </span>
           </span>
-          <span :class="{ 'ee-muted': !cams.roomName(c.roomId) }">{{
-            cams.roomName(c.roomId) ?? t('live.noRoom')
-          }}</span>
+          <span>
+            <span class="room-chip" :class="{ empty: !cams.roomName(c.roomId) }">
+              {{ cams.roomName(c.roomId) ?? t('live.noRoom') }}
+            </span>
+          </span>
           <span>
             <span class="ee-spill" :class="stateOf(c).tone">
               <span class="ee-dot" :class="stateOf(c).kind" />{{ stateOf(c).text }}
@@ -307,7 +315,7 @@ const editBitrate = computed(() => {
               :data-test="`record-${c.id}`"
               @update:value="(v: boolean) => patch(c, { recordEnabled: v })"
             />
-            <span class="ee-muted">{{ usedText(c) }}</span>
+            <span class="ee-muted ee-tabular">{{ usedText(c) }}</span>
           </span>
           <span>
             <NSwitch
@@ -322,6 +330,8 @@ const editBitrate = computed(() => {
               icon="edit"
               :label="t('common.edit')"
               variant="plain"
+              :size="34"
+              :icon-size="17"
               :data-test="`edit-${c.id}`"
               @click="openEdit(c)"
             />
@@ -330,6 +340,8 @@ const editBitrate = computed(() => {
                 icon="highlight_alt"
                 :label="t('masks.button')"
                 variant="plain"
+                :size="34"
+                :icon-size="17"
                 :data-test="`masks-${c.id}`"
                 @click="openMasks(c)"
               />
@@ -345,6 +357,8 @@ const editBitrate = computed(() => {
                 icon="more_horiz"
                 :label="t('common.more')"
                 variant="plain"
+                :size="34"
+                :icon-size="17"
                 :data-test="`more-${c.id}`"
               />
             </NDropdown>
@@ -364,55 +378,69 @@ const editBitrate = computed(() => {
     />
     <RoomsDialog v-model:show="roomsDialog" :rooms="cams.rooms" @changed="load" />
     <MaskEditor v-model:show="maskDialog" :camera="maskCamera" @saved="load" />
-  </section>
+  </ManageShell>
 </template>
 
 <style scoped>
-.head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  margin-bottom: 8px;
-}
-h2 {
-  margin: 0;
-  font-size: var(--ee-fs-section);
-  line-height: var(--ee-lh-section);
-  font-weight: 600;
-}
-.summary {
-  font-size: 13px;
-}
 .center {
-  min-height: 40vh;
+  min-height: 36vh;
   display: grid;
   place-items: center;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ee-s3);
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 18px;
+}
+.kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ee-muted);
+}
+.kpi-val {
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 700;
+}
+.kpi-val.ok {
+  color: var(--ee-success);
 }
 .table {
   overflow-x: auto;
 }
 .tr {
   display: grid;
-  grid-template-columns: 20px minmax(240px, 1.5fr) 96px 120px minmax(200px, 1fr) 88px 124px;
+  grid-template-columns: 20px minmax(230px, 1.5fr) 100px 116px minmax(190px, 1fr) 82px 124px;
   align-items: center;
-  gap: var(--ee-s4);
-  min-width: 1000px;
-  min-height: 66px;
-  padding: 8px var(--ee-s4);
+  gap: 14px;
+  min-width: 920px;
+  min-height: 70px;
+  padding: 10px 16px;
   border-top: 1px solid var(--ee-line);
+  transition: background-color 0.12s ease;
+}
+.tr:not(.th):hover {
+  background: var(--ee-surface-subtle);
 }
 .tr.th {
-  min-height: 42px;
+  min-height: 40px;
   border-top: 0;
   font-size: var(--ee-fs-caption);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ee-muted);
+  background: var(--ee-surface-subtle);
 }
 .tr.dragging {
   opacity: 0.4;
 }
-/* 拖到哪一行的上方或下方，那里画一条主色的线 */
 .tr.drop-before {
   box-shadow: inset 0 2px 0 var(--ee-primary);
 }
@@ -429,14 +457,14 @@ h2 {
 .cam {
   display: flex;
   align-items: center;
-  gap: var(--ee-s3);
+  gap: 12px;
   min-width: 0;
 }
 .thumb {
   flex: none;
   display: grid;
   place-items: center;
-  width: 80px;
+  width: 88px;
   aspect-ratio: 16 / 9;
   color: var(--ee-player-muted);
   background: var(--ee-stage);
@@ -451,6 +479,7 @@ h2 {
 .cam-text {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 .name {
@@ -460,12 +489,24 @@ h2 {
   white-space: nowrap;
 }
 .stream {
-  font-size: var(--ee-fs-caption);
-  line-height: var(--ee-lh-caption);
+  font-size: 11px;
+  line-height: 16px;
 }
-/* 停用的摄像头：名称和截图淡一些 */
+.room-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--ee-field);
+  border-radius: var(--ee-r-sm);
+}
+.room-chip.empty {
+  color: var(--ee-muted);
+  font-weight: 400;
+}
 .tr.disabled .cam {
-  opacity: 0.55;
+  opacity: 0.52;
 }
 .record {
   display: flex;
@@ -482,7 +523,6 @@ h2 {
   position: relative;
   display: inline-flex;
 }
-/* 已经画了几个屏蔽区域 */
 .count {
   position: absolute;
   top: -4px;
@@ -501,7 +541,12 @@ h2 {
   pointer-events: none;
 }
 .note {
-  margin: 12px 0 0;
+  margin: 0;
   font-size: var(--ee-fs-caption);
+}
+@media (max-width: 599px) {
+  .kpi-strip {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -9,8 +9,6 @@ import { formatClock } from '@/utils/tz'
 // 时间轴（docs/05 §2.4）：canvas 绘制。三档缩放（24 小时 / 1 小时 / 10 分钟），滚轮、双指和按钮都能缩放；
 // 24 小时档点击或拖动到某一时刻开始播放，放大后拖动是平移，点击才跳转。中线跟随播放时刻自动滚动。
 // 移动片段画成色块，颜色深浅对应峰值强度，向前多显示 2 秒（docs/03 §7.3）。
-// head 插槽放在时间轴上方一行的左边（时刻、日期、图例），缩放的分段控件在这一行的右边；
-// zoomBelow 时缩放放到时间轴下面，撑满宽度（手机）。
 export interface Range {
   start: number
   end: number
@@ -41,7 +39,8 @@ const { resolved } = useTheme()
 const colors = computed(() => {
   const v = (name: string) => token(resolved.value, name)
   return {
-    track: v('line'),
+    track: v('field'),
+    trackBorder: v('line'),
     recording: rgba(v('rec-bar')),
     motion: v('motion'),
     tick: v('line-strong'),
@@ -53,7 +52,7 @@ const colors = computed(() => {
 })
 // 轨道上方留出播放位置标记的圆点
 const TRACK_TOP = 10
-const TRACK_HEIGHT = computed(() => props.trackHeight ?? 44)
+const TRACK_HEIGHT = computed(() => props.trackHeight ?? 40)
 const MOTION_LEAD = 2000
 /** 三档缩放：可见范围（毫秒）、刻度间隔、标签间隔 */
 const ZOOMS = [
@@ -118,7 +117,7 @@ function draw() {
   if (!c || !width.value) return
   const dpr = window.devicePixelRatio || 1
   const TH = TRACK_HEIGHT.value
-  const h = TRACK_TOP + TH + 26
+  const h = TRACK_TOP + TH + 24
   c.width = Math.round(width.value * dpr)
   c.height = Math.round(h * dpr)
   c.style.height = `${h}px`
@@ -149,6 +148,14 @@ function draw() {
     bar(m.start - MOTION_LEAD, m.end, motionColor(m.peak), TRACK_TOP + TH / 2, TH / 2)
   g.restore()
 
+  // 细描边勾勒轨道轮廓
+  g.strokeStyle = colors.value.trackBorder
+  g.lineWidth = 1
+  g.beginPath()
+  if (g.roundRect) g.roundRect(0.5, TRACK_TOP + 0.5, width.value - 1, TH - 1, 8)
+  else g.rect(0.5, TRACK_TOP + 0.5, width.value - 1, TH - 1)
+  g.stroke()
+
   // 刻度和标签。窄屏时标签间隔加倍
   const z = ZOOMS[zoom.value]!
   let labelEvery = z.label
@@ -161,14 +168,14 @@ function draw() {
     g.strokeStyle = colors.value.tick
     g.beginPath()
     const major = (time - props.from) % labelEvery === 0
-    g.moveTo(x, TRACK_TOP + TH + 4)
-    g.lineTo(x, TRACK_TOP + TH + (major ? 10 : 7))
+    g.moveTo(x, TRACK_TOP + TH + 3)
+    g.lineTo(x, TRACK_TOP + TH + (major ? 9 : 6))
     g.stroke()
     if (major) {
       const label = time >= props.to ? '24:00' : formatClock(time, props.timeZone).slice(0, 5)
       g.fillStyle = colors.value.label
       g.textAlign = x < 20 ? 'left' : x > width.value - 20 ? 'right' : 'center'
-      g.fillText(label, x, TRACK_TOP + TH + 12)
+      g.fillText(label, x, TRACK_TOP + TH + 11)
     }
   }
 
@@ -387,10 +394,10 @@ const zoomOptions = computed(() =>
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .zoom-below {
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .legend {
   display: flex;
@@ -401,8 +408,8 @@ const zoomOptions = computed(() =>
 }
 .lg {
   display: inline-block;
-  width: 12px;
-  height: 8px;
+  width: 11px;
+  height: 7px;
   margin-right: 5px;
   border-radius: 2px;
 }
@@ -413,7 +420,8 @@ const zoomOptions = computed(() =>
   background: var(--ee-motion);
 }
 .lg.none {
-  background: var(--ee-line);
+  background: var(--ee-field);
+  border: 1px solid var(--ee-line-strong);
 }
 .timeline {
   position: relative;
@@ -434,11 +442,11 @@ const zoomOptions = computed(() =>
   top: -22px;
   z-index: 1;
   transform: translateX(-50%);
-  padding: 1px 6px;
+  padding: 2px 7px;
   font: 12px var(--ee-mono);
   color: var(--ee-surface);
   background: var(--ee-text);
-  border-radius: 4px;
+  border-radius: 5px;
   pointer-events: none;
 }
 </style>

@@ -17,12 +17,9 @@ import { cameraState, describeStream, formatBitrate } from '@/utils/camera'
 import { PHONE_QUERY, useMediaQuery } from '@/utils/media'
 import { snapshotUrl } from '@/utils/snapshot'
 
-// 实况（docs/05 §2.3，渲染图 design/mockups/png/web2-01-live-light.png、web2-02-live-single-light.png、
-// web2-m1-live-light.png）。
-// - 宫格铺满窗口，每格 16:9；布局 4、9、16 保存在本地。宫格默认子码流。
-// - 单画面：双击一格、点格子上的“放大”，或者布局选 1。摄像头放在地址的 ?camera= 中，可以直接打开或刷新。
-//   画面上不压按钮，操作在画面下面一行；下面是摄像头信息和管理员的开关，右侧切换摄像头。默认主码流。
-// - 手机：截图卡片列表，点卡片才开始播放（进入单画面），不一上来就拉好几路流。
+// 实况工作台（重构布局）：
+// - 桌面端：左侧可折叠房间与设备导航栏 + 右侧满屏监控墙；切入单画面时无缝复用左侧设备栏，右侧呈现大画幅播放器、一体化控制坞与双栏信息/开关卡。
+// - 手机端：大画幅 16:9 截图卡片列表，点卡片进入单画面才开始拉流。
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +27,7 @@ const message = useMessage()
 const cams = useCamerasStore()
 const session = useSessionStore()
 const phone = useMediaQuery(PHONE_QUERY)
+const compactDesktop = useMediaQuery('(max-width: 979px)')
 
 const LAYOUTS = [1, 4, 9, 16] as const
 type Layout = (typeof LAYOUTS)[number]
@@ -54,9 +52,11 @@ const muted = ref(true)
 const stage = ref<HTMLElement>()
 const fullscreen = ref(false)
 const single = ref<Player>()
+const sidebarOpen = ref(true)
 const tiles: Record<number, Player | null> = {}
 
 const isAdmin = computed(() => session.user?.role === 'admin')
+const showSidebar = computed(() => !phone.value && !compactDesktop.value && sidebarOpen.value)
 
 async function load() {
   loadError.value = ''
@@ -70,7 +70,7 @@ async function load() {
 }
 onMounted(load)
 
-// 宫格中只显示启用的摄像头；停用的只在单画面右侧的列表里灰显
+// 宫格中只显示启用的摄像头；停用的在左侧设备列表中灰显
 const enabledCams = computed(() => cams.cameras.filter((c) => c.enabled))
 const roomsInUse = computed(() => cams.rooms.filter((r) => enabledCams.value.some((c) => c.roomId === r.id)))
 const roomCount = (id: number) => enabledCams.value.filter((c) => c.roomId === id).length
@@ -91,6 +91,12 @@ const gridRows = computed(() => {
   const n = pageCams.value.length + (showAddTile.value ? 1 : 0)
   return Math.max(1, Math.min(gridCols.value, Math.ceil(n / gridCols.value)))
 })
+const onlinePct = computed(() =>
+  cams.cameras.length ? Math.round((cams.onlineCount / cams.cameras.length) * 100) : 0,
+)
+const activeRoomTitle = computed(() =>
+  room.value === 'all' ? t('live.roomAllTitle') : (cams.roomName(room.value) ?? t('live.roomAllTitle')),
+)
 
 watch(room, () => (page.value = 0))
 watch(pages, (n) => {
@@ -243,8 +249,9 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
 </script>
 
 <template>
-  <PageHeader :title="t('nav.live')">
-    <div v-if="roomsInUse.length" class="ee-fpills rooms" :aria-label="t('live.rooms')">
+  <!-- 手机端专用顶部标题栏 -->
+  <PageHeader v-if="phone" :title="t('nav.live')">
+    <div v-if="!current && roomsInUse.length" class="ee-fpills rooms" :aria-label="t('live.rooms')">
       <button
         type="button"
         class="ee-fpill"
@@ -266,193 +273,173 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
         {{ r.name }} <i>{{ roomCount(r.id) }}</i>
       </button>
     </div>
-    <template v-if="cams.cameras.length && !phone" #actions>
-      <span class="ee-muted count" data-test="online-count">
-        {{ t('live.onlineCount', { online: cams.onlineCount, total: cams.cameras.length }) }}
-      </span>
-      <SegmentedControl
-        :options="layoutOptions"
-        :model-value="layoutValue"
-        :label="t('live.layouts')"
-        @update:model-value="setLayout"
-      >
-        <template #default="{ option }">
-          <span class="lay" :style="{ '--n': Math.sqrt(option.value) }">
-            <i v-for="i in option.value" :key="i" />
-          </span>
-        </template>
-      </SegmentedControl>
-      <RoundIconButton
-        v-if="!current"
-        :icon="fullscreen ? 'fullscreen_exit' : 'fullscreen'"
-        :label="fullscreen ? t('live.exitFullscreen') : t('live.fullscreen')"
-        data-test="grid-fullscreen"
-        @click="toggleFullscreen()"
-      />
-    </template>
   </PageHeader>
 
-  <div class="ee-body live-body" :class="{ fill: !current && !phone }">
-    <div v-if="loading" class="center"><NSpin /></div>
-    <section v-else-if="loadError" class="center">
-      <NEmpty :description="loadError" data-test="load-error">
-        <template #extra>
-          <NButton @click="load">{{ t('common.retry') }}</NButton>
-        </template>
-      </NEmpty>
-    </section>
-    <section v-else-if="cams.cameras.length === 0" class="center">
-      <NEmpty :description="t('live.empty')" size="large" data-test="empty">
-        <template #extra>
-          <div class="ee-muted">{{ isAdmin ? t('live.emptyHelp') : t('live.emptyMember') }}</div>
-          <RouterLink v-if="isAdmin" :to="{ name: 'cameras', query: { add: '1' } }">
-            <NButton type="primary" class="add-first">{{ t('live.addCamera') }}</NButton>
-          </RouterLink>
-        </template>
-      </NEmpty>
-    </section>
+  <div v-if="loading" class="center-full"><NSpin /></div>
+  <section v-else-if="loadError" class="center-full">
+    <NEmpty :description="loadError" data-test="load-error">
+      <template #extra>
+        <NButton @click="load">{{ t('common.retry') }}</NButton>
+      </template>
+    </NEmpty>
+  </section>
+  <section v-else-if="cams.cameras.length === 0" class="center-full">
+    <NEmpty :description="t('live.empty')" size="large" data-test="empty">
+      <template #extra>
+        <div class="ee-muted">{{ isAdmin ? t('live.emptyHelp') : t('live.emptyMember') }}</div>
+        <RouterLink v-if="isAdmin" :to="{ name: 'cameras', query: { add: '1' } }">
+          <NButton type="primary" class="add-first">{{ t('live.addCamera') }}</NButton>
+        </RouterLink>
+      </template>
+    </NEmpty>
+  </section>
 
-    <!-- 单画面 -->
-    <div v-else-if="current" class="split">
-      <div class="col">
-        <div ref="stage" class="single-stage" :class="{ fs: fullscreen }">
-          <CameraPlayer
-            :key="current.id"
-            ref="single"
-            :camera="current"
-            :stream="stream"
-            :muted="muted"
-            bare
-            data-test="single"
-            @dblclick="toggleFullscreen()"
-          />
-        </div>
-        <div class="vbar">
-          <RoundIconButton
-            icon="arrow_back"
-            :label="t('live.back')"
-            variant="plain"
-            data-test="back"
-            @click="back"
-          />
-          <h2>{{ current.name }}</h2>
-          <span class="ee-spill" :class="{ ok: status(current).kind === 'recording' }">
-            <span class="ee-dot" :class="status(current).kind" />{{ status(current).text }}
-          </span>
-          <span v-if="subNoAudio" class="ee-muted hint" data-test="sub-no-audio">{{
-            t('player.subNoAudio')
-          }}</span>
-          <span class="ee-grow" />
+  <!-- 手机端主内容：截图卡片或单画面 -->
+  <div v-else-if="phone" class="ee-body phone-body">
+    <div v-if="current" class="single-col">
+      <div class="phone-single-head">
+        <RoundIconButton
+          icon="arrow_back"
+          :label="t('live.back')"
+          variant="plain"
+          :size="34"
+          data-test="back"
+          @click="back"
+        />
+        <h2>{{ current.name }}</h2>
+        <span class="ee-spill" :class="{ ok: status(current).kind === 'recording' }">
+          <span class="ee-dot" :class="status(current).kind" />{{ status(current).text }}
+        </span>
+      </div>
+
+      <div ref="stage" class="single-stage" :class="{ fs: fullscreen }">
+        <CameraPlayer
+          :key="current.id"
+          ref="single"
+          :camera="current"
+          :stream="stream"
+          :muted="muted"
+          bare
+          data-test="single"
+          @dblclick="toggleFullscreen()"
+        />
+      </div>
+
+      <div class="ee-card dock">
+        <div class="dock-tools">
           <RoundIconButton
             :icon="muted ? 'volume_off' : 'volume_up'"
             :label="muted ? t('player.unmute') : t('player.mute')"
             :active="!muted"
-            :size="40"
-            :icon-size="20"
+            :size="38"
+            :icon-size="19"
             data-test="mute"
             @click="muted = !muted"
           />
           <RoundIconButton
             icon="photo_camera"
             :label="t('player.screenshot')"
-            :size="40"
-            :icon-size="20"
+            :size="38"
+            :icon-size="19"
             data-test="screenshot"
             @click="screenshot(single)"
           />
           <SegmentedControl v-if="hasSub(current)" v-model="stream" :options="streamOptions" />
-          <NButton class="pb-btn" data-test="to-playback" @click="playback(current)">
-            <template #icon><AppIcon name="history" :size="18" /></template>
+          <span class="ee-grow" />
+          <NButton size="small" data-test="to-playback" @click="playback(current)">
+            <template #icon><AppIcon name="history" :size="16" /></template>
             {{ t('live.playback') }}
           </NButton>
           <RoundIconButton
             :icon="fullscreen ? 'fullscreen_exit' : 'fullscreen'"
             :label="fullscreen ? t('live.exitFullscreen') : t('live.fullscreen')"
-            :size="40"
-            :icon-size="20"
+            :size="38"
+            :icon-size="19"
             data-test="fullscreen"
             @click="toggleFullscreen()"
           />
         </div>
-        <div class="cards">
-          <div class="ee-card info" data-test="camera-info">
-            <div class="card-h">{{ t('live.info') }}</div>
-            <div class="irow">
-              <span class="k">{{ t('live.mainStream') }}</span>
-              <span class="v">{{ describeStream(current.streamInfo.main) ?? t('system.unknown') }}</span>
+        <div v-if="subNoAudio" class="ee-muted hint" data-test="sub-no-audio">
+          {{ t('player.subNoAudio') }}
+        </div>
+      </div>
+
+      <div class="detail-cards">
+        <div class="ee-card info-card" data-test="camera-info">
+          <div class="card-h">{{ t('live.info') }}</div>
+          <div class="metrics-grid">
+            <div class="metric">
+              <span class="mk">{{ t('live.mainStream') }}</span>
+              <span class="mv">{{ describeStream(current.streamInfo.main) ?? t('system.unknown') }}</span>
             </div>
-            <div class="irow">
-              <span class="k">{{ t('live.subStream') }}</span>
-              <span class="v">{{
+            <div class="metric">
+              <span class="mk">{{ t('live.subStream') }}</span>
+              <span class="mv">{{
                 hasSub(current)
                   ? (describeStream(current.streamInfo.sub) ?? t('system.unknown'))
                   : t('live.noSub')
               }}</span>
             </div>
-            <div class="irow">
-              <span class="k">{{ t('live.bitrate') }}</span>
-              <span class="v ee-mono">{{
+            <div class="metric">
+              <span class="mk">{{ t('live.bitrate') }}</span>
+              <span class="mv ee-mono">{{
                 current.status?.online && current.status.bitrateKbps
                   ? formatBitrate(current.status.bitrateKbps)
                   : t('system.unknown')
               }}</span>
             </div>
-            <div class="irow">
-              <span class="k">{{ t('live.via') }}</span>
-              <span class="v">{{ playingVia ?? t('system.unknown') }}</span>
+            <div class="metric">
+              <span class="mk">{{ t('live.via') }}</span>
+              <span class="mv">{{ playingVia ?? t('system.unknown') }}</span>
             </div>
           </div>
-          <div v-if="isAdmin" class="ee-card info" data-test="camera-settings">
-            <div class="card-h">
-              {{ t('live.settings') }}
-              <span class="ee-grow" />
-              <RouterLink :to="{ name: 'cameras' }" class="ee-link more">{{
-                t('live.moreSettings')
-              }}</RouterLink>
-            </div>
-            <div class="srow">
-              <AppIcon name="videocam" />
-              <div class="ee-grow">
-                <div class="st">{{ t('live.record') }}</div>
-                <div class="sd">
-                  {{
-                    current.recordEnabled
-                      ? t('live.recordOn', { days: current.retentionDays })
-                      : t('live.recordOff')
-                  }}
-                </div>
+        </div>
+        <div v-if="isAdmin" class="ee-card info-card" data-test="camera-settings">
+          <div class="card-h">
+            {{ t('live.settings') }}
+            <span class="ee-grow" />
+            <RouterLink :to="{ name: 'cameras' }" class="ee-link more">{{
+              t('live.moreSettings')
+            }}</RouterLink>
+          </div>
+          <div class="srow">
+            <span class="sbadge"><AppIcon name="videocam" :size="18" /></span>
+            <div class="ee-grow">
+              <div class="st">{{ t('live.record') }}</div>
+              <div class="sd">
+                {{
+                  current.recordEnabled
+                    ? t('live.recordOn', { days: current.retentionDays })
+                    : t('live.recordOff')
+                }}
               </div>
-              <NSwitch
-                :value="current.recordEnabled"
-                :loading="busy"
-                data-test="single-record"
-                @update:value="(v: boolean) => patch(current!, { recordEnabled: v })"
-              />
             </div>
-            <div class="srow">
-              <AppIcon name="sensors" />
-              <div class="ee-grow">
-                <div class="st">{{ t('live.motion') }}</div>
-                <div class="sd">{{ motionText(current) }}</div>
-              </div>
-              <NSwitch
-                :value="current.motionEnabled"
-                :loading="busy"
-                data-test="single-motion"
-                @update:value="(v: boolean) => patch(current!, { motionEnabled: v })"
-              />
+            <NSwitch
+              :value="current.recordEnabled"
+              :loading="busy"
+              data-test="single-record"
+              @update:value="(v: boolean) => patch(current!, { recordEnabled: v })"
+            />
+          </div>
+          <div class="srow">
+            <span class="sbadge"><AppIcon name="sensors" :size="18" /></span>
+            <div class="ee-grow">
+              <div class="st">{{ t('live.motion') }}</div>
+              <div class="sd">{{ motionText(current) }}</div>
             </div>
+            <NSwitch
+              :value="current.motionEnabled"
+              :loading="busy"
+              data-test="single-motion"
+              @update:value="(v: boolean) => patch(current!, { motionEnabled: v })"
+            />
           </div>
         </div>
       </div>
-      <aside class="ee-card switcher">
-        <div class="card-h">
-          {{ t('live.switchCamera') }}
-          <small class="ee-muted">{{
-            t('live.onlineCount', { online: cams.onlineCount, total: cams.cameras.length })
-          }}</small>
-        </div>
-        <div class="crows">
+
+      <div class="ee-card switcher-card">
+        <div class="card-h">{{ t('live.switchCamera') }}</div>
+        <div class="roster-list">
           <button
             v-for="c in cams.cameras"
             :key="c.id"
@@ -465,7 +452,7 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
           >
             <span class="th">
               <img v-if="c.enabled && c.status?.online" :src="snapshotUrl(c.id)" alt="" loading="lazy" />
-              <AppIcon v-else name="videocam_off" :size="20" />
+              <AppIcon v-else name="videocam_off" :size="18" />
             </span>
             <span class="crow-text">
               <span class="nm">{{ c.name }}</span>
@@ -475,125 +462,718 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
             </span>
           </button>
         </div>
-      </aside>
+      </div>
     </div>
 
-    <!-- 手机：截图卡片，点了才播放 -->
-    <div v-else-if="phone" class="cards-list">
-      <div
+    <!-- 手机：大画幅 16:9 截图卡片列表，点卡片才进入播放 -->
+    <div v-else class="phone-cards">
+      <article
         v-for="c in gridCams"
         :key="c.id"
-        class="ccard"
+        class="pcard"
         role="button"
         tabindex="0"
         :data-test="`card-${c.id}`"
         @click="open(c)"
         @keydown.enter="open(c)"
       >
-        <span class="thumb">
+        <div class="pcard-thumb">
           <img v-if="c.status?.online" :src="snapshotUrl(c.id)" alt="" loading="lazy" />
-          <AppIcon v-else name="videocam_off" :size="22" />
+          <AppIcon v-else name="videocam_off" :size="26" />
           <span class="opill"><span class="ee-dot" :class="status(c).kind" />{{ status(c).text }}</span>
-        </span>
-        <span class="cinfo">
-          <span class="nm">{{ c.name }}</span>
-          <span class="room"><AppIcon name="meeting_room" :size="14" />{{ roomName(c) }}</span>
-          <span class="bot">
-            <span v-if="c.status?.online" class="chip"
-              ><AppIcon name="play_arrow" :size="14" />{{ t('live.live') }}</span
-            >
-            <span v-else class="ee-muted off-text">{{ t('live.offlineCard') }}</span>
-            <RoundIconButton
-              icon="history"
-              :label="t('live.playback')"
-              variant="plain"
-              :size="28"
-              :icon-size="16"
-              @click.stop="playback(c)"
-            />
-          </span>
-        </span>
-      </div>
-    </div>
-
-    <!-- 宫格 -->
-    <div v-else ref="stage" class="stage" :class="{ fs: fullscreen }">
-      <div class="wall-box">
-        <div class="wall" :style="{ '--cols': gridCols, '--rows': gridRows }">
-          <CameraPlayer
-            v-for="c in pageCams"
-            :key="c.id"
-            :ref="(el) => (tiles[c.id] = el as Player | null)"
-            :camera="c"
-            stream="sub"
-            grid
-            :data-test="`tile-${c.id}`"
-            @dblclick="open(c)"
+          <span v-if="c.status?.online" class="play-chip"
+            ><AppIcon name="play_arrow" :size="14" />{{ t('live.live') }}</span
           >
-            <template #controls>
+        </div>
+        <div class="pcard-foot">
+          <div class="pcard-meta">
+            <span class="nm">{{ c.name }}</span>
+            <span class="proom"><AppIcon name="meeting_room" :size="13" />{{ roomName(c) }}</span>
+          </div>
+          <RoundIconButton
+            icon="history"
+            :label="t('live.playback')"
+            variant="plain"
+            :size="34"
+            :icon-size="18"
+            @click.stop="playback(c)"
+          />
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <!-- 桌面端主工作台：左侧可折叠房间/设备栏 + 右侧监控墙或单画面舞台 -->
+  <div v-else class="live-workspace" :class="{ collapsed: !showSidebar }">
+    <aside v-if="showSidebar" class="live-sidebar">
+      <div class="side-status">
+        <div class="status-line">
+          <span class="ee-section-label">{{ t('live.cameras') }}</span>
+          <span class="status-count ee-tabular" data-test="online-count">
+            {{ t('live.onlineCount', { online: cams.onlineCount, total: cams.cameras.length }) }}
+          </span>
+        </div>
+        <div class="status-bar"><span :style="{ width: `${onlinePct}%` }" /></div>
+      </div>
+
+      <div v-if="roomsInUse.length" class="side-section">
+        <div class="ee-section-label sec-title">{{ t('live.rooms') }}</div>
+        <div class="room-list" :aria-label="t('live.rooms')">
+          <button
+            type="button"
+            class="room-btn"
+            :class="{ on: room === 'all' && !current }"
+            data-test="room-all"
+            @click="setRoom('all')"
+          >
+            {{ t('live.all') }} <i>{{ enabledCams.length }}</i>
+          </button>
+          <button
+            v-for="r in roomsInUse"
+            :key="r.id"
+            type="button"
+            class="room-btn"
+            :class="{ on: room === r.id && !current }"
+            :data-test="`room-${r.id}`"
+            @click="setRoom(r.id)"
+          >
+            {{ r.name }} <i>{{ roomCount(r.id) }}</i>
+          </button>
+        </div>
+      </div>
+
+      <div class="side-section side-roster">
+        <div class="ee-section-label sec-title">{{ t('live.quickList') }}</div>
+        <div class="roster-list">
+          <button
+            v-for="c in cams.cameras"
+            :key="c.id"
+            type="button"
+            class="crow"
+            :class="{ on: c.id === current?.id, disabled: !c.enabled }"
+            :disabled="!c.enabled"
+            :data-test="`side-${c.id}`"
+            @click="open(c)"
+          >
+            <span class="th">
+              <img v-if="c.enabled && c.status?.online" :src="snapshotUrl(c.id)" alt="" loading="lazy" />
+              <AppIcon v-else name="videocam_off" :size="16" />
+            </span>
+            <span class="crow-text">
+              <span class="nm">{{ c.name }}</span>
+              <span class="sub"
+                ><span class="ee-dot" :class="status(c).kind" />{{ status(c).text }} · {{ roomName(c) }}</span
+              >
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div v-if="isAdmin" class="side-foot">
+        <RouterLink :to="{ name: 'cameras', query: { add: '1' } }" class="side-add">
+          <AppIcon name="add" :size="17" />
+          <span>{{ t('live.addCamera') }}</span>
+        </RouterLink>
+      </div>
+    </aside>
+
+    <section class="live-stage-wrap">
+      <!-- 舞台顶部紧凑工具条 -->
+      <header class="stage-bar">
+        <div class="bar-left">
+          <RoundIconButton
+            v-if="!compactDesktop"
+            icon="view_agenda"
+            :label="t('live.toggleSidebar')"
+            variant="plain"
+            :size="32"
+            :icon-size="16"
+            :active="sidebarOpen"
+            @click="sidebarOpen = !sidebarOpen"
+          />
+          <template v-if="current">
+            <RoundIconButton
+              icon="arrow_back"
+              :label="t('live.back')"
+              variant="outline"
+              :size="32"
+              :icon-size="17"
+              data-test="back"
+              @click="back"
+            />
+            <h2 class="stage-title">{{ current.name }}</h2>
+            <span class="ee-spill" :class="{ ok: status(current).kind === 'recording' }">
+              <span class="ee-dot" :class="status(current).kind" />{{ status(current).text }}
+            </span>
+            <span class="room-tag">{{ roomName(current) }}</span>
+          </template>
+          <template v-else>
+            <h2 class="stage-title">{{ activeRoomTitle }}</h2>
+            <div
+              v-if="!showSidebar && roomsInUse.length"
+              class="ee-fpills rooms"
+              :aria-label="t('live.rooms')"
+            >
+              <button
+                type="button"
+                class="ee-fpill"
+                :class="{ on: room === 'all' }"
+                data-test="room-all"
+                @click="setRoom('all')"
+              >
+                {{ t('live.all') }} <i>{{ enabledCams.length }}</i>
+              </button>
+              <button
+                v-for="r in roomsInUse"
+                :key="r.id"
+                type="button"
+                class="ee-fpill"
+                :class="{ on: room === r.id }"
+                :data-test="`room-${r.id}`"
+                @click="setRoom(r.id)"
+              >
+                {{ r.name }} <i>{{ roomCount(r.id) }}</i>
+              </button>
+            </div>
+          </template>
+        </div>
+
+        <div class="bar-right">
+          <span v-if="!showSidebar" class="ee-muted bar-count ee-tabular" data-test="online-count">
+            {{ t('live.onlineCount', { online: cams.onlineCount, total: cams.cameras.length }) }}
+          </span>
+          <div v-if="!current && pages > 1" class="bar-pager">
+            <RoundIconButton
+              icon="chevron_left"
+              :label="t('live.prevPage')"
+              :size="30"
+              :icon-size="16"
+              :disabled="page === 0"
+              @click="page--"
+            />
+            <span class="ee-muted ee-tabular">{{ t('live.page', { page: page + 1, pages }) }}</span>
+            <RoundIconButton
+              icon="chevron_right"
+              :label="t('live.nextPage')"
+              :size="30"
+              :icon-size="16"
+              :disabled="page >= pages - 1"
+              @click="page++"
+            />
+          </div>
+          <SegmentedControl
+            :options="layoutOptions"
+            :model-value="layoutValue"
+            :label="t('live.layouts')"
+            @update:model-value="setLayout"
+          >
+            <template #default="{ option }">
+              <span class="lay" :style="{ '--n': Math.sqrt(option.value) }">
+                <i v-for="i in option.value" :key="i" />
+              </span>
+            </template>
+          </SegmentedControl>
+          <RoundIconButton
+            v-if="!current"
+            :icon="fullscreen ? 'fullscreen_exit' : 'fullscreen'"
+            :label="fullscreen ? t('live.exitFullscreen') : t('live.fullscreen')"
+            :size="34"
+            data-test="grid-fullscreen"
+            @click="toggleFullscreen()"
+          />
+        </div>
+      </header>
+
+      <!-- 桌面单画面模式 -->
+      <div v-if="current" class="single-scroll">
+        <div class="single-inner">
+          <div ref="stage" class="single-stage" :class="{ fs: fullscreen }">
+            <CameraPlayer
+              :key="current.id"
+              ref="single"
+              :camera="current"
+              :stream="stream"
+              :muted="muted"
+              bare
+              data-test="single"
+              @dblclick="toggleFullscreen()"
+            />
+          </div>
+
+          <!-- 画面下方一体化控制坞 -->
+          <div class="ee-card dock">
+            <div class="dock-tools">
+              <span
+                v-if="describeStream(current.streamInfo[stream] ?? current.streamInfo.main)"
+                class="spec-chip ee-mono"
+              >
+                {{ describeStream(current.streamInfo[stream] ?? current.streamInfo.main) }}
+              </span>
+              <span v-if="playingVia" class="via-chip">
+                <AppIcon name="sensors" :size="15" />{{ playingVia }}
+              </span>
+              <span v-if="subNoAudio" class="ee-muted hint" data-test="sub-no-audio">{{
+                t('player.subNoAudio')
+              }}</span>
+              <span class="ee-grow" />
+              <RoundIconButton
+                :icon="muted ? 'volume_off' : 'volume_up'"
+                :label="muted ? t('player.unmute') : t('player.mute')"
+                :active="!muted"
+                :size="38"
+                :icon-size="19"
+                data-test="mute"
+                @click="muted = !muted"
+              />
               <RoundIconButton
                 icon="photo_camera"
                 :label="t('player.screenshot')"
-                variant="overlay"
-                :size="32"
-                class="wide-only"
-                @click="screenshot(tiles[c.id])"
+                :size="38"
+                :icon-size="19"
+                data-test="screenshot"
+                @click="screenshot(single)"
               />
+              <SegmentedControl v-if="hasSub(current)" v-model="stream" :options="streamOptions" />
+              <NButton class="pb-btn" data-test="to-playback" @click="playback(current)">
+                <template #icon><AppIcon name="history" :size="18" /></template>
+                {{ t('live.playback') }}
+              </NButton>
               <RoundIconButton
-                icon="history"
-                :label="t('player.playback')"
-                variant="overlay"
-                :size="32"
-                class="wide-only"
-                @click="playback(c)"
+                :icon="fullscreen ? 'fullscreen_exit' : 'fullscreen'"
+                :label="fullscreen ? t('live.exitFullscreen') : t('live.fullscreen')"
+                :size="38"
+                :icon-size="19"
+                data-test="fullscreen"
+                @click="toggleFullscreen()"
               />
-              <RoundIconButton
-                icon="open_in_full"
-                :label="t('player.enlarge')"
-                variant="overlay"
-                :size="32"
-                :data-test="`enlarge-${c.id}`"
+            </div>
+          </div>
+
+          <div class="detail-cards">
+            <div class="ee-card info-card" data-test="camera-info">
+              <div class="card-h">{{ t('live.info') }}</div>
+              <div class="metrics-grid">
+                <div class="metric">
+                  <span class="mk">{{ t('live.mainStream') }}</span>
+                  <span class="mv">{{ describeStream(current.streamInfo.main) ?? t('system.unknown') }}</span>
+                </div>
+                <div class="metric">
+                  <span class="mk">{{ t('live.subStream') }}</span>
+                  <span class="mv">{{
+                    hasSub(current)
+                      ? (describeStream(current.streamInfo.sub) ?? t('system.unknown'))
+                      : t('live.noSub')
+                  }}</span>
+                </div>
+                <div class="metric">
+                  <span class="mk">{{ t('live.bitrate') }}</span>
+                  <span class="mv ee-mono">{{
+                    current.status?.online && current.status.bitrateKbps
+                      ? formatBitrate(current.status.bitrateKbps)
+                      : t('system.unknown')
+                  }}</span>
+                </div>
+                <div class="metric">
+                  <span class="mk">{{ t('live.via') }}</span>
+                  <span class="mv">{{ playingVia ?? t('system.unknown') }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="isAdmin" class="ee-card info-card" data-test="camera-settings">
+              <div class="card-h">
+                {{ t('live.settings') }}
+                <span class="ee-grow" />
+                <RouterLink :to="{ name: 'cameras' }" class="ee-link more">{{
+                  t('live.moreSettings')
+                }}</RouterLink>
+              </div>
+              <div class="srow">
+                <span class="sbadge"><AppIcon name="videocam" :size="18" /></span>
+                <div class="ee-grow">
+                  <div class="st">{{ t('live.record') }}</div>
+                  <div class="sd">
+                    {{
+                      current.recordEnabled
+                        ? t('live.recordOn', { days: current.retentionDays })
+                        : t('live.recordOff')
+                    }}
+                  </div>
+                </div>
+                <NSwitch
+                  :value="current.recordEnabled"
+                  :loading="busy"
+                  data-test="single-record"
+                  @update:value="(v: boolean) => patch(current!, { recordEnabled: v })"
+                />
+              </div>
+              <div class="srow">
+                <span class="sbadge"><AppIcon name="sensors" :size="18" /></span>
+                <div class="ee-grow">
+                  <div class="st">{{ t('live.motion') }}</div>
+                  <div class="sd">{{ motionText(current) }}</div>
+                </div>
+                <NSwitch
+                  :value="current.motionEnabled"
+                  :loading="busy"
+                  data-test="single-motion"
+                  @update:value="(v: boolean) => patch(current!, { motionEnabled: v })"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 窄桌面侧边栏隐藏时，在底部保留设备切换卡 -->
+          <div v-if="!showSidebar" class="ee-card switcher-card">
+            <div class="card-h">{{ t('live.switchCamera') }}</div>
+            <div class="roster-grid">
+              <button
+                v-for="c in cams.cameras"
+                :key="c.id"
+                type="button"
+                class="crow"
+                :class="{ on: c.id === current.id, disabled: !c.enabled }"
+                :disabled="!c.enabled"
+                :data-test="`side-${c.id}`"
                 @click="open(c)"
-              />
-            </template>
-          </CameraPlayer>
-          <RouterLink v-if="showAddTile" :to="{ name: 'cameras', query: { add: '1' } }" class="add-tile">
-            <AppIcon name="add" :size="24" />
-            <span>{{ t('live.addCamera') }}</span>
-          </RouterLink>
+              >
+                <span class="th">
+                  <img v-if="c.enabled && c.status?.online" :src="snapshotUrl(c.id)" alt="" loading="lazy" />
+                  <AppIcon v-else name="videocam_off" :size="16" />
+                </span>
+                <span class="crow-text">
+                  <span class="nm">{{ c.name }}</span>
+                  <span class="sub"
+                    ><span class="ee-dot" :class="status(c).kind" />{{ status(c).text }} ·
+                    {{ roomName(c) }}</span
+                  >
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
-      <div v-if="pages > 1" class="pager">
-        <RoundIconButton
-          icon="chevron_left"
-          :label="t('live.prevPage')"
-          :disabled="page === 0"
-          @click="page--"
-        />
-        <span class="ee-muted">{{ t('live.page', { page: page + 1, pages }) }}</span>
-        <RoundIconButton
-          icon="chevron_right"
-          :label="t('live.nextPage')"
-          :disabled="page >= pages - 1"
-          @click="page++"
-        />
+
+      <!-- 桌面宫格监控墙 -->
+      <div v-else ref="stage" class="wall-stage" :class="{ fs: fullscreen }">
+        <div class="wall-box">
+          <div class="wall" :style="{ '--cols': gridCols, '--rows': gridRows }">
+            <CameraPlayer
+              v-for="c in pageCams"
+              :key="c.id"
+              :ref="(el) => (tiles[c.id] = el as Player | null)"
+              :camera="c"
+              stream="sub"
+              grid
+              :data-test="`tile-${c.id}`"
+              @dblclick="open(c)"
+            >
+              <template #controls>
+                <RoundIconButton
+                  icon="photo_camera"
+                  :label="t('player.screenshot')"
+                  variant="overlay"
+                  :size="32"
+                  class="wide-only"
+                  @click="screenshot(tiles[c.id])"
+                />
+                <RoundIconButton
+                  icon="history"
+                  :label="t('player.playback')"
+                  variant="overlay"
+                  :size="32"
+                  class="wide-only"
+                  @click="playback(c)"
+                />
+                <RoundIconButton
+                  icon="open_in_full"
+                  :label="t('player.enlarge')"
+                  variant="overlay"
+                  :size="32"
+                  :data-test="`enlarge-${c.id}`"
+                  @click="open(c)"
+                />
+              </template>
+            </CameraPlayer>
+            <RouterLink v-if="showAddTile" :to="{ name: 'cameras', query: { add: '1' } }" class="add-tile">
+              <span class="add-icon"><AppIcon name="add" :size="22" /></span>
+              <span>{{ t('live.addCamera') }}</span>
+            </RouterLink>
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.center {
-  min-height: 100%;
+.center-full {
+  flex: 1;
+  min-height: 0;
   display: grid;
   place-items: center;
+  padding: var(--ee-s6);
 }
 .add-first {
   margin-top: 16px;
 }
-.count {
+
+/* 桌面端双区工作台 */
+.live-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+.live-workspace.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.live-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--ee-surface);
+  border-right: 1px solid var(--ee-line);
+}
+.side-status {
+  flex: none;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--ee-line);
+}
+.status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.status-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ee-text);
+}
+.status-bar {
+  height: 5px;
+  background: var(--ee-field);
+  border-radius: var(--ee-r-pill);
+  overflow: hidden;
+}
+.status-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ee-st-online);
+  border-radius: inherit;
+  transition: width 0.25s ease;
+}
+.side-section {
+  flex: none;
+  padding: 12px 10px 4px;
+}
+.side-roster {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 10px;
+}
+.sec-title {
+  padding: 0 8px 6px;
+}
+.room-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.room-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ee-muted);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.room-btn:hover {
+  color: var(--ee-text);
+  background: var(--ee-hover);
+}
+.room-btn.on {
+  font-weight: 600;
+  color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+}
+.room-btn i {
+  font-style: normal;
+  font-size: 12px;
+  padding: 1px 7px;
+  color: var(--ee-muted);
+  background: var(--ee-field);
+  border-radius: var(--ee-r-pill);
+}
+.room-btn.on i {
+  color: var(--ee-primary-text);
+  background: var(--ee-surface);
+}
+.roster-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+.crow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.crow:hover {
+  background: var(--ee-hover);
+}
+.crow.on {
+  background: var(--ee-primary-soft);
+  border-color: var(--ee-primary);
+}
+.crow.disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.th {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 66px;
+  aspect-ratio: 16 / 9;
+  color: var(--ee-player-muted);
+  background: var(--ee-stage);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.th img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.crow-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.nm {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--ee-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-foot {
+  flex: none;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--ee-line);
+}
+.side-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ee-primary-text);
+  text-decoration: none;
+  background: var(--ee-primary-soft);
+  border-radius: 10px;
+}
+.side-add:hover {
+  opacity: 0.9;
+}
+
+/* 右侧监控舞台与工具栏 */
+.live-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.stage-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ee-s3);
+  min-height: 52px;
+  padding: 8px var(--ee-s5);
+}
+.bar-left,
+.bar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.stage-title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.room-tag {
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--ee-muted);
+  background: var(--ee-surface);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
+}
+.bar-count {
   font-size: 13px;
   white-space: nowrap;
+}
+.bar-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
 }
 .rooms {
   overflow-x: auto;
@@ -612,16 +1192,13 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
   border-radius: 1.5px;
 }
 
-/* 宫格铺满主体区域：不滚动，每格保持 16:9，按可用的宽和高算出每列的宽度。
-   容器查询的单位按上层的容器算，所以尺寸容器是外面的 .wall-box，不是 .wall 自己 */
-.live-body.fill {
-  overflow: hidden;
-}
-.stage {
-  height: 100%;
+/* 宫格铺满主体区域 */
+.wall-stage {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--ee-s3);
+  padding: 0 var(--ee-s5) var(--ee-s5);
 }
 .wall-box {
   flex: 1;
@@ -643,11 +1220,11 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
     )
   );
 }
-.stage.fs {
+.wall-stage.fs {
   padding: 12px;
   background: var(--ee-player-canvas);
 }
-.stage.fs .wall {
+.wall-stage.fs .wall {
   align-content: center;
 }
 .add-tile {
@@ -656,43 +1233,54 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 13px;
+  font-weight: 500;
   color: var(--ee-muted);
   text-decoration: none;
-  border: 1px dashed var(--ee-line-strong);
+  background: var(--ee-surface);
+  border: 1.5px dashed var(--ee-line-strong);
   border-radius: 14px;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
 }
 .add-tile:hover {
   color: var(--ee-primary-text);
   border-color: var(--ee-primary);
+  background: var(--ee-primary-soft);
 }
-.pager {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ee-s3);
-  font-size: 13px;
+.add-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--ee-field);
+  border-radius: 50%;
+}
+.add-tile:hover .add-icon {
+  background: var(--ee-surface);
 }
 
-/* 单画面：左边画面和下面的卡片，右边切换摄像头 */
-.split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: var(--ee-s4);
-  align-items: start;
+/* 单画面舞台与控制坞 */
+.single-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--ee-s5) var(--ee-s6);
 }
-.col {
+.single-inner,
+.single-col {
   display: flex;
   flex-direction: column;
   gap: var(--ee-s3);
-  min-width: 0;
+  max-width: 1180px;
+  margin: 0 auto;
 }
-/* 画面宽度按窗口高度限制（减去标题栏、下面一行操作和边距），操作栏不会被挤出窗口 */
 .single-stage {
   width: 100%;
-  max-width: calc((100vh - 72px - 60px - 24px) * 16 / 9);
+  max-width: calc((100vh - 56px - 52px - 88px - 36px) * 16 / 9);
 }
 .single-stage.fs {
   max-width: none;
@@ -705,73 +1293,108 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
   max-height: 100vh;
   border-radius: 0;
 }
-.vbar {
+.dock {
+  padding: 10px 14px;
+}
+.dock-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ee-s2);
-  min-height: 48px;
+  gap: 8px;
 }
-.vbar h2 {
-  margin: 0 var(--ee-s1);
-  font-size: var(--ee-fs-section);
-  line-height: var(--ee-lh-section);
-  font-weight: 600;
+.spec-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ee-muted);
+  background: var(--ee-field);
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-r-pill);
+}
+.via-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ee-success);
+  background: var(--ee-success-soft);
+  border-radius: var(--ee-r-pill);
 }
 .hint {
   font-size: 12px;
+  margin-top: 4px;
 }
 .pb-btn {
-  height: 40px;
+  height: 38px;
 }
-.cards {
+.detail-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--ee-s4);
 }
-.info {
-  padding: 0 var(--ee-s4) 10px;
+.info-card,
+.switcher-card {
+  padding: 14px 16px 16px;
 }
 .card-h {
   display: flex;
   align-items: center;
   gap: var(--ee-s2);
-  padding: 14px 0 6px;
+  margin-bottom: 12px;
   font-size: var(--ee-fs-card);
   line-height: var(--ee-lh-card);
   font-weight: 600;
 }
-.card-h small {
-  font-size: 12px;
-  font-weight: 400;
-}
 .more {
   font-size: 13px;
 }
-.irow {
-  display: flex;
-  align-items: center;
-  gap: var(--ee-s3);
-  min-height: 34px;
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
-.irow .k {
-  flex: 1;
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--ee-field);
+  border-radius: var(--ee-r-md);
+}
+.mk {
+  font-size: 11px;
   color: var(--ee-muted);
 }
-.irow .v {
-  font-weight: 500;
-  text-align: right;
+.mv {
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
 }
 .srow {
   display: flex;
   align-items: center;
   gap: var(--ee-s3);
-  min-height: 52px;
+  padding: 10px 0;
 }
-.srow > .app-icon {
+.srow + .srow {
+  border-top: 1px solid var(--ee-line);
+}
+.sbadge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   color: var(--ee-primary-text);
+  background: var(--ee-primary-soft);
+  border-radius: 10px;
 }
 .st {
+  font-size: 14px;
   font-weight: 500;
 }
 .sd {
@@ -779,111 +1402,40 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
   line-height: 16px;
   color: var(--ee-muted);
 }
-.switcher {
-  position: sticky;
-  top: 0;
-  max-height: calc(100vh - 72px - 24px);
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--ee-s2) var(--ee-s2);
-}
-.switcher .card-h {
-  padding: 14px var(--ee-s2) 6px;
-}
-.crows {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.crow {
-  display: flex;
-  align-items: center;
-  gap: var(--ee-s3);
-  width: 100%;
-  padding: 7px;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--ee-r-md);
-  cursor: pointer;
-}
-.crow:hover {
-  background: var(--ee-hover);
-}
-.crow.on {
-  background: var(--ee-primary-soft);
-  border-color: var(--ee-primary);
-}
-.crow.disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.th {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 104px;
-  aspect-ratio: 16 / 9;
-  color: var(--ee-player-muted);
-  background: var(--ee-stage);
-  border-radius: var(--ee-r-sm);
-  overflow: hidden;
-}
-.th img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.crow-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.nm {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sub {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ee-muted);
-}
 
-/* 手机的截图卡片 */
-.cards-list {
+/* 手机端大画幅截图卡片 */
+.phone-single-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.phone-single-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.phone-cards {
   display: flex;
   flex-direction: column;
   gap: var(--ee-s3);
 }
-.ccard {
-  display: flex;
-  flex: none;
-  height: 98px;
+.pcard {
   overflow: hidden;
   background: var(--ee-surface);
   border: 1px solid var(--ee-line);
   border-radius: var(--ee-r-lg);
   cursor: pointer;
 }
-.thumb {
+.pcard-thumb {
   position: relative;
-  flex: none;
   display: grid;
   place-items: center;
-  height: 100%;
+  width: 100%;
   aspect-ratio: 16 / 9;
   color: var(--ee-player-muted);
   background: var(--ee-stage);
 }
-.thumb img {
+.pcard-thumb img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -892,83 +1444,69 @@ const roomName = (c: Camera) => cams.roomName(c.roomId) ?? t('live.noRoom')
 }
 .opill {
   position: absolute;
-  top: 6px;
-  left: 6px;
+  bottom: 10px;
+  left: 10px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  font-size: 10px;
-  line-height: 14px;
+  gap: 5px;
+  padding: 3px 9px;
+  font-size: 11px;
+  line-height: 15px;
   font-weight: 500;
   color: #fff;
   background: var(--ee-player-pill);
+  border: 1px solid var(--ee-player-border-subtle);
   border-radius: var(--ee-r-pill);
 }
-.opill .ee-dot {
-  width: 6px;
-  height: 6px;
+.play-chip {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 9px 4px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #fff;
+  background: var(--ee-primary);
+  border-radius: var(--ee-r-pill);
 }
-.cinfo {
-  flex: 1;
-  min-width: 0;
+.pcard-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+}
+.pcard-meta {
   display: flex;
   flex-direction: column;
-  padding: 9px 12px;
+  min-width: 0;
 }
-.cinfo .nm {
-  font-size: var(--ee-fs-card);
-  line-height: var(--ee-lh-card);
+.pcard-meta .nm {
+  font-size: 15px;
+  line-height: 21px;
 }
-.room {
-  display: flex;
+.proom {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
   margin-top: 2px;
   font-size: 12px;
-  line-height: 16px;
   color: var(--ee-muted);
 }
-.bot {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 8px 4px 6px;
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
-  background: var(--ee-field);
-  border: 1px solid var(--ee-line);
-  border-radius: var(--ee-r-sm);
-}
-.chip .app-icon {
-  color: var(--ee-primary-text);
-}
-.off-text {
-  font-size: 12px;
-}
 
-/* 窄一些的桌面窗口：切换摄像头的列表放到下面 */
-@media (max-width: 1100px) {
-  .split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .switcher {
-    position: static;
-    max-height: none;
+@media (max-width: 820px) {
+  .detail-cards {
+    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 599px) {
   .single-stage {
     max-width: none;
   }
-  .cards {
+  .metrics-grid {
     grid-template-columns: 1fr;
   }
 }

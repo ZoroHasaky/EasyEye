@@ -1,42 +1,45 @@
 <script setup lang="ts">
 import ServerPill from './ServerPill.vue'
 
-// 页面标题栏：标题、紧跟标题的筛选或标签（默认插槽）、右侧的操作（actions 插槽）、服务器名称。
-// 手机上默认插槽的内容换到第二行。
+// 移动端与独立页头：在桌面端外壳已有顶部指挥栏，这里按需呈现轻量上下文工具条；
+// 手机端作为页面顶部标题栏，并显示服务器胶囊（compact 时隐藏以便给右侧操作腾出空间）。
 defineProps<{
   title: string
   /** 手机上不显示服务器名称：右侧放了别的东西，放不下 */
   compact?: boolean
+  /** 桌面端隐藏此标题栏（仅在手机端显示） */
+  mobileOnly?: boolean
 }>()
 </script>
 
 <template>
-  <header class="page-head" :class="{ compact }">
+  <header class="page-head" :class="{ compact, 'mobile-only': mobileOnly }">
     <h1>{{ title }}</h1>
     <div v-if="$slots.default" class="lead"><slot /></div>
     <span class="ee-grow" />
     <slot name="actions" />
-    <span v-if="$slots.actions" class="ee-sep" />
     <ServerPill class="server" />
   </header>
 </template>
 
 <style scoped>
-/* 根元素的类名不要和页面里的类名重复：页面的 scoped 样式也会作用到子组件的根元素上 */
 .page-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--ee-s3);
-  min-height: 72px;
+  min-height: 56px;
   padding: 0 var(--ee-s6);
+}
+.page-head.mobile-only {
+  display: none;
 }
 h1 {
   margin: 0 var(--ee-s2) 0 0;
-  font-size: var(--ee-fs-title);
-  line-height: var(--ee-lh-title);
+  font-size: 20px;
+  line-height: 28px;
   font-weight: 600;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.25px;
   white-space: nowrap;
 }
 .lead {
@@ -45,22 +48,33 @@ h1 {
   gap: var(--ee-s2);
   min-width: 0;
 }
+/* 桌面端外壳顶部栏已有服务器状态胶囊，不重复展示 */
+.server {
+  display: none;
+}
 @media (max-width: 599px) {
-  .page-head {
+  .page-head,
+  .page-head.mobile-only {
+    display: flex;
     flex-wrap: wrap;
     row-gap: 0;
-    min-height: 64px;
+    min-height: 56px;
     padding: 0 var(--ee-s4);
+    background: var(--ee-surface);
+    border-bottom: 1px solid var(--ee-line);
   }
   h1 {
-    line-height: 64px;
+    font-size: 20px;
+    line-height: 56px;
   }
   .lead {
     order: 1;
     flex-basis: 100%;
-    padding-bottom: var(--ee-s3);
+    padding-bottom: 10px;
   }
-  .ee-sep,
+  .server {
+    display: inline-flex;
+  }
   .compact .server {
     display: none;
   }

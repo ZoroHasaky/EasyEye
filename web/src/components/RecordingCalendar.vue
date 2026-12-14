@@ -15,6 +15,8 @@ const props = defineProps<{
   /** 今天（家庭时区），之后的日期灰显 */
   today: string
   loading?: boolean
+  /** 桌面左侧常驻栏里的紧凑模式 */
+  compact?: boolean
 }>()
 const emit = defineEmits<{ 'update:month': [string]; select: [string] }>()
 const { t } = useI18n()
@@ -50,20 +52,24 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
 </script>
 
 <template>
-  <div class="cal" data-test="calendar">
+  <div class="cal" :class="{ compact }" data-test="calendar">
     <div class="head">
       <RoundIconButton
         icon="chevron_left"
         :label="t('playback.prevMonth')"
-        :size="32"
+        variant="plain"
+        :size="28"
+        :icon-size="16"
         data-test="prev-month"
         @click="emit('update:month', addMonths(month, -1))"
       />
-      <span class="title">{{ title }}</span>
+      <span class="title ee-tabular">{{ title }}</span>
       <RoundIconButton
         icon="chevron_right"
         :label="t('playback.nextMonth')"
-        :size="32"
+        variant="plain"
+        :size="28"
+        :icon-size="16"
         :disabled="!canNext"
         data-test="next-month"
         @click="emit('update:month', addMonths(month, 1))"
@@ -75,7 +81,7 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
         v-for="c in cells"
         :key="c.key"
         type="button"
-        class="day"
+        class="day ee-tabular"
         :class="{ out: !c.inMonth, has: c.has, sel: c.key === selected, future: c.future }"
         :disabled="!c.has && c.key !== selected"
         :data-test="`day-${c.key}`"
@@ -92,9 +98,10 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .title {
+  font-size: 13px;
   font-weight: 600;
 }
 .grid {
@@ -107,26 +114,33 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   opacity: 0.6;
 }
 .wd {
-  padding: 4px 0;
-  font-size: 12px;
+  padding: 3px 0;
+  font-size: 11px;
   color: var(--ee-muted);
 }
 /* 没有录像的日期是灰的，不能点；有录像的日期下面有一个点 */
 .day {
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   margin: 0 auto;
   padding: 0;
   font: inherit;
+  font-size: 13px;
   font-weight: 500;
   color: var(--ee-muted);
   background: none;
   border: none;
-  border-radius: 50%;
+  border-radius: 9px;
+  transition: background-color 0.12s ease;
+}
+.compact .day {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
 }
 .day:not(.has) {
-  opacity: 0.55;
+  opacity: 0.5;
 }
 .day.has {
   color: var(--ee-text);
@@ -136,7 +150,7 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   content: '';
   position: absolute;
   left: 50%;
-  bottom: 3px;
+  bottom: 2px;
   width: 4px;
   height: 4px;
   margin-left: -2px;
@@ -147,7 +161,7 @@ const canNext = computed(() => props.month < props.today.slice(0, 7))
   background: var(--ee-hover);
 }
 .day.out {
-  opacity: 0.4;
+  opacity: 0.35;
 }
 .day.sel {
   color: var(--ee-on-primary);
