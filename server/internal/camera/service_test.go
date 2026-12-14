@@ -98,6 +98,8 @@ func TestCreateValidation(t *testing.T) {
 		{Input{Name: ptr("a"), MainURL: ptr("http://h/x")}, "mainUrl"},
 		{Input{Name: ptr("a"), MainURL: ptr("rtsp://h/x"), SubURL: ptr("rtsp://127.0.0.1:18554/cam_1_main")}, "subUrl"},
 		{Input{Name: ptr("a"), MainURL: ptr("rtsp://h/x"), RetentionDays: ptr(0)}, "retentionDays"},
+		{Input{Name: ptr("a"), MainURL: ptr("rtsp://h/x"), RecordingsLimit: ptr(int64(1 << 20))}, "recordingsLimitBytes"},
+		{Input{Name: ptr("a"), MainURL: ptr("rtsp://h/x"), RecordingsLimit: ptr(int64(-1))}, "recordingsLimitBytes"},
 		{Input{Name: ptr("a"), MainURL: ptr("rtsp://h/x"), MotionSensitivity: ptr(11)}, "motionSensitivity"},
 		{Input{Name: ptr("a"), MainURL: ptr("rtsp://h/x"), RoomID: ptr(int64(99))}, "roomId"},
 	} {
@@ -129,11 +131,13 @@ func TestUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err = s.Update(ctx, c.ID, Input{Name: ptr("大门"), RoomID: ptr(room.ID), Enabled: ptr(false), RetentionDays: ptr(30)})
+	c, err = s.Update(ctx, c.ID, Input{Name: ptr("大门"), RoomID: ptr(room.ID), Enabled: ptr(false), RetentionDays: ptr(30),
+		RecordingsLimit: ptr(int64(50 << 30))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Name != "大门" || !c.RoomID.Valid || c.RoomID.Int64 != room.ID || c.Enabled != 0 || c.RetentionDays != 30 || c.SubUrl == "" {
+	if c.Name != "大门" || !c.RoomID.Valid || c.RoomID.Int64 != room.ID || c.Enabled != 0 || c.RetentionDays != 30 || c.SubUrl == "" ||
+		c.RecordingsLimitBytes != 50<<30 {
 		t.Fatalf("after update %+v", c)
 	}
 	if _, p, _ := s.Credentials(c); p != "old" {

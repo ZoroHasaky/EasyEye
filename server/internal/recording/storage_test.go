@@ -3,6 +3,7 @@ package recording
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,8 +48,14 @@ func (d *fakeDisk) space(string) (uint64, uint64, error) {
 // addRec 在录像目录中写一个文件并登记为 complete，开始时间为 now 之前 ageHours 小时，时长 15 分钟。
 func (e *env) addRec(t *testing.T, ageHours int, status string) string {
 	t.Helper()
+	return e.addCamRec(t, 1, ageHours, status)
+}
+
+// addCamRec 同 addRec，录像属于摄像头 cam。
+func (e *env) addCamRec(t *testing.T, cam int64, ageHours int, status string) string {
+	t.Helper()
 	start := e.now.Add(-time.Duration(ageHours) * time.Hour)
-	rel := "cam_1_main/" + start.In(time.FixedZone("", 8*3600)).Format("2006-01-02/15-04-05") + "-000000_+0800.mp4"
+	rel := fmt.Sprintf("cam_%d_main/", cam) + start.In(time.FixedZone("", 8*3600)).Format("2006-01-02/15-04-05") + "-000000_+0800.mp4"
 	p := filepath.Join(e.root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
@@ -57,7 +64,7 @@ func (e *env) addRec(t *testing.T, ageHours int, status string) string {
 		t.Fatal(err)
 	}
 	if _, err := e.db.Queries().CreateRecording(context.Background(), store.CreateRecordingParams{
-		CameraID: 1, Path: rel, StartMs: start.UnixMilli(), EndMs: start.Add(15 * time.Minute).UnixMilli(),
+		CameraID: cam, Path: rel, StartMs: start.UnixMilli(), EndMs: start.Add(15 * time.Minute).UnixMilli(),
 		SizeBytes: gb, Status: status, CreatedAt: 1, UpdatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
@@ -271,5 +278,67 @@ func TestFinishDeletingAndUsage(t *testing.T) {
 	// 1 GB / 15 分钟 ≈ 9544 kbps
 	if err != nil || u[1].Bytes != gb || u[1].BitrateKbps < 9000 || u[1].BitrateKbps > 10000 {
 		t.Fatalf("usage %+v %v", u, err)
+	}
+}
+
+// 容量上限：先按摄像头自己的上限删它最旧的录像，再按录像合计的上限删所有摄像头中最旧的；不产生空间不足的提示
+func TestRecordingsLimits(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	q := e.db.Queries()
+	cam2, err := q.CreateCamera(ctx, store.CreateCameraParams{
+		Name: "院子", MainUrl: "rtsp://192.168.1.65/1", RetentionDays: 7, RecordingsLimitBytes: 2 * gb,
+		MotionSensitivity: 5, StreamInfo: "{}", CreatedAt: 1, UpdatedAt: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cam1, cam2Recs []string
+	for h := 10; h >= 1; h-- {
+		cam1 = append(cam1, e.addRec(t, h, StatusComplete)) // 最旧的在前
+		cam2Recs = append(cam2Recs, e.addCamRec(t, cam2, h, StatusComplete))
+	}
+	// 卷很空，不会触发水位
+	d := &fakeDisk{total: 1000 * gb, free: 1000 * gb, root: e.root}
+	s := e.storage(d)
+	s.CheckWatermark(ctx)
+	for i, r := range cam2Recs {
+		if e.exists(r) != (i >= 8) {
+			t.Fatalf("camera 2 file %d: exists=%v (limit 2 GB keeps the newest 2)", i, e.exists(r))
+		}
+	}
+	for _, r := range cam1 {
+		if !e.exists(r) {
+			t.Fatal("camera 1 has no limit, nothing should be deleted")
+		}
+	}
+
+	// 合计上限 7 GB：现在共 12 GB，删掉最旧的 5 个（都是摄像头 1 的，摄像头 2 剩下的更新）
+	if err := s.SetLimit(ctx, 7*gb); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range cam1 {
+		if e.exists(r) != (i >= 5) {
+			t.Fatalf("camera 1 file %d: exists=%v after total limit", i, e.exists(r))
+		}
+	}
+	if !e.exists(cam2Recs[8]) || !e.exists(cam2Recs[9]) {
+		t.Fatal("newer camera 2 recordings deleted")
+	}
+	if s.Alert().Level != "" || s.Paused() {
+		t.Fatalf("limit is not a low-space condition: %+v", s.Alert())
+	}
+	// 保存在数据库中
+	s2 := e.storage(d)
+	if err := s2.Load(ctx); err != nil || s2.Limit() != 7*gb {
+		t.Fatalf("limit not loaded: %d %v", s2.Limit(), err)
+	}
+	// 正在写入的文件不删
+	rec := e.addRec(t, 0, StatusRecording)
+	if err := s.SetLimit(ctx, 1*gb); err != nil {
+		t.Fatal(err)
+	}
+	if !e.exists(rec) {
+		t.Fatal("file being written deleted")
 	}
 }

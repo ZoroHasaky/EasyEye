@@ -18,6 +18,7 @@ function cam(over: Partial<Camera> = {}): Camera {
     recordEnabled: true,
     recordAudio: true,
     retentionDays: 7,
+    recordingsLimitBytes: 0,
     motionEnabled: true,
     motionSensitivity: 5,
     motionMasks: [],

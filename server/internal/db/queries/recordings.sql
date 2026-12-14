@@ -62,6 +62,21 @@ ORDER BY r.start_ms LIMIT sqlc.arg(max_rows);
 SELECT id, path, size_bytes, start_ms FROM recording_segments
 WHERE status IN ('complete', 'damaged') ORDER BY start_ms LIMIT sqlc.arg(max_rows);
 
+-- Oldest finished files of one camera (recordings limit, docs/03 section 6.4).
+-- name: ListOldestCameraRecordings :many
+SELECT id, path, size_bytes, start_ms FROM recording_segments
+WHERE camera_id = sqlc.arg(camera_id) AND status IN ('complete', 'damaged') ORDER BY start_ms LIMIT sqlc.arg(max_rows);
+
+-- Recordings size of cameras with a limit. Deleted cameras keep their last setting.
+-- name: ListLimitedCameraUsage :many
+SELECT c.id AS camera_id, c.recordings_limit_bytes AS limit_bytes, CAST(SUM(r.size_bytes) AS INTEGER) AS bytes
+FROM cameras c JOIN recording_segments r ON r.camera_id = c.id
+WHERE c.recordings_limit_bytes > 0 AND r.status != 'deleting'
+GROUP BY c.id;
+
+-- name: TotalRecordingBytes :one
+SELECT CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) FROM recording_segments WHERE status != 'deleting';
+
 -- name: ListDeletingRecordings :many
 SELECT id, path FROM recording_segments WHERE status = 'deleting';
 

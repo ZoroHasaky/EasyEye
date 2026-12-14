@@ -33,7 +33,10 @@ import kotlinx.serialization.Contextual
  * @param effectiveThresholdBytes 当前生效的阈值，可用空间低于它时开始提前删除最旧的录像
  * @param minThresholdBytes
  * @param maxThresholdBytes 卷容量的一半
+ * @param minLimitBytes
+ * @param maxLimitBytes 卷容量
  * @param thresholdBytes 管理员设置的水位阈值；没有时为自动
+ * @param limitBytes 所有录像合计最多使用的空间；没有时不限制，录像可以用到可用空间低于阈值为止
  */
 @Serializable
 
@@ -54,9 +57,20 @@ data class StorageSettings (
     @SerialName(value = "maxThresholdBytes")
     val maxThresholdBytes: kotlin.Long,
 
+    @SerialName(value = "minLimitBytes")
+    val minLimitBytes: kotlin.Long,
+
+    /* 卷容量 */
+    @SerialName(value = "maxLimitBytes")
+    val maxLimitBytes: kotlin.Long,
+
     /* 管理员设置的水位阈值；没有时为自动 */
     @SerialName(value = "thresholdBytes")
-    val thresholdBytes: kotlin.Long? = null
+    val thresholdBytes: kotlin.Long? = null,
+
+    /* 所有录像合计最多使用的空间；没有时不限制，录像可以用到可用空间低于阈值为止 */
+    @SerialName(value = "limitBytes")
+    val limitBytes: kotlin.Long? = null
 
 ) {
 

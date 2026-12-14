@@ -95,33 +95,66 @@ describe('SystemView', () => {
   })
 })
 
-describe('storage threshold', () => {
+describe('storage settings', () => {
+  const settings = {
+    autoThresholdBytes: 100 * GB,
+    effectiveThresholdBytes: 100 * GB,
+    minThresholdBytes: GB,
+    maxThresholdBytes: 500 * GB,
+    minLimitBytes: GB,
+    maxLimitBytes: 1000 * GB,
+  }
+  const $ = (sel: string) => document.body.querySelector<HTMLElement>(sel)!
+  async function type(sel: string, value: string) {
+    const input = $(sel) as HTMLInputElement
+    input.value = value
+    input.dispatchEvent(new Event('input'))
+    input.dispatchEvent(new Event('blur'))
+    await flushPromises()
+  }
+
   it('lets the admin set a custom threshold', async () => {
-    const settings = {
-      autoThresholdBytes: 100 * GB,
-      effectiveThresholdBytes: 100 * GB,
-      minThresholdBytes: GB,
-      maxThresholdBytes: 500 * GB,
-    }
     const { wrapper, calls } = await mountSystem('admin', status(), {
       'GET /system/storage': () => json(200, settings),
       'PUT /system/storage': () =>
         json(200, { ...settings, thresholdBytes: 5 * GB, effectiveThresholdBytes: 5 * GB }),
     })
-    await wrapper.get('[data-test="change-threshold"]').trigger('click')
+    await wrapper.get('[data-test="change-storage"]').trigger('click')
     await flushPromises()
-    const $ = (sel: string) => document.body.querySelector<HTMLElement>(sel)!
-    expect($('[data-test="threshold-dialog"]').textContent).toContain('自动（当前为 100 GB')
+    expect($('[data-test="storage-dialog"]').textContent).toContain('自动（当前为 100 GB')
     $('[data-test="threshold-custom"] input').click()
     await flushPromises()
-    const input = $('[data-test="threshold-gb"] input') as HTMLInputElement
-    input.value = '5'
-    input.dispatchEvent(new Event('input'))
-    input.dispatchEvent(new Event('blur'))
-    await flushPromises()
-    $('[data-test="threshold-save"]').click()
+    await type('[data-test="threshold-gb"] input', '5')
+    $('[data-test="storage-save"]').click()
     await flushPromises()
     const put = calls.find((c) => c.method === 'PUT')!
-    expect(await put.json()).toEqual({ thresholdBytes: 5 * GB })
+    expect(await put.json()).toEqual({ thresholdBytes: 5 * GB, limitBytes: null })
+  })
+
+  it('lets the admin limit the space recordings use', async () => {
+    const { wrapper, calls } = await mountSystem('admin', status(), {
+      'GET /system/storage': () => json(200, settings),
+      'PUT /system/storage': () => json(200, { ...settings, limitBytes: 200 * GB }),
+    })
+    await wrapper.get('[data-test="change-storage"]').trigger('click')
+    await flushPromises()
+    $('[data-test="limit-custom"] input').click()
+    await flushPromises()
+    // 没有设置过时建议卷容量的 90%
+    expect(($('[data-test="limit-gb"] input') as HTMLInputElement).value).toBe('900')
+    await type('[data-test="limit-gb"] input', '200')
+    $('[data-test="storage-save"]').click()
+    await flushPromises()
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(await put.json()).toEqual({ thresholdBytes: null, limitBytes: 200 * GB })
+  })
+
+  it('shows the configured limit on the storage card', async () => {
+    const body = status()
+    const { wrapper } = await mountSystem(
+      'admin',
+      status({ storage: { ...body.storage, limitBytes: 200 * GB } }),
+    )
+    expect(wrapper.get('[data-test="storage-limit"]').text()).toContain('上限 200 GB')
   })
 })

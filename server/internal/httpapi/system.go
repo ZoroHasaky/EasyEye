@@ -20,6 +20,8 @@ type StorageManager interface {
 	Usage(ctx context.Context) (map[int64]recording.Usage, error)
 	Threshold() uint64
 	SetThreshold(ctx context.Context, bytes uint64) error
+	Limit() uint64
+	SetLimit(ctx context.Context, bytes uint64) error
 }
 
 // cpuSampler 每 5 秒采样一次 CPU 使用率，接口直接返回最近一次的值。
@@ -103,7 +105,11 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 	for _, u := range usage {
 		totalUsed += u.Bytes
 	}
+	limits := map[int64]int64{} // 摄像头自己的录像容量上限
 	for _, c := range cams {
+		if c.RecordingsLimitBytes > 0 {
+			limits[c.ID] = c.RecordingsLimitBytes
+		}
 		if !s.authz.Can(u, authz.View, c.ID) {
 			continue
 		}
@@ -125,27 +131,44 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 
 	if admin {
 		if total, free, err := sysinfo.DiskSpace(s.recordingsDir); err == nil {
-			var set uint64
+			var set, limit uint64
 			if s.storage != nil {
-				set = s.storage.Threshold()
+				set, limit = s.storage.Threshold(), s.storage.Limit()
 			}
 			low, _ := recording.Thresholds(total, set)
 			out.Storage = &StorageStatus{Dir: s.recordingsDir, TotalBytes: int64(total), FreeBytes: int64(free), //nolint:gosec // 磁盘容量不会超过 int64
 				RecordingsBytes: totalUsed, ThresholdBytes: int64(low)} //nolint:gosec // 同上
-			// 录像可用的空间 = 已用 + 可用 - 阈值；按所有录像摄像头的码率之和估算天数（docs/03 §6.3）
+			if limit > 0 {
+				v := int64(limit) //nolint:gosec // 设置时已限制范围
+				out.Storage.LimitBytes = &v
+			}
+			// 录像可用的空间 = 已用 + 可用 - 阈值，不超过录像合计的上限；按所有录像摄像头的码率之和估算天数。
+			// 摄像头有自己的上限时，再按它自己的码率算一次，取较短的（docs/03 §6.3、§6.4）
 			if totalKbps > 0 {
-				avail := float64(totalUsed) + float64(free) - float64(low)
-				days := max(0, avail) / (float64(totalKbps) * 1000 / 8 * 86400)
+				avail := max(0, float64(totalUsed)+float64(free)-float64(low))
+				if limit > 0 {
+					avail = min(avail, float64(limit))
+				}
+				days := avail / bytesPerDay(totalKbps)
 				for i := range out.Cameras {
-					if out.Cameras[i].AverageBitrateKbps != nil {
-						out.Cameras[i].EstimatedDays = &days
+					c := &out.Cameras[i]
+					if c.AverageBitrateKbps == nil {
+						continue
 					}
+					d := days
+					if l, ok := limits[c.Id]; ok && *c.AverageBitrateKbps > 0 {
+						d = min(d, float64(l)/bytesPerDay(*c.AverageBitrateKbps))
+					}
+					c.EstimatedDays = &d
 				}
 			}
 		}
 	}
 	return GetSystemStatus200JSONResponse(out), nil
 }
+
+// bytesPerDay 是码率为 kbps 时一天录像的字节数。
+func bytesPerDay(kbps int) float64 { return float64(kbps) * 1000 / 8 * 86400 }
 
 // GetStorageSettings 返回录像存储的设置（docs/03 §6.2）。
 func (s *Server) GetStorageSettings(ctx context.Context, _ GetStorageSettingsRequestObject) (GetStorageSettingsResponseObject, error) {
@@ -157,24 +180,29 @@ func (s *Server) GetStorageSettings(ctx context.Context, _ GetStorageSettingsReq
 }
 
 func (s *Server) storageSettings(total uint64) StorageSettings {
-	var set uint64
+	var set, limit uint64
 	if s.storage != nil {
-		set = s.storage.Threshold()
+		set, limit = s.storage.Threshold(), s.storage.Limit()
 	}
 	auto, _ := recording.Thresholds(total, 0)
 	eff, _ := recording.Thresholds(total, set)
 	out := StorageSettings{
 		AutoThresholdBytes: int64(auto), EffectiveThresholdBytes: int64(eff), //nolint:gosec // 磁盘容量不会超过 int64
 		MinThresholdBytes: recording.MinThreshold, MaxThresholdBytes: int64(total / 2), //nolint:gosec // 同上
+		MinLimitBytes: recording.MinLimit, MaxLimitBytes: int64(total), //nolint:gosec // 同上
 	}
 	if set > 0 {
 		v := int64(set) //nolint:gosec // 设置时已限制范围
 		out.ThresholdBytes = &v
 	}
+	if limit > 0 {
+		v := int64(limit) //nolint:gosec // 同上
+		out.LimitBytes = &v
+	}
 	return out
 }
 
-// UpdateStorageSettings 修改水位阈值。thresholdBytes 为 null 时恢复自动。
+// UpdateStorageSettings 修改水位阈值和录像合计的容量上限。thresholdBytes 为 null 时恢复自动，limitBytes 为 null 时不限制。
 func (s *Server) UpdateStorageSettings(ctx context.Context, req UpdateStorageSettingsRequestObject) (UpdateStorageSettingsResponseObject, error) {
 	if s.storage == nil {
 		return nil, apierr.Internal(errors.New("storage manager not configured"))
@@ -191,6 +219,19 @@ func (s *Server) UpdateStorageSettings(ctx context.Context, req UpdateStorageSet
 			})
 		}
 		v = uint64(*t)
+	}
+	var limit uint64
+	if l := req.Body.LimitBytes; l != nil {
+		if *l < recording.MinLimit || uint64(*l) > total {
+			return nil, apierr.BadRequest("limitBytes out of range").WithDetails(map[string]any{
+				"field": "limitBytes", "min": recording.MinLimit, "max": total,
+			})
+		}
+		limit = uint64(*l)
+	}
+	// 先保存上限：两次检查中，第二次按新的阈值和上限
+	if err := s.storage.SetLimit(ctx, limit); err != nil {
+		return nil, err
 	}
 	if err := s.storage.SetThreshold(ctx, v); err != nil {
 		return nil, err

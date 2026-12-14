@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -25,6 +26,10 @@ const (
 	SettingStorageThreshold = "storage.threshold_bytes"
 	// MinThreshold 是阈值的下限：再低的话 MediaMTX 写满磁盘前来不及删除
 	MinThreshold = 1 * gb
+	// SettingStorageLimit 是所有录像合计的容量上限（字节），没有设置或为 0 时不限制（docs/03 §6.4）
+	SettingStorageLimit = "storage.limit_bytes"
+	// MinLimit 是容量上限的下限
+	MinLimit = 1 * gb
 )
 
 // DiskFunc 返回目录所在卷的总容量和可用空间（sysinfo.DiskSpace）。
@@ -44,6 +49,7 @@ type Storage struct {
 	paused    bool
 	lastAlert Alert
 	threshold uint64 // 管理员设置的阈值，0 表示自动
+	limit     uint64 // 录像合计的容量上限，0 表示不限制
 }
 
 // Alert 是存储相关的提示，显示在系统状态页（并通过 WebSocket 推送，M1-S8）。
@@ -69,10 +75,34 @@ func (s *Storage) Load(ctx context.Context) error {
 	if err := s.db.GetSetting(ctx, SettingStorageThreshold, &th); err != nil && !errors.Is(err, db.ErrNotFound) {
 		return err
 	}
+	var limit uint64
+	if err := s.db.GetSetting(ctx, SettingStorageLimit, &limit); err != nil && !errors.Is(err, db.ErrNotFound) {
+		return err
+	}
 	s.mu.Lock()
 	s.paused = p
 	s.threshold = th
+	s.limit = limit
 	s.mu.Unlock()
+	return nil
+}
+
+// Limit 返回录像合计的容量上限，0 表示不限制。
+func (s *Storage) Limit() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.limit
+}
+
+// SetLimit 保存录像合计的容量上限（字节），0 表示不限制。立即按新上限检查一次。
+func (s *Storage) SetLimit(ctx context.Context, bytes uint64) error {
+	if err := s.db.PutSetting(ctx, SettingStorageLimit, bytes); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.limit = bytes
+	s.mu.Unlock()
+	s.CheckWatermark(ctx)
 	return nil
 }
 
@@ -181,9 +211,10 @@ func (s *Storage) ApplyRetention(ctx context.Context) int {
 	return total
 }
 
-// CheckWatermark 检查录像卷的可用空间，低于阈值时从最旧的录像开始删除（docs/03 §6.2）。
+// CheckWatermark 先按容量上限清理（docs/03 §6.4），再检查录像卷的可用空间，低于阈值时从最旧的录像开始删除（§6.2）。
 // 已经没有可删的录像、可用空间仍低于 2 GB（小容量卷上为阈值）时暂停录像；空间恢复到阈值以上后继续。
 func (s *Storage) CheckWatermark(ctx context.Context) {
+	s.applyLimits(ctx)
 	total, free, err := s.disk(s.root)
 	if err != nil {
 		s.log.Warn("watermark: disk space", "dir", s.root, "err", err)
@@ -247,6 +278,76 @@ func (s *Storage) CheckWatermark(ctx context.Context) {
 		s.setPaused(ctx, false)
 		s.setAlert(Alert{})
 	}
+}
+
+// applyLimits 删除超出容量上限的录像：先按每个摄像头的上限，再按所有录像合计的上限，都从最旧的开始删。
+// 上限是管理员主动设置的，按上限删除不算空间不足，不产生提示。正在写入的文件不删除，所以可能暂时超出一个文件的大小。
+func (s *Storage) applyLimits(ctx context.Context) {
+	q := s.db.Queries()
+	cams, err := q.ListLimitedCameraUsage(ctx)
+	if err != nil {
+		s.log.Warn("limit: camera usage", "err", err)
+		return
+	}
+	for _, c := range cams {
+		over := c.Bytes - c.LimitBytes
+		if over <= 0 {
+			continue
+		}
+		n := s.trim(ctx, over, func() ([]store.ListOldestRecordingsRow, error) {
+			rows, err := q.ListOldestCameraRecordings(ctx, store.ListOldestCameraRecordingsParams{CameraID: c.CameraID, MaxRows: deleteBatch})
+			out := make([]store.ListOldestRecordingsRow, len(rows))
+			for i, r := range rows {
+				out[i] = store.ListOldestRecordingsRow(r)
+			}
+			return out, err
+		})
+		if n > 0 {
+			s.log.Info("camera recordings limit reached; oldest recordings deleted", "camera", c.CameraID, "files", n, "limit", c.LimitBytes)
+		}
+	}
+	limit := s.Limit()
+	if limit == 0 {
+		return
+	}
+	used, err := q.TotalRecordingBytes(ctx)
+	if err != nil {
+		s.log.Warn("limit: total usage", "err", err)
+		return
+	}
+	if over := used - int64(min(limit, math.MaxInt64)); over > 0 { //nolint:gosec // 已限制在 int64 范围内
+		n := s.trim(ctx, over, func() ([]store.ListOldestRecordingsRow, error) { return q.ListOldestRecordings(ctx, deleteBatch) })
+		if n > 0 {
+			s.log.Info("recordings limit reached; oldest recordings deleted", "files", n, "limit", limit)
+		}
+	}
+}
+
+// trim 按 list 给出的顺序删除录像，直到删掉的大小达到 over 字节，返回删除的文件数。
+func (s *Storage) trim(ctx context.Context, over int64, list func() ([]store.ListOldestRecordingsRow, error)) int {
+	deleted := 0
+	for over > 0 && ctx.Err() == nil {
+		rows, err := list()
+		if err != nil {
+			s.log.Warn("limit: list", "err", err)
+			break
+		}
+		progress := false
+		for _, r := range rows {
+			if over <= 0 {
+				break
+			}
+			if s.remove(ctx, r.ID, r.Path) {
+				deleted++
+				progress = true
+				over -= max(0, r.SizeBytes)
+			}
+		}
+		if !progress {
+			break
+		}
+	}
+	return deleted
 }
 
 func (s *Storage) setAlert(a Alert) {

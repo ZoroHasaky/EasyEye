@@ -266,7 +266,16 @@ export function naiveOverrides(theme: ThemeName): GlobalThemeOverrides {
       buttonColor: '#fff',
     },
     Checkbox: { borderRadius: '5px', border, checkMarkColor: onPrimary },
-    Radio: { buttonBorderRadius: t('r-md'), buttonTextColorActive: onPrimary },
+    // 按钮式单选：选中的一格是卡片底色、主色描边和主色文字（与分段控件一致）。
+    // 不能用 on-primary 的白字：浅色主题里选中格的底色也是白色，文字就看不见了
+    Radio: {
+      buttonBorderRadius: t('r-md'),
+      buttonColor: surface,
+      buttonColorActive: surface,
+      buttonTextColorActive: t('primary-text'),
+      buttonTextColorHover: t('primary-text'),
+      buttonBorderColorActive: primary,
+    },
     Steps: { indicatorTextColorProcess: onPrimary },
     Form: {
       labelFontSizeTopMedium: '13px',

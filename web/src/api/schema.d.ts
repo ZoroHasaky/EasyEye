@@ -56,8 +56,8 @@ export interface paths {
         get: operations["getStorageSettings"];
         /**
          * 修改录像存储设置（管理员）
-         * @description 修改后立即按新阈值检查一次水位（docs/03 §6.2）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes]
-         *     时返回 bad_request（details.field = thresholdBytes，details.min、details.max）。
+         * @description 修改后立即按新设置检查一次（docs/03 §6.2、§6.4）。thresholdBytes 超出 [minThresholdBytes, maxThresholdBytes]、
+         *     limitBytes 超出 [minLimitBytes, maxLimitBytes] 时返回 bad_request（details.field 为字段名，details.min、details.max）。
          */
         put: operations["updateStorageSettings"];
         post?: never;
@@ -966,6 +966,18 @@ export interface components {
              * @description 卷容量的一半
              */
             maxThresholdBytes: number;
+            /**
+             * Format: int64
+             * @description 所有录像合计最多使用的空间；没有时不限制，录像可以用到可用空间低于阈值为止
+             */
+            limitBytes?: number;
+            /** Format: int64 */
+            minLimitBytes: number;
+            /**
+             * Format: int64
+             * @description 卷容量
+             */
+            maxLimitBytes: number;
         };
         StorageSettingsInput: {
             /**
@@ -973,6 +985,11 @@ export interface components {
              * @description 水位阈值（字节）；null 表示恢复自动
              */
             thresholdBytes: number | null;
+            /**
+             * Format: int64
+             * @description 录像合计的容量上限（字节）；null 或不传表示不限制
+             */
+            limitBytes?: number | null;
         };
         MemoryUsage: {
             /** Format: int64 */
@@ -998,6 +1015,11 @@ export interface components {
              * @description 可用空间低于这个值时开始提前删除最旧的录像
              */
             thresholdBytes: number;
+            /**
+             * Format: int64
+             * @description 录像合计的容量上限；没有时不限制
+             */
+            limitBytes?: number;
         };
         StorageAlert: {
             /**
@@ -1030,8 +1052,9 @@ export interface components {
             averageBitrateKbps?: number;
             /**
              * Format: double
-             * @description 按当前码率估算，录像卷还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
-             *     录像可用的空间（已用 + 可用 - 阈值）计算；比保留天数短时界面提示。
+             * @description 按当前码率估算，录像还能保留的天数（管理员可见，docs/03 §6.3）。按所有摄像头的码率之和和
+             *     录像可用的空间（已用 + 可用 - 阈值，设置了录像合计的容量上限时不超过上限）计算；
+             *     摄像头设置了自己的容量上限时，还不超过“上限 ÷ 它的码率”。比保留天数短时界面提示。
              */
             estimatedDays?: number;
         };
@@ -1338,6 +1361,11 @@ export interface components {
             /** @description 录像时是否录制声音 */
             recordAudio: boolean;
             retentionDays: number;
+            /**
+             * Format: int64
+             * @description 这个摄像头的录像最多使用的空间，0 表示不限制。超过时提前删除它最旧的录像（docs/03 §6.4）
+             */
+            recordingsLimitBytes: number;
             motionEnabled: boolean;
             motionSensitivity: number;
             /** @description 屏蔽区域，见 setMotionMasks */
@@ -1403,6 +1431,11 @@ export interface components {
             recordAudio?: boolean;
             /** @description 新建时默认 7 */
             retentionDays?: number;
+            /**
+             * Format: int64
+             * @description 录像容量上限（字节），0 表示不限制，否则至少 1 GB。新建时默认 0
+             */
+            recordingsLimitBytes?: number;
             motionEnabled?: boolean;
             /** @description 新建时默认 5 */
             motionSensitivity?: number;

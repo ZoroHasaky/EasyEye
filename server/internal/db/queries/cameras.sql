@@ -13,14 +13,15 @@ SELECT CAST(COALESCE(MAX(sort), -1) AS INTEGER) FROM cameras WHERE deleted_at IS
 -- The password is encrypted with the camera id as associated data, so it is set by SetCameraPassword after insert.
 -- name: CreateCamera :one
 INSERT INTO cameras (name, room_id, sort, enabled, main_url, sub_url, username, onvif_port, brand, model, record_enabled,
-                     record_audio, retention_days, motion_enabled, motion_sensitivity, stream_info, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     record_audio, retention_days, recordings_limit_bytes, motion_enabled, motion_sensitivity, stream_info, created_at,
+                     updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: UpdateCamera :exec
 UPDATE cameras
 SET name = ?, room_id = ?, enabled = ?, main_url = ?, sub_url = ?, username = ?, onvif_port = ?, brand = ?, model = ?, record_enabled = ?,
-    record_audio = ?, retention_days = ?, motion_enabled = ?, motion_sensitivity = ?, stream_info = ?, updated_at = ?
+    record_audio = ?, retention_days = ?, recordings_limit_bytes = ?, motion_enabled = ?, motion_sensitivity = ?, stream_info = ?, updated_at = ?
 WHERE id = ? AND deleted_at IS NULL;
 
 -- name: SetCameraPassword :exec

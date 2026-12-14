@@ -16,7 +16,7 @@ func (s *Server) toCamera(c store.Camera, admin bool) Camera {
 	out := Camera{
 		Id: c.ID, Name: c.Name, RoomId: c.RoomID.Int64, Sort: int(c.Sort), Enabled: c.Enabled == 1,
 		RecordEnabled: c.RecordEnabled == 1, RecordAudio: c.RecordAudio == 1, RetentionDays: int(c.RetentionDays),
-		MotionEnabled: c.MotionEnabled == 1, MotionSensitivity: int(c.MotionSensitivity),
+		RecordingsLimitBytes: c.RecordingsLimitBytes, MotionEnabled: c.MotionEnabled == 1, MotionSensitivity: int(c.MotionSensitivity),
 		MotionMasks: toMasks(motion.ParseMasks(c.MotionMasks)),
 		StreamInfo:  toCameraStreamInfo(camera.ParseStoredInfo(c.StreamInfo)),
 	}
@@ -102,7 +102,7 @@ func toInput(in *CameraInput) camera.Input {
 	return camera.Input{
 		Name: in.Name, RoomID: in.RoomId, MainURL: in.MainUrl, SubURL: in.SubUrl, Username: in.Username,
 		Password: in.Password, Enabled: in.Enabled, RecordEnabled: in.RecordEnabled, RecordAudio: in.RecordAudio,
-		RetentionDays: in.RetentionDays, MotionEnabled: in.MotionEnabled, MotionSensitivity: in.MotionSensitivity,
+		RetentionDays: in.RetentionDays, RecordingsLimit: in.RecordingsLimitBytes, MotionEnabled: in.MotionEnabled, MotionSensitivity: in.MotionSensitivity,
 		OnvifPort: in.OnvifPort, Brand: in.Brand, Model: in.Model,
 	}
 }

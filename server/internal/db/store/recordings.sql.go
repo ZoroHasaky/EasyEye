@@ -266,6 +266,89 @@ func (q *Queries) ListExpiredRecordings(ctx context.Context, arg ListExpiredReco
 	return items, nil
 }
 
+const listLimitedCameraUsage = `-- name: ListLimitedCameraUsage :many
+SELECT c.id AS camera_id, c.recordings_limit_bytes AS limit_bytes, CAST(SUM(r.size_bytes) AS INTEGER) AS bytes
+FROM cameras c JOIN recording_segments r ON r.camera_id = c.id
+WHERE c.recordings_limit_bytes > 0 AND r.status != 'deleting'
+GROUP BY c.id
+`
+
+type ListLimitedCameraUsageRow struct {
+	CameraID   int64
+	LimitBytes int64
+	Bytes      int64
+}
+
+// Recordings size of cameras with a limit. Deleted cameras keep their last setting.
+func (q *Queries) ListLimitedCameraUsage(ctx context.Context) ([]ListLimitedCameraUsageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLimitedCameraUsage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLimitedCameraUsageRow{}
+	for rows.Next() {
+		var i ListLimitedCameraUsageRow
+		if err := rows.Scan(&i.CameraID, &i.LimitBytes, &i.Bytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOldestCameraRecordings = `-- name: ListOldestCameraRecordings :many
+SELECT id, path, size_bytes, start_ms FROM recording_segments
+WHERE camera_id = ?1 AND status IN ('complete', 'damaged') ORDER BY start_ms LIMIT ?2
+`
+
+type ListOldestCameraRecordingsParams struct {
+	CameraID int64
+	MaxRows  int64
+}
+
+type ListOldestCameraRecordingsRow struct {
+	ID        int64
+	Path      string
+	SizeBytes int64
+	StartMs   int64
+}
+
+// Oldest finished files of one camera (recordings limit, docs/03 section 6.4).
+func (q *Queries) ListOldestCameraRecordings(ctx context.Context, arg ListOldestCameraRecordingsParams) ([]ListOldestCameraRecordingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOldestCameraRecordings, arg.CameraID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOldestCameraRecordingsRow{}
+	for rows.Next() {
+		var i ListOldestCameraRecordingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.SizeBytes,
+			&i.StartMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOldestRecordings = `-- name: ListOldestRecordings :many
 SELECT id, path, size_bytes, start_ms FROM recording_segments
 WHERE status IN ('complete', 'damaged') ORDER BY start_ms LIMIT ?1
@@ -504,6 +587,17 @@ type ReopenRecordingParams struct {
 func (q *Queries) ReopenRecording(ctx context.Context, arg ReopenRecordingParams) error {
 	_, err := q.db.ExecContext(ctx, reopenRecording, arg.UpdatedAt, arg.ID)
 	return err
+}
+
+const totalRecordingBytes = `-- name: TotalRecordingBytes :one
+SELECT CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) FROM recording_segments WHERE status != 'deleting'
+`
+
+func (q *Queries) TotalRecordingBytes(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, totalRecordingBytes)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const updateRecordingProgress = `-- name: UpdateRecordingProgress :exec

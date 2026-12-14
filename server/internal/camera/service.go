@@ -24,6 +24,9 @@ const (
 	maxNameLen     = 32
 	maxRoomNameLen = 16
 	probeCacheTTL  = 10 * time.Minute
+	// 录像容量上限的范围（docs/03 §6.4）
+	MinRecordingsLimit = 1 << 30
+	MaxRecordingsLimit = 1 << 50
 )
 
 var (
@@ -59,11 +62,13 @@ type Input struct {
 	SubURL   *string // 空字符串表示没有子码流
 	Username *string
 	// Password 为 nil 表示不修改，空字符串表示清除
-	Password          *string
-	Enabled           *bool
-	RecordEnabled     *bool
-	RecordAudio       *bool
-	RetentionDays     *int
+	Password      *string
+	Enabled       *bool
+	RecordEnabled *bool
+	RecordAudio   *bool
+	RetentionDays *int
+	// RecordingsLimit 是录像容量上限（字节），0 表示不限制
+	RecordingsLimit   *int64
 	MotionEnabled     *bool
 	MotionSensitivity *int
 	// OnvifPort、Brand、Model 来自 ONVIF 探测（POST /onvif/probe），用于截图（GetSnapshotUri）和兼容性统计。
@@ -270,6 +275,12 @@ func (s *Service) settings(ctx context.Context, in Input, base store.UpdateCamer
 		}
 		p.RetentionDays = int64(*in.RetentionDays)
 	}
+	if in.RecordingsLimit != nil {
+		if v := *in.RecordingsLimit; v != 0 && (v < MinRecordingsLimit || v > MaxRecordingsLimit) {
+			return p, fieldError("recordingsLimitBytes", "recordingsLimitBytes must be 0 or 1 GB-1 PB")
+		}
+		p.RecordingsLimitBytes = *in.RecordingsLimit
+	}
 	if in.MotionSensitivity != nil {
 		if *in.MotionSensitivity < 1 || *in.MotionSensitivity > 10 {
 			return p, fieldError("motionSensitivity", "motionSensitivity must be 1-10")
@@ -326,7 +337,7 @@ func (s *Service) Create(ctx context.Context, in Input) (store.Camera, error) {
 			MainUrl: r.main.String(), SubUrl: r.sub.String(), Username: r.username,
 			OnvifPort: p.OnvifPort, Brand: p.Brand, Model: p.Model,
 			RecordEnabled: p.RecordEnabled, RecordAudio: p.RecordAudio, RetentionDays: p.RetentionDays,
-			MotionEnabled: p.MotionEnabled, MotionSensitivity: p.MotionSensitivity,
+			RecordingsLimitBytes: p.RecordingsLimitBytes, MotionEnabled: p.MotionEnabled, MotionSensitivity: p.MotionSensitivity,
 			StreamInfo: info, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
 		})
 		if err != nil {
@@ -362,7 +373,8 @@ func (s *Service) Update(ctx context.Context, id int64, in Input) (store.Camera,
 	}
 	p, err := s.settings(ctx, in, store.UpdateCameraParams{
 		Name: old.Name, RoomID: old.RoomID, Enabled: old.Enabled, RecordEnabled: old.RecordEnabled,
-		RecordAudio: old.RecordAudio, RetentionDays: old.RetentionDays, MotionEnabled: old.MotionEnabled,
+		RecordAudio: old.RecordAudio, RetentionDays: old.RetentionDays, RecordingsLimitBytes: old.RecordingsLimitBytes,
+		MotionEnabled:     old.MotionEnabled,
 		MotionSensitivity: old.MotionSensitivity, OnvifPort: old.OnvifPort, Brand: old.Brand, Model: old.Model,
 	})
 	if err != nil {

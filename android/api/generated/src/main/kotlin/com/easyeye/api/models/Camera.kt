@@ -40,6 +40,7 @@ import kotlinx.serialization.Contextual
  * @param recordEnabled
  * @param recordAudio 录像时是否录制声音
  * @param retentionDays
+ * @param recordingsLimitBytes 这个摄像头的录像最多使用的空间，0 表示不限制。超过时提前删除它最旧的录像（docs/03 §6.4）
  * @param motionEnabled
  * @param motionSensitivity
  * @param motionMasks 屏蔽区域，见 setMotionMasks
@@ -83,6 +84,10 @@ data class Camera (
 
     @SerialName(value = "retentionDays")
     val retentionDays: kotlin.Int,
+
+    /* 这个摄像头的录像最多使用的空间，0 表示不限制。超过时提前删除它最旧的录像（docs/03 §6.4） */
+    @SerialName(value = "recordingsLimitBytes")
+    val recordingsLimitBytes: kotlin.Long,
 
     @SerialName(value = "motionEnabled")
     val motionEnabled: kotlin.Boolean,
