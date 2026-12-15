@@ -25,6 +25,9 @@ const (
 	reconcileInterval = 10 * time.Minute
 	// staleAfter：没有被跟踪、超过这么久没有修改的文件，视为 MediaMTX 已不再写入
 	staleAfter = time.Minute
+	// trackedStaleAfter：跟踪中的文件超过这么久没有变长，视为 MediaMTX 已不再写入。MediaMTX 每秒写一个片段，
+	// 摄像头断流时约 10 秒后结束这个文件
+	trackedStaleAfter = 2 * time.Minute
 )
 
 const (
@@ -45,12 +48,16 @@ type Indexer struct {
 
 	mu      sync.Mutex
 	tracked map[string]*tracker // 键是相对路径
+	// early 记下 segment-complete 先于 segment-create 到达的文件和到达的时刻。不到 1 秒的文件（例如刚开始录就因为
+	// 改了设置而重来）两个钩子几乎同时启动，顺序不定；之后到达的 segment-create 不能再把它当作正在写入，
+	// 否则它一直停在 recording，回放到它就以为后面没有录像了
+	early map[string]time.Time
 	// started 在第一次对账后置为 true。第一次对账在 MediaMTX 启动之前，不会有文件正在写入
 	started bool
 }
 
 func NewIndexer(d *db.DB, root string, log *slog.Logger) *Indexer {
-	return &Indexer{db: d, root: root, log: log, now: time.Now, tracked: map[string]*tracker{}}
+	return &Indexer{db: d, root: root, log: log, now: time.Now, tracked: map[string]*tracker{}, early: map[string]time.Time{}}
 }
 
 // tracker 跟踪一个正在写入的文件。已解析的片段只保留切分点和时长，不保留每一帧。
@@ -68,6 +75,7 @@ type tracker struct {
 	initHash  []byte
 	size      int64
 	lastSaved time.Time
+	grewAt    time.Time // 最近一次发现文件变长的时刻
 }
 
 // rel 把 MediaMTX 给出的绝对路径换成相对录像目录的路径。不在录像目录下的返回错误。
@@ -95,6 +103,12 @@ func (x *Indexer) SegmentCreated(ctx context.Context, absPath string) {
 	if _, ok := x.tracked[rel]; ok {
 		return
 	}
+	if at, ok := x.early[rel]; ok {
+		delete(x.early, rel)
+		if x.now().Sub(at) < staleAfter {
+			return // segment-complete 已经先到了，文件已经写完
+		}
+	}
 	now := x.now().UnixMilli()
 	id, err := x.db.Queries().CreateRecording(ctx, store.CreateRecordingParams{
 		CameraID: camID, Path: rel, StartMs: start.UnixMilli(), EndMs: start.UnixMilli(),
@@ -115,7 +129,7 @@ func (x *Indexer) SegmentCreated(ctx context.Context, absPath string) {
 		}
 		id = row.ID
 	}
-	x.tracked[rel] = &tracker{id: id, rel: rel, start: start}
+	x.tracked[rel] = &tracker{id: id, rel: rel, start: start, grewAt: x.now()}
 	x.log.Debug("recording started", "camera", camID, "file", rel)
 }
 
@@ -133,8 +147,15 @@ func (x *Indexer) SegmentCompleted(ctx context.Context, absPath string) {
 	defer x.mu.Unlock()
 	t, ok := x.tracked[rel]
 	if !ok {
-		// 没收到 segment-create（例如服务刚启动），按对账的方式补录
+		// 没收到 segment-create（例如服务刚启动），或者它还没到（见 early），按对账的方式补录
 		x.indexWholeLocked(ctx, rel)
+		now := x.now()
+		for p, at := range x.early {
+			if now.Sub(at) >= staleAfter {
+				delete(x.early, p)
+			}
+		}
+		x.early[rel] = now
 		return
 	}
 	delete(x.tracked, rel)
@@ -208,6 +229,9 @@ func (x *Indexer) advance(t *tracker) error {
 				t.cuts = append(t.cuts, Cut{DTS: s.DTS, Offset: p.Offset})
 			}
 		}
+	}
+	if pos := t.sc.Pos(); pos > t.size {
+		t.grewAt = x.now()
 	}
 	t.size = t.sc.Pos()
 	return nil
@@ -311,6 +335,7 @@ func (x *Indexer) indexWholeLocked(ctx context.Context, rel string) {
 
 // Reconcile 扫描录像目录并与索引比对（docs/03 §4.3）。第一次调用应在 MediaMTX 启动之前。
 func (x *Indexer) Reconcile(ctx context.Context) error {
+	x.finishStale(ctx)
 	rows, err := x.db.Queries().ListRecordingFiles(ctx)
 	if err != nil {
 		return err
@@ -389,6 +414,21 @@ func (x *Indexer) Reconcile(ctx context.Context) error {
 		x.log.Info("recordings reconciled", "added", added, "finished", finished, "removed", removed)
 	}
 	return nil
+}
+
+// finishStale 给跟踪中、超过 trackedStaleAfter 没有变长的文件收尾：MediaMTX 已不再写入，segment-complete 丢了
+// 或者先到了（见 Indexer.early）。不收尾的话文件一直停在 recording，回放到它就以为后面没有录像了。
+func (x *Indexer) finishStale(ctx context.Context) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for rel, t := range x.tracked {
+		if x.now().Sub(t.grewAt) < trackedStaleAfter {
+			continue
+		}
+		delete(x.tracked, rel)
+		x.finishLocked(ctx, t)
+		x.log.Warn("recording stopped growing without segment-complete; finished", "file", rel)
+	}
 }
 
 func readInit(path string, n int64) ([]byte, error) {

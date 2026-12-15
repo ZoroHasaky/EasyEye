@@ -23,6 +23,27 @@ func (q *Queries) CloseOpenMotionEvents(ctx context.Context) (int64, error) {
 	return result.RowsAffected()
 }
 
+const createFinishedMotionEvent = `-- name: CreateFinishedMotionEvent :exec
+INSERT INTO motion_events (camera_id, start_ms, end_ms, peak_score) VALUES (?, ?, ?, ?)
+`
+
+type CreateFinishedMotionEventParams struct {
+	CameraID  int64
+	StartMs   int64
+	EndMs     sql.NullInt64
+	PeakScore float64
+}
+
+func (q *Queries) CreateFinishedMotionEvent(ctx context.Context, arg CreateFinishedMotionEventParams) error {
+	_, err := q.db.ExecContext(ctx, createFinishedMotionEvent,
+		arg.CameraID,
+		arg.StartMs,
+		arg.EndMs,
+		arg.PeakScore,
+	)
+	return err
+}
+
 const createMotionEvent = `-- name: CreateMotionEvent :one
 
 INSERT INTO motion_events (camera_id, start_ms, peak_score) VALUES (?, ?, ?) RETURNING id
@@ -150,6 +171,48 @@ func (q *Queries) ListMotionEvents(ctx context.Context, arg ListMotionEventsPara
 	return items, nil
 }
 
+const listMotionEventsCovering = `-- name: ListMotionEventsCovering :many
+SELECT id, camera_id, start_ms, end_ms, peak_score FROM motion_events
+WHERE camera_id = ?1 AND start_ms < ?2
+  AND (end_ms IS NULL OR end_ms > CAST(?3 AS INTEGER))
+`
+
+type ListMotionEventsCoveringParams struct {
+	CameraID int64
+	FromMs   int64
+	ToMs     int64
+}
+
+// Events starting before it and ending after it (or still going on) are split: the part before becomes a new event.
+func (q *Queries) ListMotionEventsCovering(ctx context.Context, arg ListMotionEventsCoveringParams) ([]MotionEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listMotionEventsCovering, arg.CameraID, arg.FromMs, arg.ToMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MotionEvent{}
+	for rows.Next() {
+		var i MotionEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.CameraID,
+			&i.StartMs,
+			&i.EndMs,
+			&i.PeakScore,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const motionEventsAfter = `-- name: MotionEventsAfter :many
 SELECT id, camera_id, start_ms, end_ms, peak_score FROM motion_events WHERE camera_id = ?1 AND start_ms > ?2
 ORDER BY start_ms LIMIT ?3
@@ -230,6 +293,20 @@ func (q *Queries) MotionEventsBefore(ctx context.Context, arg MotionEventsBefore
 		return nil, err
 	}
 	return items, nil
+}
+
+const setMotionEventStart = `-- name: SetMotionEventStart :exec
+UPDATE motion_events SET start_ms = ? WHERE id = ?
+`
+
+type SetMotionEventStartParams struct {
+	StartMs int64
+	ID      int64
+}
+
+func (q *Queries) SetMotionEventStart(ctx context.Context, arg SetMotionEventStartParams) error {
+	_, err := q.db.ExecContext(ctx, setMotionEventStart, arg.StartMs, arg.ID)
+	return err
 }
 
 const trimMotionEventsEnd = `-- name: TrimMotionEventsEnd :execrows
