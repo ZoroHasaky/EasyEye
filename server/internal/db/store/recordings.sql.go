@@ -9,6 +9,17 @@ import (
 	"context"
 )
 
+const countRecordingsInProgress = `-- name: CountRecordingsInProgress :one
+SELECT COUNT(*) FROM recording_segments WHERE camera_id = ? AND status = 'recording'
+`
+
+func (q *Queries) CountRecordingsInProgress(ctx context.Context, cameraID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRecordingsInProgress, cameraID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createRecording = `-- name: CreateRecording :one
 
 INSERT INTO recording_segments (camera_id, path, start_ms, end_ms, size_bytes, status, init_hash, cut_index, created_at, updated_at)
@@ -194,6 +205,58 @@ func (q *Queries) LastRecordingBefore(ctx context.Context, arg LastRecordingBefo
 	return i, err
 }
 
+const listCameraRecordingFiles = `-- name: ListCameraRecordingFiles :many
+SELECT id, start_ms, end_ms, size_bytes, status FROM recording_segments
+WHERE camera_id = ?1 AND status != 'deleting'
+  AND start_ms < ?2 AND (end_ms > ?3 OR start_ms >= ?3)
+ORDER BY start_ms
+`
+
+type ListCameraRecordingFilesParams struct {
+	CameraID int64
+	ToMs     int64
+	FromMs   int64
+}
+
+type ListCameraRecordingFilesRow struct {
+	ID        int64
+	StartMs   int64
+	EndMs     int64
+	SizeBytes int64
+	Status    string
+}
+
+// Files of one camera overlapping [from, to) for choosing what to delete (docs/03 section 6.5), oldest first.
+// Files that have no duration yet count when they start inside the range.
+func (q *Queries) ListCameraRecordingFiles(ctx context.Context, arg ListCameraRecordingFilesParams) ([]ListCameraRecordingFilesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCameraRecordingFiles, arg.CameraID, arg.ToMs, arg.FromMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCameraRecordingFilesRow{}
+	for rows.Next() {
+		var i ListCameraRecordingFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartMs,
+			&i.EndMs,
+			&i.SizeBytes,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDeletingRecordings = `-- name: ListDeletingRecordings :many
 SELECT id, path FROM recording_segments WHERE status = 'deleting'
 `
@@ -304,7 +367,7 @@ func (q *Queries) ListLimitedCameraUsage(ctx context.Context) ([]ListLimitedCame
 }
 
 const listOldestCameraRecordings = `-- name: ListOldestCameraRecordings :many
-SELECT id, path, size_bytes, start_ms FROM recording_segments
+SELECT id, path, size_bytes, start_ms, end_ms FROM recording_segments
 WHERE camera_id = ?1 AND status IN ('complete', 'damaged') ORDER BY start_ms LIMIT ?2
 `
 
@@ -318,9 +381,10 @@ type ListOldestCameraRecordingsRow struct {
 	Path      string
 	SizeBytes int64
 	StartMs   int64
+	EndMs     int64
 }
 
-// Oldest finished files of one camera (recordings limit, docs/03 section 6.4).
+// Oldest finished files of one camera (recordings limit, docs/03 section 6.4; clearing a camera, section 6.5).
 func (q *Queries) ListOldestCameraRecordings(ctx context.Context, arg ListOldestCameraRecordingsParams) ([]ListOldestCameraRecordingsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOldestCameraRecordings, arg.CameraID, arg.MaxRows)
 	if err != nil {
@@ -335,6 +399,7 @@ func (q *Queries) ListOldestCameraRecordings(ctx context.Context, arg ListOldest
 			&i.Path,
 			&i.SizeBytes,
 			&i.StartMs,
+			&i.EndMs,
 		); err != nil {
 			return nil, err
 		}
@@ -350,7 +415,7 @@ func (q *Queries) ListOldestCameraRecordings(ctx context.Context, arg ListOldest
 }
 
 const listOldestRecordings = `-- name: ListOldestRecordings :many
-SELECT id, path, size_bytes, start_ms FROM recording_segments
+SELECT id, path, size_bytes, start_ms, end_ms FROM recording_segments
 WHERE status IN ('complete', 'damaged') ORDER BY start_ms LIMIT ?1
 `
 
@@ -359,6 +424,7 @@ type ListOldestRecordingsRow struct {
 	Path      string
 	SizeBytes int64
 	StartMs   int64
+	EndMs     int64
 }
 
 // Oldest finished files across all cameras (disk watermark, docs/03 section 6.2).
@@ -376,7 +442,44 @@ func (q *Queries) ListOldestRecordings(ctx context.Context, maxRows int64) ([]Li
 			&i.Path,
 			&i.SizeBytes,
 			&i.StartMs,
+			&i.EndMs,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPurgedRecordings = `-- name: ListPurgedRecordings :many
+SELECT r.id, r.path, r.size_bytes FROM recording_segments r JOIN cameras c ON c.id = r.camera_id
+WHERE c.deleted_at IS NOT NULL AND c.purge_recordings = 1 AND r.status IN ('complete', 'damaged')
+ORDER BY r.start_ms LIMIT ?1
+`
+
+type ListPurgedRecordingsRow struct {
+	ID        int64
+	Path      string
+	SizeBytes int64
+}
+
+// Finished files of deleted cameras whose recordings are to be deleted, oldest first.
+func (q *Queries) ListPurgedRecordings(ctx context.Context, maxRows int64) ([]ListPurgedRecordingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPurgedRecordings, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPurgedRecordingsRow{}
+	for rows.Next() {
+		var i ListPurgedRecordingsRow
+		if err := rows.Scan(&i.ID, &i.Path, &i.SizeBytes); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -512,6 +615,19 @@ func (q *Queries) ListRecordingsFrom(ctx context.Context, arg ListRecordingsFrom
 		return nil, err
 	}
 	return items, nil
+}
+
+const markDeletedCamerasPurge = `-- name: MarkDeletedCamerasPurge :execrows
+UPDATE cameras SET purge_recordings = 1, updated_at = ?1 WHERE deleted_at IS NOT NULL AND purge_recordings = 0
+`
+
+// All deleted cameras: their recordings are to be deleted (docs/03 section 6.5).
+func (q *Queries) MarkDeletedCamerasPurge(ctx context.Context, updatedAt int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markDeletedCamerasPurge, updatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const markRecordingDeleting = `-- name: MarkRecordingDeleting :execrows

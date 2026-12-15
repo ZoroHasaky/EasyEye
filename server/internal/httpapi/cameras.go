@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"easyeye/internal/apierr"
@@ -152,11 +153,25 @@ func (s *Server) UpdateCamera(ctx context.Context, req UpdateCameraRequestObject
 	return UpdateCamera200JSONResponse(s.toCamera(c, true)), nil
 }
 
+// DeleteCamera 删除摄像头。deleteRecordings 为 true 时同时删除它的录像；删除时正在写入的文件录完后，
+// 在下一次清理中删除（docs/03 §6.5）。
 func (s *Server) DeleteCamera(ctx context.Context, req DeleteCameraRequestObject) (DeleteCameraResponseObject, error) {
-	if err := s.cameras.Delete(ctx, req.Id); err != nil {
+	purge := req.Params.DeleteRecordings != nil && *req.Params.DeleteRecordings
+	if purge && s.storage == nil {
+		return nil, apierr.Internal(errors.New("storage manager not configured"))
+	}
+	if err := s.cameras.Delete(ctx, req.Id, purge); err != nil {
 		return nil, err
 	}
-	s.log.Info("camera deleted", "camera", req.Id, "by", principal(ctx).User.Username)
+	s.log.Info("camera deleted", "camera", req.Id, "deleteRecordings", purge, "by", principal(ctx).User.Username)
+	if purge {
+		// 摄像头已经删除；出错时标记还在，下一次清理时重试，所以仍然返回成功
+		d, err := s.storage.PurgeDeleted(ctx)
+		s.logDeleted(ctx, "recordings deleted with the camera", d, "camera", req.Id)
+		if err != nil {
+			s.log.Warn("delete recordings of the deleted camera", "camera", req.Id, "err", err)
+		}
+	}
 	return DeleteCamera204Response{}, nil
 }
 

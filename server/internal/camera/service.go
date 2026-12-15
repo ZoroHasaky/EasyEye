@@ -432,9 +432,15 @@ func (s *Service) SetMotionMasks(ctx context.Context, id int64, masks []motion.P
 	return s.Get(ctx, id)
 }
 
-func (s *Service) Delete(ctx context.Context, id int64) error {
+// Delete 软删除摄像头。purgeRecordings 为 true 时记下它的录像都要删，由 recording.Storage.PurgeDeleted 删除（docs/03 §6.5）；
+// 否则录像保留，按删除时的保留天数和容量上限清理。
+func (s *Service) Delete(ctx context.Context, id int64, purgeRecordings bool) error {
 	now := s.now().UnixMilli()
-	n, err := s.q.DeleteCamera(ctx, store.DeleteCameraParams{DeletedAt: sql.NullInt64{Int64: now, Valid: true}, UpdatedAt: now, ID: id})
+	var purge int64
+	if purgeRecordings {
+		purge = 1
+	}
+	n, err := s.q.DeleteCamera(ctx, store.DeleteCameraParams{DeletedAt: sql.NullInt64{Int64: now, Valid: true}, PurgeRecordings: purge, UpdatedAt: now, ID: id})
 	if err != nil {
 		return err
 	}

@@ -32,6 +32,7 @@ type Camera struct {
 	UpdatedAt            int64
 	DeletedAt            sql.NullInt64
 	RecordingsLimitBytes int64
+	PurgeRecordings      int64
 }
 
 type Invite struct {

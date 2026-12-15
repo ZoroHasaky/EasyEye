@@ -56,6 +56,42 @@ func (q *Queries) DeleteExpiredMotionEvents(ctx context.Context, nowMs int64) (i
 	return result.RowsAffected()
 }
 
+const deleteMotionEventsWithin = `-- name: DeleteMotionEventsWithin :execrows
+DELETE FROM motion_events
+WHERE camera_id = ?1 AND end_ms IS NOT NULL
+  AND start_ms >= ?2 AND end_ms <= CAST(?3 AS INTEGER)
+`
+
+type DeleteMotionEventsWithinParams struct {
+	CameraID int64
+	FromMs   int64
+	ToMs     int64
+}
+
+// The next three trim events to recordings deleted by the user (docs/03 section 6.5): [from_ms, to_ms] is the deleted span.
+// Events inside it are deleted.
+func (q *Queries) DeleteMotionEventsWithin(ctx context.Context, arg DeleteMotionEventsWithinParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteMotionEventsWithin, arg.CameraID, arg.FromMs, arg.ToMs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deletePurgedMotionEvents = `-- name: DeletePurgedMotionEvents :execrows
+DELETE FROM motion_events
+WHERE camera_id IN (SELECT id FROM cameras WHERE deleted_at IS NOT NULL AND purge_recordings = 1)
+`
+
+// Events of deleted cameras whose recordings are to be deleted.
+func (q *Queries) DeletePurgedMotionEvents(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deletePurgedMotionEvents)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const finishMotionEvent = `-- name: FinishMotionEvent :exec
 UPDATE motion_events SET end_ms = ?, peak_score = ? WHERE id = ?
 `
@@ -194,4 +230,46 @@ func (q *Queries) MotionEventsBefore(ctx context.Context, arg MotionEventsBefore
 		return nil, err
 	}
 	return items, nil
+}
+
+const trimMotionEventsEnd = `-- name: TrimMotionEventsEnd :execrows
+UPDATE motion_events SET end_ms = CAST(?1 AS INTEGER)
+WHERE camera_id = ?2 AND end_ms IS NOT NULL
+  AND start_ms < ?1 AND end_ms > ?1 AND end_ms <= CAST(?3 AS INTEGER)
+`
+
+type TrimMotionEventsEndParams struct {
+	FromMs   int64
+	CameraID int64
+	ToMs     int64
+}
+
+// Events starting before it and ending inside it end where it starts.
+func (q *Queries) TrimMotionEventsEnd(ctx context.Context, arg TrimMotionEventsEndParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, trimMotionEventsEnd, arg.FromMs, arg.CameraID, arg.ToMs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const trimMotionEventsStart = `-- name: TrimMotionEventsStart :execrows
+UPDATE motion_events SET start_ms = ?1
+WHERE camera_id = ?2
+  AND start_ms >= ?3 AND start_ms < ?1 AND (end_ms IS NULL OR end_ms > ?1)
+`
+
+type TrimMotionEventsStartParams struct {
+	ToMs     int64
+	CameraID int64
+	FromMs   int64
+}
+
+// Events starting inside it and ending after it (or still going on) start where it ends.
+func (q *Queries) TrimMotionEventsStart(ctx context.Context, arg TrimMotionEventsStartParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, trimMotionEventsStart, arg.ToMs, arg.CameraID, arg.FromMs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -242,10 +242,10 @@ func TestDeleteAndReorder(t *testing.T) {
 			t.Errorf("reorder %v: %v", bad, err)
 		}
 	}
-	if err := s.Delete(ctx, ids[0]); err != nil {
+	if err := s.Delete(ctx, ids[0], false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(ctx, ids[0]); !errors.Is(err, ErrNotFound) {
+	if err := s.Delete(ctx, ids[0], true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
 	if _, err := s.Get(ctx, ids[0]); !errors.Is(err, ErrNotFound) {

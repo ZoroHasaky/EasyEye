@@ -11,9 +11,42 @@ import com.easyeye.api.models.Calendar
 import com.easyeye.api.models.ErrorResponse
 import com.easyeye.api.models.MotionEvent
 import com.easyeye.api.models.PlaybackWindow
+import com.easyeye.api.models.RecordingClearInput
+import com.easyeye.api.models.RecordingDeleteInput
+import com.easyeye.api.models.RecordingDeleteResult
+import com.easyeye.api.models.RecordingFile
 import com.easyeye.api.models.Timeline
 
 interface RecordingsApi {
+    /**
+     * POST recordings/clear
+     * 清空摄像头的录像（管理员）
+     * 删除 cameraIds 中各摄像头已录完的全部录像，deletedCameras 为 true 时删除所有已删除的摄像头留下的录像， 不能恢复（docs/03 §6.5）。正在写入的文件不删，计入 skipped，录完后可以再删。 两者都没有指定时返回 bad_request；cameraIds 中有不存在的摄像头时返回 not_found，不删除任何录像。 
+     * Responses:
+     *  - 200: 删除结果
+     *  - 0: 错误。客户端按 code 显示本地化文案，不直接显示 message。
+     *
+     * @param recordingClearInput 
+     * @return [RecordingDeleteResult]
+     */
+    @POST("recordings/clear")
+    suspend fun clearRecordings(@Body recordingClearInput: RecordingClearInput): Response<RecordingDeleteResult>
+
+    /**
+     * POST cameras/{id}/recordings/delete
+     * 删除录像文件（管理员）
+     * 删除这台摄像头的指定录像文件，不能恢复（docs/03 §6.5）。只删除已录完或损坏的文件；正在写入的、已经不存在的， 以及不属于这台摄像头的计入 skipped。落在被删录像时间内的移动片段一并删除，跨过边界的截掉被删的部分。 ids 为空或超过 500 个时返回 bad_request。 
+     * Responses:
+     *  - 200: 删除结果
+     *  - 0: 错误。客户端按 code 显示本地化文案，不直接显示 message。
+     *
+     * @param id 
+     * @param recordingDeleteInput 
+     * @return [RecordingDeleteResult]
+     */
+    @POST("cameras/{id}/recordings/delete")
+    suspend fun deleteRecordings(@Path("id") id: kotlin.Long, @Body recordingDeleteInput: RecordingDeleteInput): Response<RecordingDeleteResult>
+
     /**
      * GET cameras/{id}/calendar
      * 有录像的日期（需要 playback 权限）
@@ -97,5 +130,21 @@ interface RecordingsApi {
      */
     @GET("cameras/{id}/motion-events")
     suspend fun listMotionEvents(@Path("id") id: kotlin.Long, @Query("at") at: kotlin.String, @Query("direction") direction: DirectionListMotionEvents, @Query("limit") limit: kotlin.Int? = 1): Response<kotlin.collections.List<MotionEvent>>
+
+    /**
+     * GET cameras/{id}/recordings
+     * 录像文件列表（管理员）
+     * 返回与 [from, to) 重叠的录像文件，按开始时间排序，用于选择要删除的录像（docs/03 §6.5）。录像约 15 分钟一个文件， 删除以文件为单位。时间不裁剪，使用 from 的时区偏移；正在写入的文件，结束时间最多滞后约 10 秒。 范围最长 48 小时，否则返回 bad_request。 
+     * Responses:
+     *  - 200: 录像文件
+     *  - 0: 错误。客户端按 code 显示本地化文案，不直接显示 message。
+     *
+     * @param id 
+     * @param from 
+     * @param to 
+     * @return [kotlin.collections.List<RecordingFile>]
+     */
+    @GET("cameras/{id}/recordings")
+    suspend fun listRecordings(@Path("id") id: kotlin.Long, @Query("from") from: kotlin.String, @Query("to") to: kotlin.String): Response<kotlin.collections.List<RecordingFile>>
 
 }

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -19,8 +20,11 @@ import (
 // maxTimelineSpan 限制一次时间轴查询的范围。客户端最多显示 24 小时，留出跨时区和预加载的余量。
 const maxTimelineSpan = 48 * time.Hour
 
+// maxDeleteIDs 限制一次删除的录像文件数。一天约 96 个文件，跨天选择也够用。
+const maxDeleteIDs = 500
+
 // canPlayback 检查 playback 权限。没有权限按摄像头不存在处理（docs/04 §5）。
-// 已删除的摄像头的录像在“已删除的摄像头”中回放，接口在 M1-S7 加入，这里只查现有的摄像头。
+// 已删除的摄像头留下的录像不能回放，只能删除（docs/03 §6.5），这里只查现有的摄像头。
 func (s *Server) canPlayback(ctx context.Context, id int64) error {
 	if !s.authz.Can(principal(ctx).User, authz.Playback, id) {
 		return camera.ErrNotFound
@@ -132,6 +136,88 @@ func (s *Server) GetCalendar(ctx context.Context, req GetCalendarRequestObject) 
 		out.Days[i] = openapi_types.Date{Time: t}
 	}
 	return GetCalendar200JSONResponse(out), nil
+}
+
+// ListRecordings 列出录像文件，供管理员选择要删除的录像（docs/03 §6.5）。时间不裁剪，使用 from 的时区偏移。
+func (s *Server) ListRecordings(ctx context.Context, req ListRecordingsRequestObject) (ListRecordingsResponseObject, error) {
+	from, to := req.Params.From, req.Params.To
+	if !to.After(from) || to.Sub(from) > maxTimelineSpan {
+		return nil, apierr.BadRequest("to must be after from and at most 48 hours later")
+	}
+	if _, err := s.cameras.Get(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Queries().ListCameraRecordingFiles(ctx, store.ListCameraRecordingFilesParams{
+		CameraID: req.Id, FromMs: from.UnixMilli(), ToMs: to.UnixMilli(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	loc := from.Location()
+	out := make(ListRecordings200JSONResponse, len(rows))
+	for i, r := range rows {
+		out[i] = RecordingFile{
+			Id: r.ID, Start: time.UnixMilli(r.StartMs).In(loc), End: time.UnixMilli(r.EndMs).In(loc),
+			SizeBytes: r.SizeBytes, Status: RecordingFileStatus(r.Status),
+		}
+	}
+	return out, nil
+}
+
+// DeleteRecordings 删除一台摄像头的指定录像文件（docs/03 §6.5）。
+func (s *Server) DeleteRecordings(ctx context.Context, req DeleteRecordingsRequestObject) (DeleteRecordingsResponseObject, error) {
+	ids := req.Body.Ids
+	if len(ids) == 0 || len(ids) > maxDeleteIDs {
+		return nil, apierr.BadRequest("ids must list 1-500 recordings").WithDetails(map[string]any{"field": "ids"})
+	}
+	if s.storage == nil {
+		return nil, apierr.Internal(errors.New("storage manager not configured"))
+	}
+	if _, err := s.cameras.Get(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	d, err := s.storage.DeleteFiles(ctx, req.Id, ids)
+	s.logDeleted(ctx, "recordings deleted", d, "camera", req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return DeleteRecordings200JSONResponse(deleteResult(d)), nil
+}
+
+// ClearRecordings 删除摄像头已录完的全部录像，以及已删除的摄像头留下的录像（docs/03 §6.5）。
+// 有不存在的摄像头时整个请求返回 404，不删除任何录像。
+func (s *Server) ClearRecordings(ctx context.Context, req ClearRecordingsRequestObject) (ClearRecordingsResponseObject, error) {
+	var ids []int64
+	if req.Body.CameraIds != nil {
+		ids = slices.Compact(slices.Sorted(slices.Values(*req.Body.CameraIds)))
+	}
+	deleted := req.Body.DeletedCameras != nil && *req.Body.DeletedCameras
+	if len(ids) == 0 && !deleted {
+		return nil, apierr.BadRequest("cameraIds or deletedCameras is required")
+	}
+	if s.storage == nil {
+		return nil, apierr.Internal(errors.New("storage manager not configured"))
+	}
+	for _, id := range ids {
+		if _, err := s.cameras.Get(ctx, id); err != nil {
+			return nil, err
+		}
+	}
+	d, err := s.storage.ClearCameras(ctx, ids, deleted)
+	s.logDeleted(ctx, "recordings cleared", d, "cameras", ids, "deletedCameras", deleted)
+	if err != nil {
+		return nil, err
+	}
+	return ClearRecordings200JSONResponse(deleteResult(d)), nil
+}
+
+func deleteResult(d recording.Deleted) RecordingDeleteResult {
+	return RecordingDeleteResult{Files: d.Files, Bytes: d.Bytes, Skipped: d.Skipped}
+}
+
+// logDeleted 记录谁删除了多少录像。审计日志表在 P1 加入（docs/03 §10），在那之前只写日志。
+func (s *Server) logDeleted(ctx context.Context, msg string, d recording.Deleted, args ...any) {
+	s.log.Info(msg, append(args, "files", d.Files, "bytes", d.Bytes, "skipped", d.Skipped, "by", principal(ctx).User.Username)...)
 }
 
 // homeTimezone 返回初始化时设置的家庭时区。

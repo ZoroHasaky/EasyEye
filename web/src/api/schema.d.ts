@@ -644,7 +644,9 @@ export interface paths {
         post?: never;
         /**
          * 删除摄像头（管理员）
-         * @description 已有的录像保留，在回放中归入“已删除的摄像头”。
+         * @description 默认保留已有的录像，按删除时的保留天数和容量上限自动清理，也可以用 POST /recordings/clear 删除。
+         *     deleteRecordings 为 true 时同时删除它的录像；删除时正在写入的文件几秒后录完，在下一次清理时（10 分钟内）删除
+         *     （docs/03 §6.5）。
          */
         delete: operations["deleteCamera"];
         options?: never;
@@ -742,6 +744,76 @@ export interface paths {
         get: operations["getCalendar"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{id}/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 录像文件列表（管理员）
+         * @description 返回与 [from, to) 重叠的录像文件，按开始时间排序，用于选择要删除的录像（docs/03 §6.5）。录像约 15 分钟一个文件，
+         *     删除以文件为单位。时间不裁剪，使用 from 的时区偏移；正在写入的文件，结束时间最多滞后约 10 秒。
+         *     范围最长 48 小时，否则返回 bad_request。
+         */
+        get: operations["listRecordings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{id}/recordings/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 删除录像文件（管理员）
+         * @description 删除这台摄像头的指定录像文件，不能恢复（docs/03 §6.5）。只删除已录完或损坏的文件；正在写入的、已经不存在的，
+         *     以及不属于这台摄像头的计入 skipped。落在被删录像时间内的移动片段一并删除，跨过边界的截掉被删的部分。
+         *     ids 为空或超过 500 个时返回 bad_request。
+         */
+        post: operations["deleteRecordings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recordings/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 清空摄像头的录像（管理员）
+         * @description 删除 cameraIds 中各摄像头已录完的全部录像，deletedCameras 为 true 时删除所有已删除的摄像头留下的录像，
+         *     不能恢复（docs/03 §6.5）。正在写入的文件不删，计入 skipped，录完后可以再删。
+         *     两者都没有指定时返回 bad_request；cameraIds 中有不存在的摄像头时返回 not_found，不删除任何录像。
+         */
+        post: operations["clearRecordings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1020,6 +1092,11 @@ export interface components {
              * @description 录像合计的容量上限；没有时不限制
              */
             limitBytes?: number;
+            /**
+             * Format: int64
+             * @description 已删除的摄像头留下的录像占用的空间，包含在 recordingsBytes 中（docs/03 §6.5）
+             */
+            deletedCamerasBytes?: number;
         };
         StorageAlert: {
             /**
@@ -1624,6 +1701,42 @@ export interface components {
             start: string;
             /** Format: date-time */
             end: string;
+        };
+        RecordingFile: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /**
+             * @description complete：已录完；recording：正在写入，录完后才能删除；damaged：文件损坏，不能回放，可以删除
+             * @enum {string}
+             */
+            status: "complete" | "recording" | "damaged";
+        };
+        RecordingDeleteInput: {
+            /** @description 要删除的录像文件（GET /cameras/{id}/recordings 返回的 id） */
+            ids: number[];
+        };
+        RecordingClearInput: {
+            /** @description 要清空录像的摄像头 */
+            cameraIds?: number[];
+            /** @description 同时删除所有已删除的摄像头留下的录像 */
+            deletedCameras?: boolean;
+        };
+        RecordingDeleteResult: {
+            /** @description 删除的文件数 */
+            files: number;
+            /**
+             * Format: int64
+             * @description 释放的空间
+             */
+            bytes: number;
+            /** @description 没有删除的文件数：正在写入、已经不存在，或者不属于这台摄像头 */
+            skipped: number;
         };
         Calendar: {
             /** @example 2026-12 */
@@ -2552,7 +2665,9 @@ export interface operations {
     };
     deleteCamera: {
         parameters: {
-            query?: never;
+            query?: {
+                deleteRecordings?: boolean;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -2699,6 +2814,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listRecordings: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 录像文件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingFile"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingDeleteInput"];
+            };
+        };
+        responses: {
+            /** @description 删除结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingDeleteResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    clearRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingClearInput"];
+            };
+        };
+        responses: {
+            /** @description 删除结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingDeleteResult"];
                 };
             };
             default: components["responses"]["Error"];

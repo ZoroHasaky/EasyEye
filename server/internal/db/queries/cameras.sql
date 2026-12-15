@@ -30,8 +30,9 @@ UPDATE cameras SET password_enc = ?, updated_at = ? WHERE id = ?;
 -- name: SetCameraSort :exec
 UPDATE cameras SET sort = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;
 
+-- purge_recordings = 1: its recordings are deleted too (docs/03 section 6.5).
 -- name: DeleteCamera :execrows
-UPDATE cameras SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;
+UPDATE cameras SET deleted_at = ?, purge_recordings = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;
 
 -- name: SetCameraMotionMasks :execrows
 UPDATE cameras SET motion_masks = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;
