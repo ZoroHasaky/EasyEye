@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -113,7 +114,8 @@ private object NavMotion {
 @Composable
 fun AppNav(vm: AppViewModel = hiltViewModel()) {
     val nav = rememberNavController()
-    val conn by vm.connection.collectAsStateWithLifecycle()
+    // 不随生命周期停止收集：锁定时（指纹解锁）页面的生命周期停在 CREATED，根页面仍要跟着切换，解锁后直接就是对应的页面
+    val conn by vm.connection.collectAsState()
     // 添加流程（AddServer、Scan、NewLogin、Register）共用一个 ViewModel，跟随 Activity
     val onboarding: OnboardingViewModel = hiltViewModel()
     val ob by onboarding.state.collectAsStateWithLifecycle()
