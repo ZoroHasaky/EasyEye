@@ -157,4 +157,37 @@ describe('storage settings', () => {
     )
     expect(wrapper.get('[data-test="storage-limit"]').text()).toContain('上限 200 GB')
   })
+
+  // 删除录像（docs/03 §6.5）：按摄像头勾选，包括已删除的摄像头留下的；全选即删除所有录像
+  it('deletes recordings by camera, including those of deleted cameras', async () => {
+    const body = status()
+    const { wrapper, calls } = await mountSystem(
+      'admin',
+      status({ storage: { ...body.storage, deletedCamerasBytes: 50 * GB } }),
+      { 'POST /recordings/clear': () => json(200, { files: 30, bytes: 350 * GB, skipped: 1 }) },
+    )
+    expect(wrapper.get('[data-test="sys-row-deleted"]').text()).toContain('已删除的摄像头')
+    expect(wrapper.get('[data-test="sys-row-deleted"]').text()).toContain('50.0 GB')
+
+    await wrapper.get('[data-test="clear-recordings"]').trigger('click')
+    await flushPromises()
+    const $ = (sel: string) => document.body.querySelector<HTMLElement>(sel)
+    expect($('[data-test="clear-row-1"]')?.textContent).toContain('300 GB')
+    expect($('[data-test="clear-row-1"]')?.textContent).toContain('最早 2026-11-11 00:00')
+    // 没有录像的摄像头不能选
+    expect($('[data-test="clear-row-2"] .n-checkbox--disabled')).not.toBeNull()
+    expect($('[data-test="clear-row-0"]')?.textContent).toContain('已删除的摄像头')
+
+    $('[data-test="clear-all"]')!.click()
+    await flushPromises()
+    expect($('[data-test="clear-summary"]')?.textContent).toBe('已选 2 项 · 350 GB')
+    $('[data-test="clear-delete"]')!.click()
+    await flushPromises()
+    expect($('.n-dialog')?.textContent).toContain('删除全部录像（350 GB）？删除后不能恢复。')
+    ;[...document.body.querySelectorAll<HTMLElement>('.n-dialog__action button')].at(-1)!.click()
+    await flushPromises()
+    const req = calls.find((c) => c.url.endsWith('/recordings/clear'))
+    expect(await req?.json()).toEqual({ cameraIds: [1], deletedCameras: true })
+    expect(document.body.textContent).toContain('已删除 30 段录像，释放 350 GB')
+  })
 })

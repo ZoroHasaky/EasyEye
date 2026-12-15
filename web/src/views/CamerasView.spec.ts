@@ -273,4 +273,69 @@ describe('CamerasView', () => {
     await flushPromises()
     expect(await calls.find((c) => c.method === 'PUT')?.json()).toEqual({ ids: [3, 1, 2] })
   })
+
+  // 手动删除录像（docs/03 §6.5）：“更多”里清空录像；删除摄像头时可以同时删除录像
+  describe('recordings', () => {
+    function api() {
+      return mockApi({
+        'GET /cameras': () => json(200, [camera(1, { name: '入户门' })]),
+        'GET /rooms': () => json(200, []),
+        'GET /system/status': () =>
+          json(200, {
+            version: '1.0.0',
+            uptimeSeconds: 60,
+            timezone: 'Asia/Shanghai',
+            mediaEngine: 'ok',
+            recordingPaused: false,
+            cameras: [{ id: 1, name: '入户门', enabled: true, status: {}, recordingsBytes: 2 * 1024 ** 3 }],
+          }),
+        'POST /recordings/clear': () => json(200, { files: 8, bytes: 2 * 1024 ** 3, skipped: 1 }),
+        'DELETE /cameras/1': () => new Response(null, { status: 204 }),
+      })
+    }
+    async function more(label: string) {
+      await click('[data-test="more-1"]')
+      const item = [...document.body.querySelectorAll<HTMLElement>('.n-dropdown-option-body__label')].find(
+        (e) => e.textContent === label,
+      )
+      item!.click()
+      await flushPromises()
+    }
+    async function confirm(label: string) {
+      const btn = [...document.body.querySelectorAll<HTMLElement>('.n-dialog__action button')].find((b) =>
+        b.textContent?.includes(label),
+      )
+      btn!.click()
+      await flushPromises()
+    }
+
+    it('clears the recordings of a camera', async () => {
+      const calls = api()
+      await mountView(CamerasView, '/cameras')
+      await flushPromises()
+      await more('清空录像')
+      expect($('.n-dialog')?.textContent).toContain('删除“入户门”的全部录像（2.0 GB）？')
+      await confirm('清空录像')
+      const req = calls.find((c) => c.url.endsWith('/recordings/clear'))
+      expect(await req?.json()).toEqual({ cameraIds: [1] })
+      expect(document.body.textContent).toContain('已删除 8 段录像，释放 2.0 GB')
+      expect(document.body.textContent).toContain('正在录制的那一段录完后才能删除')
+    })
+
+    it('deletes a camera together with its recordings when asked', async () => {
+      const calls = api()
+      await mountView(CamerasView, '/cameras')
+      await flushPromises()
+      await more('删除')
+      const dialog = () => $('.n-dialog')?.textContent ?? ''
+      expect(dialog()).toContain('删除“入户门”？')
+      expect(dialog()).toContain('同时删除它的录像（2.0 GB）')
+      expect(dialog()).toContain('不勾选时录像保留')
+      await click('.n-dialog [data-test="delete-recordings"]')
+      expect(dialog()).toContain('录像会一并删除，不能恢复。')
+      await confirm('删除')
+      const del = calls.find((c) => c.method === 'DELETE')
+      expect(new URL(del!.url).searchParams.get('deleteRecordings')).toBe('true')
+    })
+  })
 })
