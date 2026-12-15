@@ -7,6 +7,7 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.easyeye.app.di.ServerHttp
 import com.easyeye.app.diag.CrashLog
+import com.easyeye.app.lock.AppLock
 import com.easyeye.app.server.ConnectionManager
 import com.easyeye.app.server.ReselectTriggers
 import dagger.hilt.android.HiltAndroidApp
@@ -22,12 +23,15 @@ class EasyEyeApp :
     @Inject @ServerHttp
     lateinit var serverHttp: OkHttpClient
 
+    @Inject lateinit var appLock: AppLock
+
     override fun onCreate() {
         super.onCreate()
         // 最先安装，之后的初始化出错也能记下来（docs/05 §3.6）
         CrashLog(CrashLog.dir(this)).install()
         connection.start()
         ReselectTriggers(this, connection).install()
+        appLock.install()
     }
 
     // 缩略图与接口共用 OkHttp 客户端：地址换成当前已校验的地址，请求自动带令牌（docs/05 §3.1）。

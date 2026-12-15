@@ -12,6 +12,7 @@ import com.easyeye.app.cameras.CameraRepository
 import com.easyeye.app.data.ThemeMode
 import com.easyeye.app.data.UiPrefs
 import com.easyeye.app.diag.CrashLog
+import com.easyeye.app.lock.AppLock
 import com.easyeye.app.me.Versions
 import com.easyeye.app.net.ApiResult
 import com.easyeye.app.net.call
@@ -58,8 +59,10 @@ data class MeUi(
     val passwordError: String? = null,
 )
 
+// “我的”和各二级页共用这一个 ViewModel，依赖都由 Hilt 注入
 @HiltViewModel
 class MeViewModel
+    @Suppress("LongParameterList")
     @Inject
     constructor(
         app: Application,
@@ -68,6 +71,7 @@ class MeViewModel
         private val repo: CameraRepository,
         private val json: Json,
         private val uiPrefs: UiPrefs,
+        private val lock: AppLock,
     ) : AndroidViewModel(app) {
         val conn: StateFlow<Connection> = connection.state
 
@@ -75,6 +79,11 @@ class MeViewModel
         val themeMode: StateFlow<ThemeMode> = uiPrefs.themeMode
 
         fun setThemeMode(mode: ThemeMode) = uiPrefs.setThemeMode(mode)
+
+        /** 指纹解锁（docs/05 §3.4）。开启前页面先验证一次指纹 */
+        val appLock: StateFlow<Boolean> = lock.enabled
+
+        fun setAppLock(on: Boolean) = if (on) lock.enable() else lock.disable()
 
         private val _ui = MutableStateFlow(MeUi())
         val ui: StateFlow<MeUi> = _ui.asStateFlow()

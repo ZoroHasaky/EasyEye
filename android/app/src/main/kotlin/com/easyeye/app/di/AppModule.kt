@@ -1,6 +1,7 @@
 package com.easyeye.app.di
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -13,6 +14,7 @@ import com.easyeye.api.apis.UsersApi
 import com.easyeye.app.data.KeystoreTokenCipher
 import com.easyeye.app.data.ServerListSerializer
 import com.easyeye.app.data.ServerStore
+import com.easyeye.app.lock.AppLock
 import com.easyeye.app.net.ApiHost
 import com.easyeye.app.net.EnumQueryConverterFactory
 import com.easyeye.app.net.HttpServerClient
@@ -129,6 +131,16 @@ object AppModule {
         connection: ConnectionManager,
         json: Json,
     ) = Onboarding(client, connection, json)
+
+    /** 指纹解锁的开关只保存在本机，启动时同步读出：冷启动的第一帧就要决定是否显示锁定页 */
+    @Provides
+    @Singleton
+    fun appLock(
+        @ApplicationContext context: Context,
+    ): AppLock {
+        val prefs = context.getSharedPreferences("lock", Context.MODE_PRIVATE)
+        return AppLock(prefs.getBoolean("enabled", false)) { on -> prefs.edit { putBoolean("enabled", on) } }
+    }
 
     @Provides
     @Singleton

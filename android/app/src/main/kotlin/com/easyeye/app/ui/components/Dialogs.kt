@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -49,6 +50,12 @@ import com.easyeye.app.ui.theme.Radius
 import com.easyeye.app.ui.theme.Space
 
 private val DestructiveFill = Color(0xFFD1343F)
+
+/**
+ * 指纹解锁的锁定页正显示着（docs/05 §3.4）。弹窗和底部面板在单独的窗口里，会盖在锁定页上面，
+ * 所以锁定期间先不显示；打开它们的状态还在，解锁后照常出现。
+ */
+val LocalAppLocked = compositionLocalOf { false }
 
 /** 弹窗和底部面板在单独的窗口里，testTag 要在各自的根上再声明一次才能作为 resource-id 暴露 */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -73,6 +80,7 @@ fun AppDialog(
     confirmTag: String? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    if (LocalAppLocked.current) return
     val palette = LocalPalette.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -173,6 +181,7 @@ fun AppSheet(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalAppLocked.current) return
     val palette = LocalPalette.current
     val body: @Composable ColumnScope.() -> Unit = {
         if (title != null) {

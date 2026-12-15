@@ -3,6 +3,8 @@
 package com.easyeye.app.ui.me
 
 import android.content.Intent
+import androidx.biometric.AuthenticationResult
+import androidx.biometric.compose.rememberAuthenticationLauncher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,11 +48,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.easyeye.api.models.Session
 import com.easyeye.app.R
 import com.easyeye.app.data.ThemeMode
+import com.easyeye.app.lock.Biometrics
 import com.easyeye.app.me.Versions
 import com.easyeye.app.net.ApiError
 import com.easyeye.app.server.AddressCheck
@@ -70,7 +74,9 @@ import com.easyeye.app.ui.components.RoundIconButton
 import com.easyeye.app.ui.components.SectionHeader
 import com.easyeye.app.ui.components.SegmentedControl
 import com.easyeye.app.ui.components.StatusPill
+import com.easyeye.app.ui.components.SwitchRow
 import com.easyeye.app.ui.components.TextLink
+import com.easyeye.app.ui.components.Toaster
 import com.easyeye.app.ui.components.Tone
 import com.easyeye.app.ui.components.TopBar
 import com.easyeye.app.ui.onboarding.errorText
@@ -456,7 +462,7 @@ private fun SessionRow(
     }
 }
 
-// 通用设置：外观主题
+// 通用设置：外观主题、指纹解锁
 
 @Composable
 private fun GeneralPage(
@@ -488,6 +494,63 @@ private fun GeneralPage(
                 tagOf = { "theme-${it.name}" },
             )
         }
+        AppLockCard(vm)
+    }
+}
+
+/** 指纹解锁（docs/05 §3.4）：开启前先验证一次指纹，确认能认出来；关闭不用验证 */
+@Composable
+private fun AppLockCard(vm: MeViewModel) {
+    val context = LocalContext.current
+    val on by vm.appLock.collectAsStateWithLifecycle()
+    // 回到这一页时重新检查：可能刚去系统设置里录入了指纹
+    var availability by remember { mutableStateOf(Biometrics.availability(context)) }
+    LifecycleResumeEffect(Unit) {
+        availability = Biometrics.availability(context)
+        onPauseOrDispose { }
+    }
+    val turnedOn = stringResource(R.string.me_app_lock_on)
+    val launcher =
+        rememberAuthenticationLauncher { result ->
+            when (result) {
+                is AuthenticationResult.Success -> {
+                    vm.setAppLock(true)
+                    Toaster.show(turnedOn, Tone.SUCCESS)
+                }
+
+                is AuthenticationResult.Error -> {
+                    if (!Biometrics.isCanceled(result.errorCode)) Toaster.show(result.errString.toString(), Tone.DANGER)
+                }
+
+                is AuthenticationResult.CustomFallbackSelected -> {}
+            }
+        }
+    val confirmTitle = stringResource(R.string.me_app_lock_confirm_title)
+    val confirmSub = stringResource(R.string.me_app_lock_confirm_sub)
+    val notEnrolled = stringResource(R.string.me_app_lock_not_enrolled)
+    val unavailable = stringResource(R.string.me_app_lock_unavailable)
+    val unsupported = !on && availability == Biometrics.Availability.UNSUPPORTED
+    RowCard {
+        SwitchRow(
+            stringResource(R.string.me_app_lock),
+            on,
+            onCheckedChange = { checked ->
+                if (!checked) {
+                    vm.setAppLock(false)
+                } else {
+                    availability = Biometrics.availability(context)
+                    when (availability) {
+                        Biometrics.Availability.READY -> launcher.launch(Biometrics.confirmRequest(confirmTitle, confirmSub))
+                        Biometrics.Availability.NOT_ENROLLED -> Toaster.show(notEnrolled, Tone.WARNING)
+                        else -> Toaster.show(unavailable, Tone.WARNING)
+                    }
+                }
+            },
+            subtitle = stringResource(if (unsupported) R.string.me_app_lock_unsupported else R.string.me_app_lock_help),
+            icon = R.drawable.ic_fingerprint,
+            enabled = !unsupported,
+            tag = "app-lock",
+        )
     }
 }
 
