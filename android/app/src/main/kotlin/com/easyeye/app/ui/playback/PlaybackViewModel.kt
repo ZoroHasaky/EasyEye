@@ -4,8 +4,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.easyeye.api.apis.AuthApi
 import com.easyeye.api.apis.RecordingsApi
 import com.easyeye.api.models.Camera
+import com.easyeye.api.models.RecordingDeleteInput
+import com.easyeye.api.models.RecordingDeleteResult
+import com.easyeye.api.models.User
 import com.easyeye.app.cameras.CameraList
 import com.easyeye.app.cameras.CameraRepository
 import com.easyeye.app.net.ApiResult
@@ -13,6 +17,8 @@ import com.easyeye.app.net.call
 import com.easyeye.app.playback.HomeTime
 import com.easyeye.app.playback.Jumps
 import com.easyeye.app.playback.Range
+import com.easyeye.app.playback.RecordingFile
+import com.easyeye.app.playback.RecordingSelection
 import com.easyeye.app.server.ConnectionManager
 import com.easyeye.app.ui.nav.Playback
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +35,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
+import com.easyeye.api.models.RecordingFile as ApiRecordingFile
 
 /** 回放页的数据：摄像头、日期、日历和时间轴。播放本身在 [com.easyeye.app.playback.PlaybackController] 中。 */
 data class PlaybackUi(
@@ -48,11 +55,23 @@ data class PlaybackUi(
     val startAt: Long? = null,
     /** 每次需要从 [startAt] 重新开始播放时加一 */
     val startSeq: Int = 0,
+    /** 管理员可以删除录像（docs/03 §6.5） */
+    val isAdmin: Boolean = false,
 ) {
     val dayFrom: Long get() = HomeTime.startOfDay(date, zone)
     val dayTo: Long get() = HomeTime.startOfDay(date.plusDays(1), zone)
     val today: LocalDate get() = LocalDate.now(zone)
 }
+
+/** 删除录像面板的数据（docs/05 §3.4）：这一天的录像文件和勾选的那些 */
+data class DeleteUi(
+    val loading: Boolean = true,
+    val files: List<RecordingFile> = emptyList(),
+    val selected: Set<Long> = emptySet(),
+    /** 加载或删除出错时的错误码 */
+    val error: String? = null,
+    val busy: Boolean = false,
+)
 
 @HiltViewModel
 class PlaybackViewModel
@@ -61,6 +80,7 @@ class PlaybackViewModel
         handle: SavedStateHandle,
         private val repo: CameraRepository,
         private val api: RecordingsApi,
+        private val auth: AuthApi,
         private val connection: ConnectionManager,
         private val json: Json,
     ) : ViewModel() {
@@ -77,6 +97,16 @@ class PlaybackViewModel
 
         /** 一次性提示：之前 / 之后没有移动片段 */
         val message: StateFlow<String?> = _message.asStateFlow()
+
+        private val _delete = MutableStateFlow<DeleteUi?>(null)
+
+        /** 删除录像面板，关着时为 null */
+        val delete: StateFlow<DeleteUi?> = _delete.asStateFlow()
+
+        private val _deleted = MutableStateFlow<RecordingDeleteResult?>(null)
+
+        /** 一次性提示：删除了几段录像、释放了多少空间 */
+        val deleted: StateFlow<RecordingDeleteResult?> = _deleted.asStateFlow()
 
         private var timelineJob: Job? = null
         private var refreshJob: Job? = null
@@ -96,6 +126,9 @@ class PlaybackViewModel
                 }
             }
             if (route.cameraId != null) loadCalendar(initial = true)
+            viewModelScope.launch {
+                runCatching { auth.getMe().body() }.getOrNull()?.let { me -> _ui.update { it.copy(isAdmin = me.role == User.Role.ADMIN) } }
+            }
         }
 
         /** [ownList] 为 false 时是主页的标签，摄像头列表由主页维护，这里不启动也不停止 */
@@ -178,6 +211,82 @@ class PlaybackViewModel
             onPosition(at)
             return at
         }
+
+        /** 打开删除录像面板：列出这一天的录像文件，默认勾上正在播放的那一段（docs/05 §3.4） */
+        fun openDelete(position: Long?) {
+            val u = _ui.value
+            val id = u.cameraId ?: return
+            if (!u.zoneKnown) return
+            _delete.value = DeleteUi()
+            viewModelScope.launch {
+                when (val r = call(json) { api.listRecordings(id, HomeTime.iso(u.dayFrom), HomeTime.iso(u.dayTo)) }) {
+                    is ApiResult.Ok -> {
+                        val files = r.value.map { it.toFile() }
+                        _delete.update {
+                            it?.copy(
+                                loading = false,
+                                files = files,
+                                selected = RecordingSelection.preselect(files, position),
+                            )
+                        }
+                    }
+
+                    is ApiResult.Err -> _delete.update { it?.copy(loading = false, error = r.error.code) }
+                }
+            }
+        }
+
+        fun closeDelete() {
+            _delete.value = null
+        }
+
+        fun toggleDelete(fileId: Long) {
+            _delete.update { d -> d?.copy(selected = RecordingSelection.toggle(d.files, d.selected, fileId)) }
+        }
+
+        fun toggleDeleteAll() {
+            _delete.update { d ->
+                d?.copy(selected = if (RecordingSelection.allSelected(d.files, d.selected)) emptySet() else RecordingSelection.all(d.files))
+            }
+        }
+
+        /** 删除勾选的录像。成功后关掉面板，重新加载时间轴和日历；页面据 [deleted] 提示并从当前位置重新开始播放 */
+        fun deleteSelected() {
+            val d = _delete.value ?: return
+            val id = _ui.value.cameraId ?: return
+            val ids = d.files.filter { it.id in d.selected && it.deletable }.map { it.id }
+            if (ids.isEmpty() || d.busy) return
+            _delete.value = d.copy(busy = true, error = null)
+            viewModelScope.launch {
+                when (val r = call(json) { api.deleteRecordings(id, RecordingDeleteInput(ids)) }) {
+                    is ApiResult.Ok -> {
+                        _delete.value = null
+                        _deleted.value = r.value
+                        loadTimeline()
+                        loadCalendar(initial = false)
+                    }
+
+                    is ApiResult.Err -> _delete.update { it?.copy(busy = false, error = r.error.code) }
+                }
+            }
+        }
+
+        fun clearDeleted() {
+            _deleted.value = null
+        }
+
+        private fun ApiRecordingFile.toFile() =
+            RecordingFile(
+                id,
+                HomeTime.parse(start),
+                HomeTime.parse(end),
+                sizeBytes,
+                when (status) {
+                    ApiRecordingFile.Status.COMPLETE -> RecordingFile.Status.COMPLETE
+                    ApiRecordingFile.Status.RECORDING -> RecordingFile.Status.RECORDING
+                    ApiRecordingFile.Status.DAMAGED -> RecordingFile.Status.DAMAGED
+                },
+            )
 
         private fun restart() {
             val u = _ui.value

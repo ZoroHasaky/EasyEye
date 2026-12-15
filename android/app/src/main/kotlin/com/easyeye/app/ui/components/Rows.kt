@@ -201,7 +201,7 @@ fun ToolTile(
     }
 }
 
-/** 可选项：选中时浅主色底、主色描边、右侧打勾。用在底部面板的选择列表里 */
+/** 可选项：选中时浅主色底、主色描边、右侧打勾。用在底部面板的选择列表里。[enabled] 为 false 时变淡、不能点 */
 @Composable
 fun OptionRow(
     label: String,
@@ -210,6 +210,7 @@ fun OptionRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     @DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
 ) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(Radius.Md)
@@ -217,10 +218,11 @@ fun OptionRow(
         modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .alpha(if (enabled) 1f else 0.55f)
             .clip(shape)
             .background(if (selected) palette.primarySoft else palette.field)
             .border(1.dp, if (selected) palette.primary else palette.line, shape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

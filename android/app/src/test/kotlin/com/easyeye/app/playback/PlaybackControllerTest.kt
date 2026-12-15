@@ -92,6 +92,20 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun reloadRequestsNewWindowEvenInsideTheCurrentOne() {
+        source.windows += w(1_000_000, 2_000_000)
+        ctl.seek(1_000_000)
+        scope.runCurrent()
+        // 删除录像后：窗口里的文件可能已经不在了，重新请求
+        source.windows.clear()
+        source.windows += w(1_600_000, 2_000_000)
+        ctl.reload(1_500_000)
+        scope.runCurrent()
+        assertEquals(listOf(1_000_000L, 1_500_000L), source.asked)
+        assertEquals("/w/1600000" to 0L, engine.opened.last())
+    }
+
+    @Test
     fun outsideWindowRequestsNewOne() {
         source.windows += listOf(w(1_000_000, 2_000_000), w(3_000_000, 4_000_000))
         ctl.seek(1_000_000)
