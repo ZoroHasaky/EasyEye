@@ -456,7 +456,7 @@ function onDeleted() {
   void loadTimeline()
   void loadCalendar()
   const p = position.value
-  if (p !== undefined) seek(p)
+  if (p !== undefined) void player.value?.reload(p)
 }
 
 // 正在播的片段在列表里保持可见

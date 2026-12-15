@@ -69,6 +69,11 @@ export class PlaybackController {
     await this.open(at, false)
   }
 
+  /** 从某一时刻重新请求窗口。删除录像后用：当前窗口里的文件可能已经不在了，不能在窗口内跳转（docs/05 §2.4）。 */
+  async reload(at: number): Promise<void> {
+    await this.open(at, false)
+  }
+
   setRate(r: number) {
     this.rate = r
     this.video.defaultPlaybackRate = r
