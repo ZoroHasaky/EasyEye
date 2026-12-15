@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [0.3.3] - 2026-12-15
+
+App 增加指纹解锁：打开 App 和离开超过 10 秒后回来时，先验证指纹才能看到画面。
+
 ### Android App
 
 - 指纹解锁（docs/05 §3.4）：在“我的 → 通用设置”中开启（开启前先验证一次指纹）。开启后，打开 App 和在后台超过 10 秒后回到前台时先显示锁定页，验证指纹后才能看到画面（10 秒内回来不用再验证）；认不出时可以改用手机的锁屏密码。锁定期间画面和刷新都暂停，解锁后回到原来的页面；Android 13 起最近任务里不显示页面截图。
@@ -105,7 +109,8 @@ Web 与 Android 端视觉体系全面统一改版，更换全新品牌图标，�
 - Web 还没有“外网访问设置”页面（docs/05 §2.5），外网地址只能通过 `EASYEYE_WEBRTC_HOSTS` 配置 WebRTC 候选。
 - 外网使用 WebRTC 需要开放 8189 端口；只有 HTTPS 反代时 App 和 Web 自动改用 LL-HLS，延迟更高。
 
-[未发布]: https://github.com/ZoroHasaky/EasyEye/compare/v0.3.2...HEAD
+[未发布]: https://github.com/ZoroHasaky/EasyEye/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.3.3
 [0.3.2]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.3.2
 [0.3.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ZoroHasaky/EasyEye/releases/tag/v0.2.0
