@@ -56,6 +56,9 @@ describe('PlaybackController', () => {
     // 窗口之外：请求新窗口
     await p.seek(Date.parse('2026-12-10T08:00:00Z'))
     expect(calls).toHaveLength(2)
+    // 删除录像后重新请求，即使时刻还在当前窗口内
+    await p.reload(Date.parse('2026-12-10T06:30:00Z'))
+    expect(calls).toHaveLength(3)
     p.destroy()
   })
 

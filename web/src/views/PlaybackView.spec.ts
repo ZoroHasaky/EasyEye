@@ -1,6 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { camera, json, mockApi, mountView } from '@/test/utils'
+import { useSessionStore } from '@/stores/session'
+import { adminUser, camera, json, mockApi, mountView, type Handler } from '@/test/utils'
 import PlaybackView from './PlaybackView.vue'
 
 beforeEach(() => {
@@ -13,8 +14,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-function api() {
+function api(extra: Record<string, Handler> = {}) {
   return mockApi({
+    ...extra,
     'GET /cameras': () => json(200, [camera(1, { name: '入户门' }), camera(2, { name: '客厅' })]),
     'GET /rooms': () => json(200, []),
     'GET /cameras/1/calendar': () =>
@@ -199,5 +201,46 @@ describe('PlaybackView', () => {
     await flushPromises()
     expect(calls.some((c) => c.url.includes('/cameras/2/playback'))).toBe(true)
     expect(wrapper.text()).toContain('这一天没有录像')
+  })
+
+  it('lets admins delete recording segments, then reloads the day', async () => {
+    const calls = api({
+      'GET /cameras/1/recordings': () =>
+        json(200, [
+          {
+            id: 7,
+            start: '2026-12-09T22:00:00Z',
+            end: '2026-12-09T22:15:00Z',
+            sizeBytes: 1024 ** 3,
+            status: 'complete',
+          },
+        ]),
+      'POST /cameras/1/recordings/delete': () => json(200, { files: 1, bytes: 1024 ** 3, skipped: 0 }),
+    })
+    const { wrapper, pinia } = await mountView(PlaybackView, '/playback/1')
+    await flushPromises()
+    // 成员看不到删除入口
+    useSessionStore(pinia).user = { ...adminUser, role: 'member' } as never
+    await flushPromises()
+    expect(wrapper.find('[data-test="delete-recordings"]').exists()).toBe(false)
+
+    useSessionStore(pinia).user = adminUser as never
+    await flushPromises()
+    await wrapper.get('[data-test="delete-recordings"]').trigger('click')
+    await flushPromises()
+    const $ = (sel: string) => document.body.querySelector<HTMLElement>(sel)!
+    expect($('[data-test="rec-delete-dialog"]').textContent).toContain('入户门 · 12月10日 周四')
+    // Vue 忽略时间戳不晚于处理函数挂上时刻的事件；时钟停住时，行上（捕获）之后的复选框收不到点击
+    vi.setSystemTime(new Date('2026-12-10T08:00:05Z'))
+    $('[data-test="rec-row-7"] .n-checkbox').click()
+    await flushPromises()
+    $('[data-test="rec-delete"]').click()
+    await flushPromises()
+    const timelines = calls.filter((c) => c.url.includes('/cameras/1/timeline')).length
+    ;[...document.body.querySelectorAll<HTMLElement>('.n-dialog__action button')].at(-1)!.click()
+    await flushPromises()
+    expect(await calls.find((c) => c.method === 'POST')?.json()).toEqual({ ids: [7] })
+    // 删除后重新加载时间轴
+    expect(calls.filter((c) => c.url.includes('/cameras/1/timeline')).length).toBe(timelines + 1)
   })
 })

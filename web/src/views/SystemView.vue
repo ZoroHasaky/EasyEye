@@ -6,6 +6,7 @@ import { api, toApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { components } from '@/api/schema'
 import ManageShell from '@/components/ManageShell.vue'
+import RecordingsClearDialog from '@/components/RecordingsClearDialog.vue'
 import StorageDialog from '@/components/StorageDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { useCamerasStore } from '@/stores/cameras'
@@ -107,6 +108,8 @@ function bitrate(c: CameraSystemStatus): string {
 
 const isAdmin = computed(() => session.user?.role === 'admin')
 const storageDialog = ref(false)
+const clearDialog = ref(false)
+const deletedBytes = computed(() => storage.value?.deletedCamerasBytes ?? 0)
 const tz = computed(() => status.value?.timezone)
 
 const storageWarning = computed(() => {
@@ -151,10 +154,16 @@ const storageWarning = computed(() => {
               <div class="hero-dir ee-mono">{{ storage.dir }}</div>
             </div>
           </div>
-          <NButton size="small" data-test="change-storage" @click="storageDialog = true">
-            <template #icon><AppIcon name="settings" :size="16" /></template>
-            {{ t('system.changeStorage') }}
-          </NButton>
+          <div class="hero-actions">
+            <NButton size="small" data-test="clear-recordings" @click="clearDialog = true">
+              <template #icon><AppIcon name="delete" :size="16" /></template>
+              {{ t('system.clear.title') }}
+            </NButton>
+            <NButton size="small" data-test="change-storage" @click="storageDialog = true">
+              <template #icon><AppIcon name="settings" :size="16" /></template>
+              {{ t('system.changeStorage') }}
+            </NButton>
+          </div>
         </div>
 
         <div class="hero-num">
@@ -312,11 +321,29 @@ const storageWarning = computed(() => {
               }}</span>
             </template>
           </div>
+          <!-- 已删除的摄像头留下的录像（docs/03 §6.5），可以在“删除录像”中删除 -->
+          <div v-if="isAdmin && deletedBytes > 0" class="tr admin" data-test="sys-row-deleted">
+            <span class="name ee-muted">{{ t('system.clear.deletedCameras') }}</span>
+            <span>{{ t('system.unknown') }}</span>
+            <span>{{ t('system.unknown') }}</span>
+            <span>{{ t('system.unknown') }}</span>
+            <span>{{ t('system.unknown') }}</span>
+            <span class="ee-tabular">{{ formatBytes(deletedBytes) }}</span>
+            <span class="ee-muted">{{ t('system.unknown') }}</span>
+          </div>
           <div v-if="status.cameras.length === 0" class="tr empty">{{ t('live.empty') }}</div>
         </div>
       </div>
     </template>
     <StorageDialog v-model:show="storageDialog" @saved="load" />
+    <RecordingsClearDialog
+      v-if="status && storage"
+      v-model:show="clearDialog"
+      :cameras="status.cameras"
+      :deleted-bytes="deletedBytes"
+      :time-zone="tz"
+      @cleared="load"
+    />
   </ManageShell>
 </template>
 
@@ -343,6 +370,12 @@ const storageWarning = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .hero-title-group {
   display: flex;

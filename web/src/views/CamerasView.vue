@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { NAlert, NButton, NDropdown, NEmpty, NSpin, NSwitch, useDialog, useMessage } from 'naive-ui'
-import { computed, onMounted, ref, watch } from 'vue'
+import {
+  NAlert,
+  NButton,
+  NCheckbox,
+  NDropdown,
+  NEmpty,
+  NSpin,
+  NSwitch,
+  useDialog,
+  useMessage,
+} from 'naive-ui'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { api, toApiError } from '@/api/client'
@@ -115,23 +125,77 @@ async function patch(c: Camera, body: components['schemas']['CameraInput']) {
   }
 }
 
-async function remove(c: Camera) {
-  const { error, response } = await api.DELETE('/cameras/{id}', { params: { path: { id: c.id } } })
+async function remove(c: Camera, withRecordings: boolean) {
+  const { error, response } = await api.DELETE('/cameras/{id}', {
+    params: { path: { id: c.id }, query: withRecordings ? { deleteRecordings: true } : undefined },
+  })
   if (error || !response.ok) {
     message.error(errorMessage(toApiError(error), t, te))
     return
   }
   message.success(t('cameras.deleted'))
   await load()
+  void loadStatus().catch(() => undefined)
 }
 
+const usedBytes = (c: Camera) => status.value?.cameras.find((s) => s.id === c.id)?.recordingsBytes
+
+// 删除摄像头时可以选择同时删除它的录像（docs/03 §6.5）；默认保留，按原来的保留天数清理
 function confirmRemove(c: Camera) {
+  const withRecordings = ref(false)
+  const bytes = usedBytes(c)
   dialogs.warning({
     title: t('cameras.deleteTitle'),
-    content: t('cameras.deleteConfirm', { name: c.name }),
+    content: () =>
+      // 对话框挂在页面之外，样式写在行内
+      h('div', [
+        h('p', { style: 'margin: 0 0 10px' }, t('cameras.deleteConfirm', { name: c.name })),
+        h(
+          NCheckbox,
+          {
+            checked: withRecordings.value,
+            'onUpdate:checked': (v: boolean) => (withRecordings.value = v),
+            'data-test': 'delete-recordings',
+          },
+          () =>
+            bytes
+              ? t('cameras.deleteWithRecordingsSize', { size: formatBytes(bytes) })
+              : t('cameras.deleteWithRecordings'),
+        ),
+        h(
+          'p',
+          { style: 'margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--ee-muted)' },
+          withRecordings.value ? t('cameras.deleteRecordingsHint') : t('cameras.deleteKeepHint'),
+        ),
+      ]),
     positiveText: t('common.delete'),
     negativeText: t('common.cancel'),
-    onPositiveClick: () => remove(c),
+    onPositiveClick: () => remove(c, withRecordings.value),
+  })
+}
+
+// 清空一台摄像头的录像。正在写入的那一段录完后才能删
+async function clearRecordings(c: Camera) {
+  const { data, error } = await api.POST('/recordings/clear', { body: { cameraIds: [c.id] } })
+  if (error || !data) {
+    message.error(errorMessage(toApiError(error), t, te))
+    return
+  }
+  message.success(t('cameras.cleared', { n: data.files, size: formatBytes(data.bytes) }))
+  if (data.skipped > 0) message.info(t('cameras.clearSkipped'))
+  void loadStatus().catch(() => undefined)
+}
+
+function confirmClear(c: Camera) {
+  const bytes = usedBytes(c)
+  dialogs.warning({
+    title: t('cameras.clearTitle'),
+    content: bytes
+      ? t('cameras.clearConfirmSize', { name: c.name, size: formatBytes(bytes) })
+      : t('cameras.clearConfirm', { name: c.name }),
+    positiveText: t('cameras.clear'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: () => clearRecordings(c),
   })
 }
 
@@ -185,12 +249,14 @@ const moreOptions = (c: Camera, i: number) => [
   { key: 'down', label: t('common.moveDown'), disabled: i === cams.cameras.length - 1 },
   { key: 'enabled', label: c.enabled ? t('cameras.disable') : t('cameras.enable') },
   { type: 'divider', key: 'd1' },
+  { key: 'clear', label: t('cameras.clear'), props: { style: 'color: var(--ee-danger)' } },
   { key: 'delete', label: t('common.delete'), props: { style: 'color: var(--ee-danger)' } },
 ]
 function onMore(c: Camera, i: number, key: string) {
   if (key === 'up') move(i, i - 1)
   else if (key === 'down') move(i, i + 1)
   else if (key === 'enabled') void patch(c, { enabled: !c.enabled })
+  else if (key === 'clear') confirmClear(c)
   else if (key === 'delete') confirmRemove(c)
 }
 

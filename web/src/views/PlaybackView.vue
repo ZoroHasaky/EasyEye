@@ -8,6 +8,7 @@ import { errorMessage } from '@/api/errors'
 import PageHeader from '@/components/PageHeader.vue'
 import PlaybackTimeline, { type MotionRange, type Range } from '@/components/PlaybackTimeline.vue'
 import RecordingCalendar from '@/components/RecordingCalendar.vue'
+import RecordingDeleteDialog from '@/components/RecordingDeleteDialog.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PopPanel from '@/components/ui/PopPanel.vue'
 import RoundIconButton from '@/components/ui/RoundIconButton.vue'
@@ -15,6 +16,7 @@ import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import { PlaybackController, SPEEDS, type PlaybackState } from '@/player/playback'
 import { saveScreenshot } from '@/player/screenshot'
 import { useCamerasStore, type Camera } from '@/stores/cameras'
+import { useSessionStore } from '@/stores/session'
 import { cameraState } from '@/utils/camera'
 import { PHONE_QUERY, useMediaQuery } from '@/utils/media'
 import { snapshotUrl } from '@/utils/snapshot'
@@ -445,6 +447,18 @@ const motionCount = computed(() => {
   return date.value === today.value ? `${t('playback.today')} ${n}` : n
 })
 
+// 删除录像（管理员，docs/05 §2.4）。删除后重新加载时间轴和日历，并从当前位置重新开始播放：
+// 正在播的录像被删了就接着播之后的录像，回放窗口里后面的文件被删了也不会播到一半出错
+const session = useSessionStore()
+const isAdmin = computed(() => session.user?.role === 'admin')
+const showDelete = ref(false)
+function onDeleted() {
+  void loadTimeline()
+  void loadCalendar()
+  const p = position.value
+  if (p !== undefined) void player.value?.reload(p)
+}
+
 // 正在播的片段在列表里保持可见
 const motionList = ref<HTMLElement>()
 watch(playingMotion, (m) => {
@@ -512,6 +526,13 @@ watch(playingMotion, (m) => {
           @select="onCalendarSelect"
         />
       </PopPanel>
+      <RoundIconButton
+        v-if="isAdmin && camera"
+        icon="delete"
+        :label="t('playback.delete.title')"
+        data-test="delete-recordings"
+        @click="showDelete = true"
+      />
     </template>
   </PageHeader>
 
@@ -711,6 +732,15 @@ watch(playingMotion, (m) => {
 
           <span class="ee-grow" />
 
+          <RoundIconButton
+            v-if="isAdmin && camera"
+            icon="delete"
+            :label="t('playback.delete.title')"
+            :size="30"
+            :icon-size="16"
+            data-test="delete-recordings"
+            @click="showDelete = true"
+          />
           <div class="day-stepper">
             <RoundIconButton
               icon="chevron_left"
@@ -895,6 +925,19 @@ watch(playingMotion, (m) => {
       />
     </section>
   </div>
+
+  <RecordingDeleteDialog
+    v-if="isAdmin && camera"
+    v-model:show="showDelete"
+    :camera-id="camera.id"
+    :camera-name="camera.name"
+    :from="dayFrom"
+    :to="dayTo"
+    :time-zone="timeZone"
+    :position="position"
+    :motion="motion"
+    @deleted="onDeleted"
+  />
 </template>
 
 <style scoped>
