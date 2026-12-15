@@ -87,6 +87,9 @@ var operationAccess = map[string]access{
 	"UpdateRoom":            accessAdmin,
 	"DeleteRoom":            accessAdmin,
 	"ReorderRooms":          accessAdmin,
+	"ListRecordings":        accessAdmin,
+	"DeleteRecordings":      accessAdmin,
+	"ClearRecordings":       accessAdmin,
 }
 
 // 尚未初始化时可以调用的接口（docs/04 §3）。

@@ -134,6 +134,27 @@ func (e ProbeResultHints) Valid() bool {
 	}
 }
 
+// Defines values for RecordingFileStatus.
+const (
+	Complete  RecordingFileStatus = "complete"
+	Damaged   RecordingFileStatus = "damaged"
+	Recording RecordingFileStatus = "recording"
+)
+
+// Valid indicates whether the value is a known member of the RecordingFileStatus enum.
+func (e RecordingFileStatus) Valid() bool {
+	switch e {
+	case Complete:
+		return true
+	case Damaged:
+		return true
+	case Recording:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionClient.
 const (
 	SessionClientAndroid SessionClient = "android"
@@ -788,6 +809,47 @@ type ProbeResult struct {
 // ProbeResultHints defines model for ProbeResult.Hints.
 type ProbeResultHints string
 
+// RecordingClearInput defines model for RecordingClearInput.
+type RecordingClearInput struct {
+	// CameraIds 要清空录像的摄像头
+	CameraIds *[]int64 `json:"cameraIds,omitempty"`
+
+	// DeletedCameras 同时删除所有已删除的摄像头留下的录像
+	DeletedCameras *bool `json:"deletedCameras,omitempty"`
+}
+
+// RecordingDeleteInput defines model for RecordingDeleteInput.
+type RecordingDeleteInput struct {
+	// Ids 要删除的录像文件（GET /cameras/{id}/recordings 返回的 id）
+	Ids []int64 `json:"ids"`
+}
+
+// RecordingDeleteResult defines model for RecordingDeleteResult.
+type RecordingDeleteResult struct {
+	// Bytes 释放的空间
+	Bytes int64 `json:"bytes"`
+
+	// Files 删除的文件数
+	Files int `json:"files"`
+
+	// Skipped 没有删除的文件数：正在写入、已经不存在，或者不属于这台摄像头
+	Skipped int `json:"skipped"`
+}
+
+// RecordingFile defines model for RecordingFile.
+type RecordingFile struct {
+	End       time.Time `json:"end"`
+	Id        int64     `json:"id"`
+	SizeBytes int64     `json:"sizeBytes"`
+	Start     time.Time `json:"start"`
+
+	// Status complete：已录完；recording：正在写入，录完后才能删除；damaged：文件损坏，不能回放，可以删除
+	Status RecordingFileStatus `json:"status"`
+}
+
+// RecordingFileStatus complete：已录完；recording：正在写入，录完后才能删除；damaged：文件损坏，不能回放，可以删除
+type RecordingFileStatus string
+
 // RefreshRequest defines model for RefreshRequest.
 type RefreshRequest struct {
 	RefreshToken string `json:"refreshToken"`
@@ -929,6 +991,9 @@ type StorageSpace struct {
 
 // StorageStatus 录像卷的空间（管理员可见）
 type StorageStatus struct {
+	// DeletedCamerasBytes 已删除的摄像头留下的录像占用的空间，包含在 recordingsBytes 中（docs/03 §6.5）
+	DeletedCamerasBytes *int64 `json:"deletedCamerasBytes,omitempty"`
+
 	// Dir Examples: /recordings
 	Dir       string `json:"dir"`
 	FreeBytes int64  `json:"freeBytes"`
@@ -1136,6 +1201,11 @@ type Stream string
 // Error defines model for Error.
 type Error = ErrorResponse
 
+// DeleteCameraParams defines parameters for DeleteCamera.
+type DeleteCameraParams struct {
+	DeleteRecordings *bool `form:"deleteRecordings,omitempty" json:"deleteRecordings,omitempty"`
+}
+
 // GetCalendarParams defines parameters for GetCalendar.
 type GetCalendarParams struct {
 	// Month 月份，例如 2026-12
@@ -1160,6 +1230,12 @@ type GetPlaybackParams struct {
 
 // GetPlaybackParamsDirection defines parameters for GetPlayback.
 type GetPlaybackParamsDirection string
+
+// ListRecordingsParams defines parameters for ListRecordings.
+type ListRecordingsParams struct {
+	From time.Time `form:"from" json:"from"`
+	To   time.Time `form:"to" json:"to"`
+}
 
 // GetCameraSnapshotParams defines parameters for GetCameraSnapshot.
 type GetCameraSnapshotParams struct {
@@ -1200,6 +1276,9 @@ type UpdateCameraJSONRequestBody = CameraInput
 // SetMotionMasksJSONRequestBody defines body for SetMotionMasks for application/json ContentType.
 type SetMotionMasksJSONRequestBody = MotionMasksInput
 
+// DeleteRecordingsJSONRequestBody defines body for DeleteRecordings for application/json ContentType.
+type DeleteRecordingsJSONRequestBody = RecordingDeleteInput
+
 // CreateInviteJSONRequestBody defines body for CreateInvite for application/json ContentType.
 type CreateInviteJSONRequestBody = PermissionList
 
@@ -1214,6 +1293,9 @@ type ChangePasswordJSONRequestBody = ChangePasswordRequest
 
 // ProbeOnvifJSONRequestBody defines body for ProbeOnvif for application/json ContentType.
 type ProbeOnvifJSONRequestBody = OnvifProbeRequest
+
+// ClearRecordingsJSONRequestBody defines body for ClearRecordings for application/json ContentType.
+type ClearRecordingsJSONRequestBody = RecordingClearInput
 
 // CreateRoomJSONRequestBody defines body for CreateRoom for application/json ContentType.
 type CreateRoomJSONRequestBody = RoomInput
@@ -1267,7 +1349,7 @@ type ServerInterface interface {
 	ProbeCamera(w http.ResponseWriter, r *http.Request)
 	// DeleteCamera 删除摄像头（管理员）
 	// (DELETE /cameras/{id})
-	DeleteCamera(w http.ResponseWriter, r *http.Request, id Id)
+	DeleteCamera(w http.ResponseWriter, r *http.Request, id Id, params DeleteCameraParams)
 	// GetCamera 摄像头详情
 	// (GET /cameras/{id})
 	GetCamera(w http.ResponseWriter, r *http.Request, id Id)
@@ -1286,6 +1368,12 @@ type ServerInterface interface {
 	// GetPlayback 开始回放（需要 playback 权限）
 	// (GET /cameras/{id}/playback)
 	GetPlayback(w http.ResponseWriter, r *http.Request, id Id, params GetPlaybackParams)
+	// ListRecordings 录像文件列表（管理员）
+	// (GET /cameras/{id}/recordings)
+	ListRecordings(w http.ResponseWriter, r *http.Request, id Id, params ListRecordingsParams)
+	// DeleteRecordings 删除录像文件（管理员）
+	// (POST /cameras/{id}/recordings/delete)
+	DeleteRecordings(w http.ResponseWriter, r *http.Request, id Id)
 	// GetCameraSnapshot 摄像头截图（需要 live 权限）
 	// (GET /cameras/{id}/snapshot)
 	GetCameraSnapshot(w http.ResponseWriter, r *http.Request, id Id, params GetCameraSnapshotParams)
@@ -1325,6 +1413,9 @@ type ServerInterface interface {
 	// ProbeOnvif 按 IP 用 ONVIF 读取码流地址（管理员）
 	// (POST /onvif/probe)
 	ProbeOnvif(w http.ResponseWriter, r *http.Request)
+	// ClearRecordings 清空摄像头的录像（管理员）
+	// (POST /recordings/clear)
+	ClearRecordings(w http.ResponseWriter, r *http.Request)
 	// ListRooms 房间列表
 	// (GET /rooms)
 	ListRooms(w http.ResponseWriter, r *http.Request)
@@ -1434,7 +1525,7 @@ func (_ Unimplemented) ProbeCamera(w http.ResponseWriter, r *http.Request) {
 
 // DeleteCamera 删除摄像头（管理员）
 // (DELETE /cameras/{id})
-func (_ Unimplemented) DeleteCamera(w http.ResponseWriter, r *http.Request, id Id) {
+func (_ Unimplemented) DeleteCamera(w http.ResponseWriter, r *http.Request, id Id, params DeleteCameraParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1471,6 +1562,18 @@ func (_ Unimplemented) SetMotionMasks(w http.ResponseWriter, r *http.Request, id
 // GetPlayback 开始回放（需要 playback 权限）
 // (GET /cameras/{id}/playback)
 func (_ Unimplemented) GetPlayback(w http.ResponseWriter, r *http.Request, id Id, params GetPlaybackParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListRecordings 录像文件列表（管理员）
+// (GET /cameras/{id}/recordings)
+func (_ Unimplemented) ListRecordings(w http.ResponseWriter, r *http.Request, id Id, params ListRecordingsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteRecordings 删除录像文件（管理员）
+// (POST /cameras/{id}/recordings/delete)
+func (_ Unimplemented) DeleteRecordings(w http.ResponseWriter, r *http.Request, id Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1549,6 +1652,12 @@ func (_ Unimplemented) DiscoverOnvif(w http.ResponseWriter, r *http.Request) {
 // ProbeOnvif 按 IP 用 ONVIF 读取码流地址（管理员）
 // (POST /onvif/probe)
 func (_ Unimplemented) ProbeOnvif(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ClearRecordings 清空摄像头的录像（管理员）
+// (POST /recordings/clear)
+func (_ Unimplemented) ClearRecordings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1796,8 +1905,24 @@ func (siw *ServerInterfaceWrapper) DeleteCamera(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteCameraParams
+
+	// ------------- Optional query parameter "deleteRecordings" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "deleteRecordings", r.URL.Query(), &params.DeleteRecordings, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "deleteRecordings"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deleteRecordings", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteCamera(w, r, id)
+		siw.Handler.DeleteCamera(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2041,6 +2166,87 @@ func (siw *ServerInterfaceWrapper) GetPlayback(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPlayback(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRecordings operation middleware
+func (siw *ServerInterfaceWrapper) ListRecordings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRecordingsParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRecordings(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRecordings operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRecordings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRecordings(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2316,6 +2522,20 @@ func (siw *ServerInterfaceWrapper) ProbeOnvif(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ProbeOnvif(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClearRecordings operation middleware
+func (siw *ServerInterfaceWrapper) ClearRecordings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClearRecordings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2936,6 +3156,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/cameras/{id}/calendar", wrapper.GetCalendar)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/cameras/{id}/recordings", wrapper.ListRecordings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/cameras/{id}/recordings/delete", wrapper.DeleteRecordings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/recordings/clear", wrapper.ClearRecordings)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/cameras/{id}/playback", wrapper.GetPlayback)
 	})
 	r.Group(func(r chi.Router) {
@@ -3245,7 +3474,8 @@ func (response ProbeCameradefaultJSONResponse) VisitProbeCameraResponse(w http.R
 }
 
 type DeleteCameraRequestObject struct {
-	Id Id `json:"id"`
+	Id     Id `json:"id"`
+	Params DeleteCameraParams
 }
 
 type DeleteCameraResponseObject interface {
@@ -3505,6 +3735,86 @@ type GetPlaybackdefaultJSONResponse struct {
 }
 
 func (response GetPlaybackdefaultJSONResponse) VisitGetPlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecordingsRequestObject struct {
+	Id     Id `json:"id"`
+	Params ListRecordingsParams
+}
+
+type ListRecordingsResponseObject interface {
+	VisitListRecordingsResponse(w http.ResponseWriter) error
+}
+
+type ListRecordings200JSONResponse []RecordingFile
+
+func (response ListRecordings200JSONResponse) VisitListRecordingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecordingsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ListRecordingsdefaultJSONResponse) VisitListRecordingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRecordingsRequestObject struct {
+	Id   Id `json:"id"`
+	Body *DeleteRecordingsJSONRequestBody
+}
+
+type DeleteRecordingsResponseObject interface {
+	VisitDeleteRecordingsResponse(w http.ResponseWriter) error
+}
+
+type DeleteRecordings200JSONResponse RecordingDeleteResult
+
+func (response DeleteRecordings200JSONResponse) VisitDeleteRecordingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRecordingsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response DeleteRecordingsdefaultJSONResponse) VisitDeleteRecordingsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3998,6 +4308,45 @@ type ProbeOnvifdefaultJSONResponse struct {
 }
 
 func (response ProbeOnvifdefaultJSONResponse) VisitProbeOnvifResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClearRecordingsRequestObject struct {
+	Body *ClearRecordingsJSONRequestBody
+}
+
+type ClearRecordingsResponseObject interface {
+	VisitClearRecordingsResponse(w http.ResponseWriter) error
+}
+
+type ClearRecordings200JSONResponse RecordingDeleteResult
+
+func (response ClearRecordings200JSONResponse) VisitClearRecordingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClearRecordingsdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ClearRecordingsdefaultJSONResponse) VisitClearRecordingsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4727,6 +5076,12 @@ type StrictServerInterface interface {
 	// GetPlayback 开始回放（需要 playback 权限）
 	// (GET /cameras/{id}/playback)
 	GetPlayback(ctx context.Context, request GetPlaybackRequestObject) (GetPlaybackResponseObject, error)
+	// ListRecordings 录像文件列表（管理员）
+	// (GET /cameras/{id}/recordings)
+	ListRecordings(ctx context.Context, request ListRecordingsRequestObject) (ListRecordingsResponseObject, error)
+	// DeleteRecordings 删除录像文件（管理员）
+	// (POST /cameras/{id}/recordings/delete)
+	DeleteRecordings(ctx context.Context, request DeleteRecordingsRequestObject) (DeleteRecordingsResponseObject, error)
 	// GetCameraSnapshot 摄像头截图（需要 live 权限）
 	// (GET /cameras/{id}/snapshot)
 	GetCameraSnapshot(ctx context.Context, request GetCameraSnapshotRequestObject) (GetCameraSnapshotResponseObject, error)
@@ -4766,6 +5121,9 @@ type StrictServerInterface interface {
 	// ProbeOnvif 按 IP 用 ONVIF 读取码流地址（管理员）
 	// (POST /onvif/probe)
 	ProbeOnvif(ctx context.Context, request ProbeOnvifRequestObject) (ProbeOnvifResponseObject, error)
+	// ClearRecordings 清空摄像头的录像（管理员）
+	// (POST /recordings/clear)
+	ClearRecordings(ctx context.Context, request ClearRecordingsRequestObject) (ClearRecordingsResponseObject, error)
 	// ListRooms 房间列表
 	// (GET /rooms)
 	ListRooms(ctx context.Context, request ListRoomsRequestObject) (ListRoomsResponseObject, error)
@@ -5092,10 +5450,11 @@ func (sh *strictHandler) ProbeCamera(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteCamera operation middleware
-func (sh *strictHandler) DeleteCamera(w http.ResponseWriter, r *http.Request, id Id) {
+func (sh *strictHandler) DeleteCamera(w http.ResponseWriter, r *http.Request, id Id, params DeleteCameraParams) {
 	var request DeleteCameraRequestObject
 
 	request.Id = id
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DeleteCamera(ctx, request.(DeleteCameraRequestObject))
@@ -5283,6 +5642,66 @@ func (sh *strictHandler) GetPlayback(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPlaybackResponseObject); ok {
 		if err := validResponse.VisitGetPlaybackResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRecordings operation middleware
+func (sh *strictHandler) ListRecordings(w http.ResponseWriter, r *http.Request, id Id, params ListRecordingsParams) {
+	var request ListRecordingsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRecordings(ctx, request.(ListRecordingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRecordings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRecordingsResponseObject); ok {
+		if err := validResponse.VisitListRecordingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRecordings operation middleware
+func (sh *strictHandler) DeleteRecordings(w http.ResponseWriter, r *http.Request, id Id) {
+	var request DeleteRecordingsRequestObject
+
+	request.Id = id
+
+	var body DeleteRecordingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteRecordings(ctx, request.(DeleteRecordingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRecordings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRecordingsResponseObject); ok {
+		if err := validResponse.VisitDeleteRecordingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5640,6 +6059,37 @@ func (sh *strictHandler) ProbeOnvif(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ProbeOnvifResponseObject); ok {
 		if err := validResponse.VisitProbeOnvifResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ClearRecordings operation middleware
+func (sh *strictHandler) ClearRecordings(w http.ResponseWriter, r *http.Request) {
+	var request ClearRecordingsRequestObject
+
+	var body ClearRecordingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ClearRecordings(ctx, request.(ClearRecordingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ClearRecordings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ClearRecordingsResponseObject); ok {
+		if err := validResponse.VisitClearRecordingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

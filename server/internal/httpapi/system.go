@@ -22,6 +22,10 @@ type StorageManager interface {
 	SetThreshold(ctx context.Context, bytes uint64) error
 	Limit() uint64
 	SetLimit(ctx context.Context, bytes uint64) error
+	// 手动删除录像（docs/03 §6.5）
+	DeleteFiles(ctx context.Context, cameraID int64, ids []int64) (recording.Deleted, error)
+	ClearCameras(ctx context.Context, cameraIDs []int64, deletedCameras bool) (recording.Deleted, error)
+	PurgeDeleted(ctx context.Context) (recording.Deleted, error)
 }
 
 // cpuSampler 每 5 秒采样一次 CPU 使用率，接口直接返回最近一次的值。
@@ -100,13 +104,14 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 	if err != nil {
 		return nil, err
 	}
-	var totalUsed int64
+	var totalUsed, camerasUsed int64 // 所有录像、现有摄像头的录像（差值是已删除的摄像头留下的）
 	var totalKbps int
 	for _, u := range usage {
 		totalUsed += u.Bytes
 	}
 	limits := map[int64]int64{} // 摄像头自己的录像容量上限
 	for _, c := range cams {
+		camerasUsed += usage[c.ID].Bytes
 		if c.RecordingsLimitBytes > 0 {
 			limits[c.ID] = c.RecordingsLimitBytes
 		}
@@ -136,8 +141,9 @@ func (s *Server) GetSystemStatus(ctx context.Context, _ GetSystemStatusRequestOb
 				set, limit = s.storage.Threshold(), s.storage.Limit()
 			}
 			low, _ := recording.Thresholds(total, set)
+			deleted := totalUsed - camerasUsed
 			out.Storage = &StorageStatus{Dir: s.recordingsDir, TotalBytes: int64(total), FreeBytes: int64(free), //nolint:gosec // 磁盘容量不会超过 int64
-				RecordingsBytes: totalUsed, ThresholdBytes: int64(low)} //nolint:gosec // 同上
+				RecordingsBytes: totalUsed, ThresholdBytes: int64(low), DeletedCamerasBytes: &deleted} //nolint:gosec // 同上
 			if limit > 0 {
 				v := int64(limit) //nolint:gosec // 设置时已限制范围
 				out.Storage.LimitBytes = &v

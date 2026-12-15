@@ -59,13 +59,34 @@ ORDER BY r.start_ms LIMIT sqlc.arg(max_rows);
 
 -- Oldest finished files across all cameras (disk watermark, docs/03 section 6.2).
 -- name: ListOldestRecordings :many
-SELECT id, path, size_bytes, start_ms FROM recording_segments
+SELECT id, path, size_bytes, start_ms, end_ms FROM recording_segments
 WHERE status IN ('complete', 'damaged') ORDER BY start_ms LIMIT sqlc.arg(max_rows);
 
--- Oldest finished files of one camera (recordings limit, docs/03 section 6.4).
+-- Oldest finished files of one camera (recordings limit, docs/03 section 6.4; clearing a camera, section 6.5).
 -- name: ListOldestCameraRecordings :many
-SELECT id, path, size_bytes, start_ms FROM recording_segments
+SELECT id, path, size_bytes, start_ms, end_ms FROM recording_segments
 WHERE camera_id = sqlc.arg(camera_id) AND status IN ('complete', 'damaged') ORDER BY start_ms LIMIT sqlc.arg(max_rows);
+
+-- Files of one camera overlapping [from, to) for choosing what to delete (docs/03 section 6.5), oldest first.
+-- Files that have no duration yet count when they start inside the range.
+-- name: ListCameraRecordingFiles :many
+SELECT id, start_ms, end_ms, size_bytes, status FROM recording_segments
+WHERE camera_id = sqlc.arg(camera_id) AND status != 'deleting'
+  AND start_ms < sqlc.arg(to_ms) AND (end_ms > sqlc.arg(from_ms) OR start_ms >= sqlc.arg(from_ms))
+ORDER BY start_ms;
+
+-- name: CountRecordingsInProgress :one
+SELECT COUNT(*) FROM recording_segments WHERE camera_id = ? AND status = 'recording';
+
+-- All deleted cameras: their recordings are to be deleted (docs/03 section 6.5).
+-- name: MarkDeletedCamerasPurge :execrows
+UPDATE cameras SET purge_recordings = 1, updated_at = sqlc.arg(updated_at) WHERE deleted_at IS NOT NULL AND purge_recordings = 0;
+
+-- Finished files of deleted cameras whose recordings are to be deleted, oldest first.
+-- name: ListPurgedRecordings :many
+SELECT r.id, r.path, r.size_bytes FROM recording_segments r JOIN cameras c ON c.id = r.camera_id
+WHERE c.deleted_at IS NOT NULL AND c.purge_recordings = 1 AND r.status IN ('complete', 'damaged')
+ORDER BY r.start_ms LIMIT sqlc.arg(max_rows);
 
 -- Recordings size of cameras with a limit. Deleted cameras keep their last setting.
 -- name: ListLimitedCameraUsage :many

@@ -29,7 +29,7 @@ tags:
   - name: cameras
     description: 摄像头与房间
   - name: recordings
-    description: 录像时间轴与日历
+    description: 录像时间轴、日历与删除
   - name: media
     description: |
       实时预览的媒体代理（docs/03 §8）。请求体和响应是 SDP 或 LL-HLS 的播放列表、分片，
@@ -767,7 +767,17 @@ paths:
       tags: [cameras]
       operationId: deleteCamera
       summary: 删除摄像头（管理员）
-      description: 已有的录像保留，在回放中归入“已删除的摄像头”。
+      description: |
+        默认保留已有的录像，按删除时的保留天数和容量上限自动清理，也可以用 POST /recordings/clear 删除。
+        deleteRecordings 为 true 时同时删除它的录像；删除时正在写入的文件几秒后录完，在下一次清理时（10 分钟内）删除
+        （docs/03 §6.5）。
+      parameters:
+        - name: deleteRecordings
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         "204":
           description: 已删除
@@ -896,6 +906,91 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Calendar"
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/{id}/recordings:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [recordings]
+      operationId: listRecordings
+      summary: 录像文件列表（管理员）
+      description: |
+        返回与 [from, to) 重叠的录像文件，按开始时间排序，用于选择要删除的录像（docs/03 §6.5）。录像约 15 分钟一个文件，
+        删除以文件为单位。时间不裁剪，使用 from 的时区偏移；正在写入的文件，结束时间最多滞后约 10 秒。
+        范围最长 48 小时，否则返回 bad_request。
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: 录像文件
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecordingFile"
+        default:
+          $ref: "#/components/responses/Error"
+  /cameras/{id}/recordings/delete:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [recordings]
+      operationId: deleteRecordings
+      summary: 删除录像文件（管理员）
+      description: |
+        删除这台摄像头的指定录像文件，不能恢复（docs/03 §6.5）。只删除已录完或损坏的文件；正在写入的、已经不存在的，
+        以及不属于这台摄像头的计入 skipped。落在被删录像时间内的移动片段一并删除，跨过边界的截掉被删的部分。
+        ids 为空或超过 500 个时返回 bad_request。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordingDeleteInput"
+      responses:
+        "200":
+          description: 删除结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingDeleteResult"
+        default:
+          $ref: "#/components/responses/Error"
+  /recordings/clear:
+    post:
+      tags: [recordings]
+      operationId: clearRecordings
+      summary: 清空摄像头的录像（管理员）
+      description: |
+        删除 cameraIds 中各摄像头已录完的全部录像，deletedCameras 为 true 时删除所有已删除的摄像头留下的录像，
+        不能恢复（docs/03 §6.5）。正在写入的文件不删，计入 skipped，录完后可以再删。
+        两者都没有指定时返回 bad_request；cameraIds 中有不存在的摄像头时返回 not_found，不删除任何录像。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordingClearInput"
+      responses:
+        "200":
+          description: 删除结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingDeleteResult"
         default:
           $ref: "#/components/responses/Error"
   /cameras/{id}/playback:
@@ -1229,6 +1324,10 @@ components:
           type: integer
           format: int64
           description: 录像合计的容量上限；没有时不限制
+        deletedCamerasBytes:
+          type: integer
+          format: int64
+          description: 已删除的摄像头留下的录像占用的空间，包含在 recordingsBytes 中（docs/03 §6.5）
     StorageAlert:
       type: object
       required: [level, at]
@@ -2166,6 +2265,64 @@ components:
         end:
           type: string
           format: date-time
+    RecordingFile:
+      type: object
+      required: [id, start, end, sizeBytes, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        sizeBytes:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [complete, recording, damaged]
+          description: complete：已录完；recording：正在写入，录完后才能删除；damaged：文件损坏，不能回放，可以删除
+    RecordingDeleteInput:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: 要删除的录像文件（GET /cameras/{id}/recordings 返回的 id）
+          items:
+            type: integer
+            format: int64
+    RecordingClearInput:
+      type: object
+      properties:
+        cameraIds:
+          type: array
+          description: 要清空录像的摄像头
+          items:
+            type: integer
+            format: int64
+        deletedCameras:
+          type: boolean
+          description: 同时删除所有已删除的摄像头留下的录像
+    RecordingDeleteResult:
+      type: object
+      required: [files, bytes, skipped]
+      properties:
+        files:
+          type: integer
+          description: 删除的文件数
+        bytes:
+          type: integer
+          format: int64
+          description: 释放的空间
+        skipped:
+          type: integer
+          description: 没有删除的文件数：正在写入、已经不存在，或者不属于这台摄像头
     Calendar:
       type: object
       required: [month, timezone, days]

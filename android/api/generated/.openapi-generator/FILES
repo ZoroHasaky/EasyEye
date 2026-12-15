@@ -39,6 +39,10 @@ src/main/kotlin/com/easyeye/api/models/PermissionList.kt
 src/main/kotlin/com/easyeye/api/models/PlaybackWindow.kt
 src/main/kotlin/com/easyeye/api/models/ProbeRequest.kt
 src/main/kotlin/com/easyeye/api/models/ProbeResult.kt
+src/main/kotlin/com/easyeye/api/models/RecordingClearInput.kt
+src/main/kotlin/com/easyeye/api/models/RecordingDeleteInput.kt
+src/main/kotlin/com/easyeye/api/models/RecordingDeleteResult.kt
+src/main/kotlin/com/easyeye/api/models/RecordingFile.kt
 src/main/kotlin/com/easyeye/api/models/RefreshRequest.kt
 src/main/kotlin/com/easyeye/api/models/Room.kt
 src/main/kotlin/com/easyeye/api/models/RoomInput.kt

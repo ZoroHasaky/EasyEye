@@ -54,16 +54,17 @@ interface CamerasApi {
     /**
      * DELETE cameras/{id}
      * 删除摄像头（管理员）
-     * 已有的录像保留，在回放中归入“已删除的摄像头”。
+     * 默认保留已有的录像，按删除时的保留天数和容量上限自动清理，也可以用 POST /recordings/clear 删除。 deleteRecordings 为 true 时同时删除它的录像；删除时正在写入的文件几秒后录完，在下一次清理时（10 分钟内）删除 （docs/03 §6.5）。 
      * Responses:
      *  - 204: 已删除
      *  - 0: 错误。客户端按 code 显示本地化文案，不直接显示 message。
      *
      * @param id 
+     * @param deleteRecordings  (optional, default to false)
      * @return [Unit]
      */
     @DELETE("cameras/{id}")
-    suspend fun deleteCamera(@Path("id") id: kotlin.Long): Response<Unit>
+    suspend fun deleteCamera(@Path("id") id: kotlin.Long, @Query("deleteRecordings") deleteRecordings: kotlin.Boolean? = false): Response<Unit>
 
     /**
      * DELETE rooms/{id}

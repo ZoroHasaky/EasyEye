@@ -69,17 +69,24 @@ func (q *Queries) CreateCamera(ctx context.Context, arg CreateCameraParams) (int
 }
 
 const deleteCamera = `-- name: DeleteCamera :execrows
-UPDATE cameras SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL
+UPDATE cameras SET deleted_at = ?, purge_recordings = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL
 `
 
 type DeleteCameraParams struct {
-	DeletedAt sql.NullInt64
-	UpdatedAt int64
-	ID        int64
+	DeletedAt       sql.NullInt64
+	PurgeRecordings int64
+	UpdatedAt       int64
+	ID              int64
 }
 
+// purge_recordings = 1: its recordings are deleted too (docs/03 section 6.5).
 func (q *Queries) DeleteCamera(ctx context.Context, arg DeleteCameraParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteCamera, arg.DeletedAt, arg.UpdatedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, deleteCamera,
+		arg.DeletedAt,
+		arg.PurgeRecordings,
+		arg.UpdatedAt,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -87,7 +94,7 @@ func (q *Queries) DeleteCamera(ctx context.Context, arg DeleteCameraParams) (int
 }
 
 const getCamera = `-- name: GetCamera :one
-SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at, recordings_limit_bytes FROM cameras WHERE id = ? AND deleted_at IS NULL
+SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at, recordings_limit_bytes, purge_recordings FROM cameras WHERE id = ? AND deleted_at IS NULL
 `
 
 func (q *Queries) GetCamera(ctx context.Context, id int64) (Camera, error) {
@@ -117,13 +124,14 @@ func (q *Queries) GetCamera(ctx context.Context, id int64) (Camera, error) {
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.RecordingsLimitBytes,
+		&i.PurgeRecordings,
 	)
 	return i, err
 }
 
 const listCameras = `-- name: ListCameras :many
 
-SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at, recordings_limit_bytes FROM cameras WHERE deleted_at IS NULL ORDER BY sort, id
+SELECT id, name, room_id, sort, enabled, main_url, sub_url, username, password_enc, onvif_port, brand, model, record_enabled, record_audio, retention_days, motion_enabled, motion_sensitivity, motion_masks, stream_info, created_at, updated_at, deleted_at, recordings_limit_bytes, purge_recordings FROM cameras WHERE deleted_at IS NULL ORDER BY sort, id
 `
 
 // Keep this file ASCII-only: sqlc v1.31 miscomputes query offsets when comments contain multi-byte characters.
@@ -161,6 +169,7 @@ func (q *Queries) ListCameras(ctx context.Context) ([]Camera, error) {
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.RecordingsLimitBytes,
+			&i.PurgeRecordings,
 		); err != nil {
 			return nil, err
 		}

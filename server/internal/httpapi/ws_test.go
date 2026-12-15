@@ -39,6 +39,15 @@ func (f *fakeStorage) Alert() recording.Alert { return f.alert }
 func (f *fakeStorage) Usage(context.Context) (map[int64]recording.Usage, error) {
 	return f.usage, nil
 }
+func (f *fakeStorage) DeleteFiles(context.Context, int64, []int64) (recording.Deleted, error) {
+	return recording.Deleted{}, nil
+}
+func (f *fakeStorage) ClearCameras(context.Context, []int64, bool) (recording.Deleted, error) {
+	return recording.Deleted{}, nil
+}
+func (f *fakeStorage) PurgeDeleted(context.Context) (recording.Deleted, error) {
+	return recording.Deleted{}, nil
+}
 
 func TestSystemStatus(t *testing.T) {
 	ts, _ := newMediaTestServer(t)

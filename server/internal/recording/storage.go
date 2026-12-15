@@ -202,6 +202,12 @@ func (s *Storage) ApplyRetention(ctx context.Context) int {
 	if total > 0 {
 		s.log.Info("retention: recordings deleted", "files", total)
 	}
+	// 已删除的摄像头选了同时删除录像时，删除时正在写入的文件在这里删掉（docs/03 §6.5）
+	if d, err := s.purge(ctx); err != nil {
+		s.log.Warn("purge deleted cameras", "err", err)
+	} else if d.Files > 0 {
+		s.log.Info("deleted cameras: recordings deleted", "files", d.Files, "bytes", d.Bytes)
+	}
 	// 移动片段按同样的天数清理（docs/03 §6.1）
 	if n, err := s.db.Queries().DeleteExpiredMotionEvents(ctx, s.now().UnixMilli()); err != nil {
 		s.log.Warn("retention: motion events", "err", err)

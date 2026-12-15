@@ -91,6 +91,7 @@ var matrixQuery = map[string]string{
 	"GetCalendar":      "?month=2026-12",
 	"GetPlayback":      "?at=2026-12-11T00:00:00%2B08:00",
 	"ListMotionEvents": "?at=2026-12-11T00:00:00%2B08:00&direction=forward",
+	"ListRecordings":   "?from=2026-12-11T00:00:00%2B08:00&to=2026-12-12T00:00:00%2B08:00",
 }
 
 // 路由权限矩阵（docs/04 §5）：枚举全部接口，分别以未登录、无权限成员、有权限成员、管理员的身份请求，检查访问规则生效。
