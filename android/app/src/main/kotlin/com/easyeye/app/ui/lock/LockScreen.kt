@@ -52,12 +52,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import com.easyeye.app.R
 import com.easyeye.app.lock.AppLock
 import com.easyeye.app.lock.Biometrics
 import com.easyeye.app.ui.components.AppLogo
 import com.easyeye.app.ui.components.LocalAppLocked
+import com.easyeye.app.ui.components.LocalWindowConcealed
 import com.easyeye.app.ui.components.Toaster
 import com.easyeye.app.ui.components.Tone
 import com.easyeye.app.ui.theme.LocalPalette
@@ -67,24 +69,34 @@ import com.easyeye.app.ui.theme.Space
 /**
  * 锁定期间的页面（docs/05 §3.4）：仍在组合中，导航位置和页面状态都保留，但
  * - 看到的生命周期最多到 CREATED，画面、轮询、扫码都按“不可见”停下，解锁后照常恢复；
- * - 弹窗和底部面板先不显示（[LocalAppLocked]），无障碍服务也读不到这些页面；
+ * - 弹窗和底部面板先不显示（[LocalAppLocked]），无障碍服务也读不到这些页面；离开后它们的窗口就藏起来
+ *   （[LocalWindowConcealed]），回来时不会先闪出上次的内容；
  * - 清掉输入焦点，回到前台时不会在锁定页上弹出键盘。
+ *
+ * 生命周期直接读 [AppLock.locked] 的当前值：回到前台时 AppLock 在 Activity 进入 STARTED 之前就决定了是否锁定，
+ * 等到重组才知道的话，页面会先启动一下再停下。
  */
 @Composable
 fun LockGate(
-    locked: Boolean,
+    lock: AppLock,
     content: @Composable () -> Unit,
 ) {
+    val locked by lock.locked.collectAsStateWithLifecycle()
     val parent = LocalLifecycleOwner.current
-    val gate = remember(parent) { GateLifecycleOwner(parent.lifecycle, locked) }
+    val gate = remember(parent, lock) { GateLifecycleOwner(parent.lifecycle) { lock.locked.value } }
     DisposableEffect(gate) { onDispose { gate.detach() } }
-    SideEffect { gate.closed = locked }
+    // 解锁没有生命周期事件，重组时再同步一次
+    SideEffect { gate.sync() }
     val focus = LocalFocusManager.current
     DisposableEffect(locked) {
         if (locked) focus.clearFocus(force = true)
         onDispose { }
     }
-    CompositionLocalProvider(LocalLifecycleOwner provides gate, LocalAppLocked provides locked) {
+    CompositionLocalProvider(
+        LocalLifecycleOwner provides gate,
+        LocalAppLocked provides locked,
+        LocalWindowConcealed provides lock.concealed,
+    ) {
         Box(if (locked) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) { content() }
     }
 }
@@ -193,18 +205,10 @@ private fun SystemBarIcons(dark: Boolean) {
 /** 跟随 [parent] 的生命周期，[closed] 时最多到 CREATED */
 private class GateLifecycleOwner(
     private val parent: Lifecycle,
-    closed: Boolean,
+    private val closed: () -> Boolean,
 ) : LifecycleOwner {
     private val registry = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = registry
-
-    var closed = closed
-        set(value) {
-            if (field != value) {
-                field = value
-                sync()
-            }
-        }
 
     private val observer = LifecycleEventObserver { _, _ -> sync() }
 
@@ -214,8 +218,8 @@ private class GateLifecycleOwner(
 
     fun detach() = parent.removeObserver(observer)
 
-    private fun sync() {
+    fun sync() {
         val state = parent.currentState
-        registry.currentState = if (closed && state.isAtLeast(Lifecycle.State.STARTED)) Lifecycle.State.CREATED else state
+        registry.currentState = if (closed() && state.isAtLeast(Lifecycle.State.STARTED)) Lifecycle.State.CREATED else state
     }
 }

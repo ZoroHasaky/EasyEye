@@ -139,7 +139,7 @@ object AppModule {
         @ApplicationContext context: Context,
     ): AppLock {
         val prefs = context.getSharedPreferences("lock", Context.MODE_PRIVATE)
-        return AppLock(prefs.getBoolean("enabled", false)) { on -> prefs.edit { putBoolean("enabled", on) } }
+        return AppLock(prefs.getBoolean("enabled", false), save = { on -> prefs.edit { putBoolean("enabled", on) } })
     }
 
     @Provides

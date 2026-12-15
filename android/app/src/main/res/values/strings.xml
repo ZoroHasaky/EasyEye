@@ -233,7 +233,7 @@
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
     <string name="me_app_lock">指纹解锁</string>
-    <string name="me_app_lock_help">打开 App 时先验证指纹，认不出时可以改用手机的锁屏密码。</string>
+    <string name="me_app_lock_help">打开 App 或离开超过 10 秒再回来时，先验证指纹；认不出时可以改用手机的锁屏密码。</string>
     <string name="me_app_lock_unsupported">这台手机不支持指纹识别。</string>
     <string name="me_app_lock_not_enrolled">手机还没有录入指纹，请先在系统设置中添加</string>
     <string name="me_app_lock_unavailable">指纹识别暂时不能用，请稍后再试</string>
