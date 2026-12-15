@@ -12,7 +12,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,8 +48,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val mode by uiPrefs.themeMode.collectAsStateWithLifecycle()
-            // 进入后台时就记下锁定，回到前台的第一帧就是锁定页
-            val locked by appLock.locked.collectAsState()
+            val locked by appLock.locked.collectAsStateWithLifecycle()
             val dark =
                 when (mode) {
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -67,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 // testTag 作为 resource-id 暴露，便于用 uiautomator 在真机和模拟器上做检查（dev/m3）
                 Box(Modifier.fillMaxSize().background(LocalPalette.current.canvas).semantics { testTagsAsResourceId = true }) {
                     // 指纹解锁（docs/05 §3.4）：锁定时页面保留但暂停，锁定页盖在上面
-                    LockGate(locked) { AppNav() }
+                    LockGate(appLock) { AppNav() }
                     if (locked) LockScreen(appLock)
                     ToastHost(Modifier.align(Alignment.TopCenter))
                 }

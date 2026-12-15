@@ -31,7 +31,7 @@ class EasyEyeApp :
         CrashLog(CrashLog.dir(this)).install()
         connection.start()
         ReselectTriggers(this, connection).install()
-        appLock.install()
+        appLock.install(this)
     }
 
     // 缩略图与接口共用 OkHttp 客户端：地址换成当前已校验的地址，请求自动带令牌（docs/05 §3.1）。

@@ -1,5 +1,6 @@
 package com.easyeye.app.ui.components
 
+import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,13 +28,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -44,10 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.easyeye.app.ui.theme.Elevation
 import com.easyeye.app.ui.theme.LocalPalette
 import com.easyeye.app.ui.theme.Radius
 import com.easyeye.app.ui.theme.Space
+import kotlinx.coroutines.flow.StateFlow
 
 private val DestructiveFill = Color(0xFFD1343F)
 
@@ -56,6 +63,31 @@ private val DestructiveFill = Color(0xFFD1343F)
  * 所以锁定期间先不显示；打开它们的状态还在，解锁后照常出现。
  */
 val LocalAppLocked = compositionLocalOf { false }
+
+/** 为 true 时弹窗和底部面板的窗口整个不显示（AppLock.concealed），没有指纹解锁时为 null */
+val LocalWindowConcealed = staticCompositionLocalOf<StateFlow<Boolean>?> { null }
+
+/**
+ * 按 [LocalWindowConcealed] 把所在的窗口变成全透明、不接收触摸。App 在后台时 Compose 不重组，回到前台后
+ * 弹窗的窗口会赶在重组把它移出之前先画出来，盖在锁定页上；窗口属性在后台就能改。
+ * 不改 View 的可见性：底部面板的窗口隐藏后再显示，面板会停在收起的位置，只剩一个看不见、却挡住点击的窗口。
+ */
+@Composable
+private fun ConcealWindow() {
+    val concealed = LocalWindowConcealed.current ?: return
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    val dim = remember(window) { window.attributes.dimAmount }
+    LaunchedEffect(concealed, window) {
+        concealed.collect { hidden ->
+            window.attributes =
+                window.attributes.apply {
+                    alpha = if (hidden) 0f else 1f
+                    dimAmount = if (hidden) 0f else dim
+                    flags = if (hidden) flags or FLAG_NOT_TOUCHABLE else flags and FLAG_NOT_TOUCHABLE.inv()
+                }
+        }
+    }
+}
 
 /** 弹窗和底部面板在单独的窗口里，testTag 要在各自的根上再声明一次才能作为 resource-id 暴露 */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -83,6 +115,7 @@ fun AppDialog(
     if (LocalAppLocked.current) return
     val palette = LocalPalette.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ConcealWindow()
         Surface(
             modifier =
                 Modifier
@@ -201,6 +234,7 @@ fun AppSheet(
                 Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(32.dp, 4.dp).background(palette.lineStrong, RoundedCornerShape(2.dp)))
             },
         ) {
+            ConcealWindow()
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -212,6 +246,7 @@ fun AppSheet(
         }
     } else {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            ConcealWindow()
             Surface(
                 modifier =
                     Modifier
