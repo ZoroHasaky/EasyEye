@@ -192,6 +192,22 @@
     <string name="pb_zoom_24h">24 小时</string>
     <string name="pb_zoom_1h">1 小时</string>
     <string name="pb_zoom_10m">10 分钟</string>
+    <!-- 删除录像（管理员，docs/03 §6.5） -->
+    <string name="pb_delete">删除录像</string>
+    <string name="pb_delete_help">录像约 15 分钟一段，按整段删除，删除后不能恢复。正在录制的那一段录完后才能删除。</string>
+    <string name="pb_delete_all">全选（整天）</string>
+    <string name="pb_delete_playing">正在播放</string>
+    <string name="pb_delete_motion">有移动</string>
+    <string name="pb_delete_damaged">已损坏</string>
+    <string name="pb_delete_recording">正在录制，录完后才能删除</string>
+    <string name="pb_delete_now">现在</string>
+    <string name="pb_delete_other_day">%1$d月%2$d日 %3$s</string>
+    <string name="pb_delete_none">勾选要删除的录像段</string>
+    <string name="pb_delete_summary">已选 %1$d 段 · %2$s · %3$s – %4$s</string>
+    <string name="pb_delete_action">删除</string>
+    <string name="pb_delete_confirm">删除“%1$s”%2$s – %3$s 之间的 %4$d 段录像（共 %5$s）？删除后不能恢复。</string>
+    <string name="pb_delete_done">已删除 %1$d 段录像，释放 %2$s</string>
+    <string name="pb_delete_skipped">%1$s；%2$d 段没有删除：正在录制，或者已经不存在</string>
 
     <!-- 我的（docs/05 §3.4、§3.2 地址管理、§3.6） -->
     <string name="me_server">服务器</string>

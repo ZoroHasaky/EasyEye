@@ -86,6 +86,7 @@ import com.easyeye.app.playback.HomeTime
 import com.easyeye.app.playback.MediaVodEngine
 import com.easyeye.app.playback.PlaybackController
 import com.easyeye.app.playback.PlaybackState
+import com.easyeye.app.playback.RecordingSelection
 import com.easyeye.app.playback.ServerWindowSource
 import com.easyeye.app.ui.components.AppSheet
 import com.easyeye.app.ui.components.Banner
@@ -148,6 +149,8 @@ fun PlaybackScreen(
     val list by vm.cameras.collectAsStateWithLifecycle()
     val conn by vm.address.collectAsState()
     val message by vm.message.collectAsStateWithLifecycle()
+    val delete by vm.delete.collectAsStateWithLifecycle()
+    val deleted by vm.deleted.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
     val palette = LocalPalette.current
@@ -233,6 +236,18 @@ fun PlaybackScreen(
     }
     val jump: (Boolean) -> Unit = { forward -> scope.launch { vm.jump(position, forward)?.let(seek) } }
 
+    // 删除了录像：提示删了多少，并从当前位置重新请求回放窗口。正在播的录像被删了就接着播之后的，
+    // 回放窗口里后面的文件被删了也不会播到一半出错（docs/05 §3.4）
+    deleted?.let { r ->
+        val done = stringResource(R.string.pb_delete_done, r.files, RecordingSelection.bytes(r.bytes))
+        val text = if (r.skipped > 0) stringResource(R.string.pb_delete_skipped, done, r.skipped) else done
+        LaunchedEffect(r) {
+            Toaster.show(text, if (r.skipped > 0) Tone.WARNING else Tone.SUCCESS)
+            position?.let { controller?.reload(it) }
+            vm.clearDeleted()
+        }
+    }
+
     val resources = LocalResources.current
     val toast = { res: Int, tone: Tone -> Toaster.show(resources.getString(res), tone) }
     val save: () -> Unit = {
@@ -315,6 +330,18 @@ fun PlaybackScreen(
             onDismiss = { showCameras = false },
         )
     }
+    delete?.let {
+        DeleteRecordingsSheet(
+            it,
+            camera = vm.camera?.name.orEmpty(),
+            ui = ui,
+            position = position,
+            onToggle = vm::toggleDelete,
+            onToggleAll = vm::toggleDeleteAll,
+            onDelete = vm::deleteSelected,
+            onDismiss = vm::closeDelete,
+        )
+    }
 
     val clock = position?.let { HomeTime.clock(it, ui.zone) } ?: Tick.NO_CLOCK
     // 画面在组合树中的位置不随全屏改变（与实时预览相同，docs/05 §3.5）
@@ -331,6 +358,7 @@ fun PlaybackScreen(
                 onBack = onBack,
                 onCamera = { showCameras = true },
                 onCalendar = { showCalendar = true },
+                onDelete = if (ui.isAdmin && cameraId != null) ({ vm.openDelete(position) }) else null,
             )
             // 平板横屏时屏幕较矮，不显示周历，留出空间给时间轴；日期仍可从右上角的日历选
             if (!compact) WeekStrip(ui, onSelect = vm::selectDay)
@@ -447,7 +475,7 @@ private fun subtitle(
     }
 }
 
-private fun weekday(d: DayOfWeek) = d.getDisplayName(TextStyle.SHORT, Locale.CHINA)
+internal fun weekday(d: DayOfWeek) = d.getDisplayName(TextStyle.SHORT, Locale.CHINA)
 
 private fun speedLabel(speed: Float) = if (speed == 0.5f) "0.5×" else "${speed.toInt()}×"
 
@@ -479,13 +507,17 @@ private fun TabTitle() {
     PageTitle(stringResource(R.string.tab_playback), Modifier.padding(start = Space.Lg, end = Space.Lg, top = Space.Md))
 }
 
-/** 标题右侧是摄像头的切换入口和日历按钮。主页标签用大标题，从预览页进入时是带返回的顶栏。 */
+/**
+ * 标题右侧是摄像头的切换入口和日历按钮，管理员还有删除录像按钮（[onDelete] 不为 null 时）。
+ * 主页标签用大标题，从预览页进入时是带返回的顶栏。
+ */
 @Composable
 private fun Header(
     camera: String,
     onBack: (() -> Unit)?,
     onCamera: () -> Unit,
     onCalendar: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val actions: @Composable () -> Unit = {
         OutlinePill(
@@ -502,6 +534,14 @@ private fun Header(
             onClick = onCalendar,
             modifier = Modifier.testTag("calendar"),
         )
+        if (onDelete != null) {
+            RoundIconButton(
+                R.drawable.ic_delete,
+                contentDescription = stringResource(R.string.pb_delete),
+                onClick = onDelete,
+                modifier = Modifier.testTag("pb-delete"),
+            )
+        }
     }
     if (onBack != null) {
         TopBar(stringResource(R.string.pb_title), onBack = onBack) {

@@ -95,6 +95,9 @@ class PlaybackController(
         open(at, chained = false)
     }
 
+    /** 从某一时刻重新请求窗口。删除录像后用：当前窗口里的文件可能已经不在了，不能在窗口内跳转（docs/05 §3.4）。 */
+    fun reload(at: Long) = open(at, chained = false)
+
     fun setSpeed(s: Float) {
         speed = s
         engine.setSpeed(s)
