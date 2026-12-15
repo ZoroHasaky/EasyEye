@@ -288,3 +288,47 @@ func TestLive(t *testing.T) {
 		t.Fatal("still live after completion")
 	}
 }
+
+// 不到 1 秒的文件：两个钩子几乎同时启动，segment-complete 先到。之后到达的 segment-create 不能把它重新当作正在写入，
+// 否则它一直停在 recording，回放到它就以为后面没有录像了（2026-12-15 本地测试时遇到）
+func TestSegmentCompletedBeforeCreated(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := e.write(t, rel1, 1<<30)
+	e.x.SegmentCompleted(ctx, p)
+	e.x.SegmentCreated(ctx, p)
+	if r := e.row(t, rel1); r.Status != StatusComplete || len(e.x.tracked) != 0 {
+		t.Fatalf("status %s, tracked %d", r.Status, len(e.x.tracked))
+	}
+	// 过了一段时间再收到 segment-create：是 MediaMTX 重新创建了同名文件，照常跟踪
+	e.x.SegmentCompleted(ctx, p)
+	e.now = e.now.Add(2 * staleAfter)
+	e.x.SegmentCreated(ctx, p)
+	if r := e.row(t, rel1); r.Status != StatusRecording || len(e.x.tracked) != 1 {
+		t.Fatalf("re-created file: status %s, tracked %d", r.Status, len(e.x.tracked))
+	}
+}
+
+// 跟踪中的文件不再变长（segment-complete 丢了）：对账时收尾，不再一直是 recording
+func TestReconcileFinishesFileThatStoppedGrowing(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := e.write(t, rel1, 150000)
+	e.x.SegmentCreated(ctx, p)
+	e.x.scanTracked(ctx)
+	e.x.started = true
+	e.now = e.now.Add(time.Minute)
+	if err := e.x.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.x.tracked) != 1 {
+		t.Fatal("file finished while it may still be written")
+	}
+	e.now = e.now.Add(trackedStaleAfter)
+	if err := e.x.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.row(t, rel1); r.Status != StatusComplete || len(e.x.tracked) != 0 {
+		t.Fatalf("status %s, tracked %d", r.Status, len(e.x.tracked))
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -124,7 +125,7 @@ func TestDeleteFiles(t *testing.T) {
 	}
 }
 
-// 落在被删录像时间内的移动片段删除，跨过边界的截掉被删的部分（docs/03 §6.5）
+// 落在被删录像时间内的移动片段删除，跨过边界的截掉被删的部分，两头都超出的拆成两段（docs/03 §6.5）
 func TestDeleteFilesTrimsMotion(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -141,6 +142,7 @@ func TestDeleteFilesTrimsMotion(t *testing.T) {
 	afterEnd := e.addMotion(t, 1, at(10, 29, 0), at(10, 31, 0))
 	ongoing := e.addMotion(t, 1, at(10, 20, 0), time.Time{})
 	covering := e.addMotion(t, 1, at(9, 0, 0), at(12, 0, 0))
+	coveringOngoing := e.addMotion(t, 1, at(9, 30, 0), time.Time{})
 	keptFile := e.addMotion(t, 1, at(11, 5, 0), at(11, 6, 0))
 	otherCam := e.addMotion(t, cam2, at(10, 5, 0), at(10, 6, 0))
 
@@ -165,8 +167,22 @@ func TestDeleteFilesTrimsMotion(t *testing.T) {
 	if m := ev[ongoing]; m.StartMs != ms(at(10, 30, 0)) || m.EndMs.Valid {
 		t.Errorf("ongoing event: %+v", m)
 	}
-	if m := ev[covering]; m.StartMs != ms(at(9, 0, 0)) || m.EndMs.Int64 != ms(at(12, 0, 0)) {
-		t.Errorf("event covering the whole span changed: %+v", m)
+	// 两头都超出的：原来的 ID 留给后一段（进行中的片段之后还要按 ID 更新），前一段是新的片段
+	if m := ev[covering]; m.StartMs != ms(at(10, 30, 0)) || m.EndMs.Int64 != ms(at(12, 0, 0)) {
+		t.Errorf("event covering the whole span, after part: %+v", m)
+	}
+	if m := ev[coveringOngoing]; m.StartMs != ms(at(10, 30, 0)) || m.EndMs.Valid {
+		t.Errorf("ongoing event covering the whole span, after part: %+v", m)
+	}
+	var heads []string
+	for id, m := range ev {
+		if id > otherCam && m.EndMs.Int64 == ms(at(10, 0, 0)) {
+			heads = append(heads, time.UnixMilli(m.StartMs).UTC().Format("15:04"))
+		}
+	}
+	slices.Sort(heads)
+	if !slices.Equal(heads, []string{"09:00", "09:30"}) {
+		t.Errorf("parts before the deleted span: %v", heads)
 	}
 	if _, ok := ev[keptFile]; !ok {
 		t.Error("event in a kept recording deleted")

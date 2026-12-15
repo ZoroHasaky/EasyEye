@@ -140,8 +140,8 @@ func (s *Storage) afterDelete(ctx context.Context, d Deleted) {
 	}
 }
 
-// trimMotion 删除落在被删录像时间内的移动片段，跨过边界的（包括还在进行中的）截掉被删的部分。
-// 相邻间隔不超过 MergeGap 的录像按一段处理，和时间轴一致；比整段还长、两头都超出的片段不动。
+// trimMotion 删除落在被删录像时间内的移动片段，跨过边界的（包括还在进行中的）截掉被删的部分，
+// 两头都超出的拆成前后两段。相邻间隔不超过 MergeGap 的录像按一段处理，和时间轴一致。
 func (s *Storage) trimMotion(ctx context.Context, cameraID int64, spans []span) error {
 	if len(spans) == 0 {
 		return nil
@@ -157,6 +157,9 @@ func (s *Storage) trimMotion(ctx context.Context, cameraID int64, spans []span) 
 	}
 	return s.db.Tx(ctx, func(q *store.Queries) error {
 		for _, sp := range merged {
+			if err := splitMotion(ctx, q, cameraID, sp); err != nil {
+				return err
+			}
 			if _, err := q.DeleteMotionEventsWithin(ctx, store.DeleteMotionEventsWithinParams{CameraID: cameraID, FromMs: sp.start, ToMs: sp.end}); err != nil {
 				return err
 			}
@@ -169,4 +172,24 @@ func (s *Storage) trimMotion(ctx context.Context, cameraID int64, spans []span) 
 		}
 		return nil
 	})
+}
+
+// splitMotion 把两头都超出被删时间段的移动片段拆开：前一段成为新的片段，原来的从被删的时间段之后开始。
+// 原来的片段可能还在进行中，移动侦测之后按 ID 更新它的结束时间，所以保留它的 ID 给后一段。
+func splitMotion(ctx context.Context, q *store.Queries, cameraID int64, sp span) error {
+	events, err := q.ListMotionEventsCovering(ctx, store.ListMotionEventsCoveringParams{CameraID: cameraID, FromMs: sp.start, ToMs: sp.end})
+	if err != nil {
+		return err
+	}
+	for _, e := range events {
+		if err := q.CreateFinishedMotionEvent(ctx, store.CreateFinishedMotionEventParams{
+			CameraID: cameraID, StartMs: e.StartMs, EndMs: sql.NullInt64{Int64: sp.start, Valid: true}, PeakScore: e.PeakScore,
+		}); err != nil {
+			return err
+		}
+		if err := q.SetMotionEventStart(ctx, store.SetMotionEventStartParams{StartMs: sp.end, ID: e.ID}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

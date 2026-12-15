@@ -41,6 +41,18 @@ UPDATE motion_events SET start_ms = sqlc.arg(to_ms)
 WHERE camera_id = sqlc.arg(camera_id)
   AND start_ms >= sqlc.arg(from_ms) AND start_ms < sqlc.arg(to_ms) AND (end_ms IS NULL OR end_ms > sqlc.arg(to_ms));
 
+-- Events starting before it and ending after it (or still going on) are split: the part before becomes a new event.
+-- name: ListMotionEventsCovering :many
+SELECT * FROM motion_events
+WHERE camera_id = sqlc.arg(camera_id) AND start_ms < sqlc.arg(from_ms)
+  AND (end_ms IS NULL OR end_ms > CAST(sqlc.arg(to_ms) AS INTEGER));
+
+-- name: CreateFinishedMotionEvent :exec
+INSERT INTO motion_events (camera_id, start_ms, end_ms, peak_score) VALUES (?, ?, ?, ?);
+
+-- name: SetMotionEventStart :exec
+UPDATE motion_events SET start_ms = ? WHERE id = ?;
+
 -- Events of deleted cameras whose recordings are to be deleted.
 -- name: DeletePurgedMotionEvents :execrows
 DELETE FROM motion_events
