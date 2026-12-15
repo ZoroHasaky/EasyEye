@@ -201,7 +201,7 @@ async function remove() {
         >
           <span class="label">
             <span class="time">{{ t('playback.delete.all') }}</span>
-            <span class="size ee-tabular">{{ formatBytes(bytes(deletable)) }}</span>
+            <span v-if="deletable.length" class="size ee-tabular">{{ formatBytes(bytes(deletable)) }}</span>
           </span>
         </NCheckbox>
       </div>
@@ -301,10 +301,12 @@ async function remove() {
   flex: 1;
   min-width: 0;
 }
+/* 窄屏上标记放不下时整体换到第二行 */
 .label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
 }
 .time {
   flex: none;
@@ -317,6 +319,7 @@ async function remove() {
   font-size: 12px;
 }
 .tags {
+  flex: 1 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
